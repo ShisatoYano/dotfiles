@@ -29,12 +29,16 @@ def called_scripts(settings_path: str) -> set[str]:
     return names
 
 
+# Modules the hooks import; settings.json never runs them itself.
+SHARED_MODULES = {"shell_commands.py"}
+
+
 def hook_scripts() -> set[str]:
     return {
         name
         for name in os.listdir(HOOKS_DIR)
         if os.path.isfile(os.path.join(HOOKS_DIR, name)) and name.endswith((".py", ".sh"))
-    }
+    } - SHARED_MODULES
 
 
 class HookWiringTest(unittest.TestCase):
