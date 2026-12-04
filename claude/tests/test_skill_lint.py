@@ -1,0 +1,212 @@
+"""Lint for claude/skills/*/SKILL.md (synced/ is left out).
+
+Checks the parts of rules/skill-authoring.md a script can judge: the
+frontmatter name matches the directory, the description is English,
+rules are referenced by their ~/dotfiles/claude/rules/ path, the
+`references/...` and `~/...` paths exist, and each `skill`の「節名」 points at
+a heading or numbered step label of that skill.
+
+Run from the repository root:
+    python3 -m unittest discover -s claude/tests -v
+"""
+import glob
+import os
+import re
+import tempfile
+import unittest
+
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir))
+
+# How the global paths written in skills map into this repository. Other ~/.claude
+# paths are per-machine files (task-sources.json etc.) that the repository doesn't hold.
+HOME_PATHS = [
+    ("~/.claude/skills/", "claude/skills/"),
+    ("~/.claude/CLAUDE.md", "claude/CLAUDE.md"),
+    ("~/dotfiles/", ""),
+]
+
+CODE_SPAN = re.compile(r"`([^`\n]+)`")
+KEBAB_CASE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+RULES_PATH = re.compile(r"[^\s`'\"(「]*rules/[\w.-]+\.md")
+SECTION_REF = re.compile(r"`([a-z0-9-]+)`の「([^」]+)」")
+# skill-authoring's way to point at another skill's file: `other`の`references/b.md`
+CROSS_REFERENCE = re.compile(r"`([a-z0-9-]+)`の`(references/[^`\s]+)`")
+CODE_FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
+HEADING = re.compile(r"^#{1,6}\s+(.*)$", re.M)
+# Steps are referred to by their label too: "2. レビューコメント対応支援: ..." under a heading.
+STEP_LABEL = re.compile(r"^\s*\d+\.\s+([^:：\n]+)[:：]", re.M)
+JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]")
+QUOTED = re.compile(r'"[^"]*"')
+INNER_PARENS = re.compile(r"\([^()]*\)")
+
+
+def skill_files(repo: str) -> list[str]:
+    return sorted(
+        p for p in glob.glob(os.path.join(repo, "claude", "skills", "*", "SKILL.md"))
+        if os.path.basename(os.path.dirname(p)) != "synced"
+    )
+
+
+def frontmatter(text: str) -> dict[str, str]:
+    lines = text.split("\n")
+    if not lines or lines[0] != "---":
+        return {}
+    fields, key = {}, None
+    for line in lines[1:]:
+        if line == "---":
+            break
+        if m := re.match(r"^([A-Za-z_-]+):\s*(.*)$", line):
+            key, value = m.group(1), m.group(2)
+            fields[key] = "" if value in (">", "|", ">-", "|-") else value
+        elif key and line.startswith(" "):
+            fields[key] = (fields[key] + " " + line.strip()).strip()
+    # YAML quotes around the whole value are not part of it.
+    return {k: v[1:-1] if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'" else v for k, v in fields.items()}
+
+
+def english_only(description: str) -> bool:
+    """Japanese is allowed only inside "..." (user phrases) and (...) (glosses); symbols like — are fine."""
+    text = QUOTED.sub("", description)
+    while INNER_PARENS.search(text):
+        text = INNER_PARENS.sub("", text)
+    return not JAPANESE.search(text)
+
+
+def resolve(path: str, skill_dir: str, repo: str) -> str | None:
+    """Repository path for a path written in a skill, or None if it is outside the repository."""
+    if path.startswith("references/"):
+        return os.path.join(skill_dir, path)
+    for prefix, target in HOME_PATHS:
+        if path.startswith(prefix):
+            return os.path.join(repo, target + path[len(prefix):])
+    return None
+
+
+def lint(path: str, repo: str) -> list[str]:
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    skill_dir = os.path.dirname(path)
+    rel = os.path.relpath(path, repo)
+    problems = []
+
+    fields = frontmatter(text)
+    name = os.path.basename(skill_dir)
+    if fields.get("name") != name:
+        problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not the directory name {name!r}")
+    if not KEBAB_CASE.match(fields.get("name", "")):
+        problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not kebab-case")
+    description = fields.get("description", "")
+    if not description or not english_only(description):
+        problems.append(f"{rel}: description is missing or has Japanese outside quotes and parentheses")
+
+    for m in RULES_PATH.finditer(text):
+        # A leading .claude/rules/ is a project's own rules; ~/.claude/rules/ still counts as a wrong path.
+        if not m.group(0).startswith((".claude/rules/", "~/dotfiles/claude/rules/")):
+            problems.append(f"{rel}: rules referenced as {m.group(0)!r}, not by ~/dotfiles/claude/rules/...")
+
+    for skill, ref in CROSS_REFERENCE.findall(text):
+        other_dir = os.path.join(repo, "claude", "skills", skill)
+        if not os.path.isdir(other_dir):
+            problems.append(f"{rel}: `{skill}`の`{ref}` names a skill that does not exist")
+        elif not os.path.exists(os.path.join(other_dir, ref)):
+            problems.append(f"{rel}: `{skill}`の`{ref}` does not exist")
+    # Its references/ path belongs to the other skill, so it is not checked again as this skill's.
+    for span in CODE_SPAN.findall(CROSS_REFERENCE.sub("", text)):
+        for word in span.split():
+            if not word.startswith(("references/", "~/")):
+                continue
+            target = resolve(word, skill_dir, repo)
+            if target and not os.path.exists(target):
+                problems.append(f"{rel}: {word} does not exist ({os.path.relpath(target, repo)})")
+
+    for skill, section in SECTION_REF.findall(text):
+        other = os.path.join(repo, "claude", "skills", skill, "SKILL.md")
+        if not os.path.exists(other):
+            continue  # agents, other repositories' skills (pr-review) and the like
+        with open(other, encoding="utf-8") as f:
+            other_text = CODE_FENCE.sub("", f.read())
+        names = HEADING.findall(other_text) + STEP_LABEL.findall(other_text)
+        if not any(section in n for n in names):
+            problems.append(f"{rel}: `{skill}`の「{section}」 has no matching heading or step in {skill}")
+    return problems
+
+
+class SkillLintTest(unittest.TestCase):
+    def test_current_skills_pass(self):
+        files = skill_files(REPO)
+        # No files would mean the glob broke, not that every skill is clean.
+        self.assertGreater(len(files), 0)
+        for path in files:
+            with self.subTest(os.path.relpath(path, REPO)):
+                self.assertEqual(lint(path, REPO), [])
+
+    # A clean sample: every check has something to look at, and each case below breaks one thing.
+    GOOD = (
+        "---\nname: sample\ndescription: Use when asked to test.\n---\n\n"
+        "# Sample\n\n## 手順\n\n1. 準備: set up.\n\n"
+        "Follow `~/dotfiles/claude/rules/style.md` and `references/a.md`, then `sample`の「手順」.\n"
+    )
+
+    def lint_sample(self, text, name="sample"):
+        with tempfile.TemporaryDirectory() as repo:
+            skill_dir = os.path.join(repo, "claude", "skills", name)
+            os.makedirs(os.path.join(skill_dir, "references"))
+            os.makedirs(os.path.join(repo, "claude", "rules"))
+            open(os.path.join(skill_dir, "references", "a.md"), "w").close()
+            open(os.path.join(repo, "claude", "rules", "style.md"), "w").close()
+            other_dir = os.path.join(repo, "claude", "skills", "other")
+            os.makedirs(os.path.join(other_dir, "references"))
+            open(os.path.join(other_dir, "references", "b.md"), "w").close()
+            with open(os.path.join(other_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+                f.write("---\nname: other\n---\n\n# Other\n\n## 手順\n\n```\n## 例の見出し\n```\n")
+            path = os.path.join(skill_dir, "SKILL.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            return lint(path, repo)
+
+    def test_allowed_forms_pass(self):
+        description = "description: Use when asked to test."
+        cases = [
+            ("the clean sample", self.GOOD),
+            ("a user phrase in quotes", self.GOOD.replace(description, 'description: Use when asked ("テストして").')),
+            ("a heading name in parentheses", self.GOOD.replace(description, "description: Use for checks (実機 included).")),
+            ("a symbol such as an em dash", self.GOOD.replace(description, "description: Use when testing — locally.")),
+            ("a reference to a numbered step label", self.GOOD + "Then `sample`の「準備」.\n"),
+            ("a name in YAML quotes", self.GOOD.replace("name: sample", 'name: "sample"')),
+            ("another skill's references file", self.GOOD + "Use `other`の`references/b.md`.\n"),
+            ("a project's own .claude/rules", self.GOOD + "Follow `.claude/rules/testing.md` if the project has it.\n"),
+        ]
+        for why, text in cases:
+            with self.subTest(why):
+                self.assertEqual(self.lint_sample(text), [])
+
+    def test_each_check_catches_its_violation(self):
+        description = "description: Use when asked to test."
+        cases = [
+            ("name differs from the directory", self.GOOD.replace("name: sample", "name: other"), "frontmatter name"),
+            ("Japanese outside quotes and parentheses", self.GOOD.replace("Use when", "テスト時に use when"), "has Japanese"),
+            ("rules by a relative path", self.GOOD + "See `claude/rules/style.md`.\n", "rules referenced"),
+            ("rules under ~/.claude", self.GOOD + "See `~/.claude/rules/write-approval.md`.\n", "rules referenced"),
+            ("missing references file", self.GOOD + "See `references/missing.md`.\n", "does not exist"),
+            ("missing ~/ path", self.GOOD + "See `~/.claude/skills/sample/references/gone.md`.\n", "does not exist"),
+            ("name in neither a heading nor a step label", self.GOOD + "Run `sample`の「存在しない節」.\n", "no matching heading"),
+            ("Japanese in a description wrapped in YAML quotes", self.GOOD.replace(description, 'description: "テスト時に使う"'), "has Japanese"),
+            ("a heading only inside a code fence", self.GOOD + "Run `other`の「例の見出し」.\n", "no matching heading"),
+            ("a file missing from the other skill's references", self.GOOD + "Use `other`の`references/a.md`.\n", "does not exist"),
+            ("a references file of a skill that does not exist", self.GOOD + "Use `typo`の`references/b.md`.\n", "names a skill"),
+            ("rules by a bare rules/ path", self.GOOD + "See `rules/style.md`.\n", "rules referenced"),
+        ]
+        for why, text, expected in cases:
+            with self.subTest(why):
+                problems = self.lint_sample(text)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(expected, problems[0])
+
+    def test_name_must_be_kebab_case(self):
+        # The directory has the same name, so only the kebab-case check can catch it.
+        problems = self.lint_sample(self.GOOD.replace("name: sample", "name: Sample_Skill"), name="Sample_Skill")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("kebab-case", problems[0])
+
+if __name__ == "__main__":
+    unittest.main()
