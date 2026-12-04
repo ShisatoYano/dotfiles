@@ -24,6 +24,12 @@ ASKED = [
     ("worktree add after cd", "cd repo && git worktree add ../wt"),
     ("git -c takes a value before worktree", "git -c core.x=1 worktree add ../wt"),
     ("a global flag without a value before worktree", "git --no-pager worktree add ../wt"),
+    ("worktree add after env", "env git worktree add ../wt"),
+    ("worktree add in a subshell", "(git worktree add ../wt)"),
+    ("worktree add after a substitution whose heredoc has a lone (", 'git commit -m "$(cat <<\'EOF\'\nfix (wip\nEOF\n)" && git worktree add ../wt'),
+    ("worktree add in a heredoc piped to bash with --rcfile's value", "cat <<'EOF' | bash --rcfile /dev/null\ngit worktree add ../wt\nEOF"),
+    ("worktree add in a heredoc fish reads", "fish <<'EOF'\ngit worktree add ../wt\nEOF"),
+    ("worktree add in a heredoc busybox sh reads", "busybox sh <<'EOF'\ngit worktree add ../wt\nEOF"),
 ]
 
 # Commands that do not create one. (why, command)
@@ -69,6 +75,7 @@ class AskWorktreeCreationTest(unittest.TestCase):
             ("git worktree add ../wt5 && git worktree add ../wt6", repo),
             # After --, a path that starts with - is still the path.
             ("git worktree add -- -wt7", self.home),
+            ("env git worktree add ../wt8", repo),
         ]:
             payload = dict(bash(command, cwd), session_id="s1")
             self.assertEqual(run_hook(HOOK, payload, self.home), "ask")
@@ -76,6 +83,7 @@ class AskWorktreeCreationTest(unittest.TestCase):
         with open(state) as f:
             expected = [os.path.join(self.home, f"wt{i}") for i in (1, 2, 3)] + [os.path.join(repo, "wt4")]
             expected += [os.path.join(self.home, f"wt{i}") for i in (5, 6)] + [os.path.join(self.home, "-wt7")]
+            expected.append(os.path.join(self.home, "wt8"))
             self.assertEqual(json.load(f), expected)
 
 

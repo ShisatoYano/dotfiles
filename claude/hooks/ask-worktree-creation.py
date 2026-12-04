@@ -5,7 +5,8 @@ the EnterWorktree tool).
 
 Root cause this guards against: Claude was creating worktrees on its own
 initiative during implementation work without the user asking for isolation,
-and leaving them behind afterwards.
+and leaving them behind afterwards. Commands are read the way bash runs them
+(shell_commands.runnable_commands), so env, subshells and sh -c don't hide one.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the permission prompt appears even in auto mode. Paths passed to
@@ -16,9 +17,9 @@ every Bash/EnterWorktree call.
 """
 import json
 import os
-import re
-import shlex
 import sys
+
+from shell_commands import runnable_commands
 
 STATE_DIR = os.path.expanduser("~/.local/state/claude-code/worktrees")
 
@@ -47,27 +48,6 @@ OPTS_WITH_ARG = {
 
 # `git worktree add` options that consume the following token as their argument
 ADD_OPTS_WITH_ARG = {"-b", "-B", "--reason"}
-
-# Matches quoted spans (to protect them) or shell operators (to split on).
-# Only the operator alternative is captured in group 1.
-_TOKEN_PAT = re.compile(
-    r'"(?:[^"\\]|\\.)*"'
-    r"|'(?:[^'\\]|\\.)*'"
-    r"|(&&|\|\||;|\|(?!\|)|\n)"
-)
-
-
-def split_segments(command: str) -> list[str]:
-    segments = []
-    start = 0
-    for m in _TOKEN_PAT.finditer(command):
-        if m.group(1) is None:
-            continue  # quoted span: protect, don't split inside it
-        segments.append(command[start : m.start()])
-        start = m.end()
-    segments.append(command[start:])
-    return segments
-
 
 def worktree_add_path(tokens: list[str], cwd: str) -> str | None:
     """Return the absolute target path if tokens are `git ... worktree add`,
@@ -98,16 +78,10 @@ def worktree_add_path(tokens: list[str], cwd: str) -> str | None:
 
 
 def find_worktree_adds(command: str, cwd: str) -> list[tuple[str, str]]:
-    """Return (segment, absolute path or "") for each `git worktree add`."""
+    """Return (command, absolute path or "") for each `git worktree add` bash may run."""
     found = []
-    for segment in split_segments(command):
-        segment = segment.strip().lstrip("(").rstrip(")").strip()
-        if not segment:
-            continue
-        try:
-            tokens = shlex.split(segment)
-        except ValueError:
-            tokens = segment.split()
+    for tokens in runnable_commands(command):
+        segment = " ".join(tokens)
         # Follow plain `cd <dir>` so relative paths resolve like the shell would.
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))

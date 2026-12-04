@@ -15,8 +15,9 @@ others, triggers CI), and a push to the default branch or a force push can't
 be cleanly taken back. Detection needs to be robust against quoted/heredoc
 text that merely *contains* the words "git push" (e.g. inside a commit
 message body) — a real false positive was hit with a plain regex approach —
-so this splits on shell operators while protecting quoted spans, then
-tokenizes each segment with shlex and inspects the token stream directly.
+so this reads the commands bash would run (shell_commands.runnable_commands:
+subshells, braces, if/while, &, prefixes such as env or timeout, sh -c and
+$(...) included) and inspects each command's words directly.
 
 Exit 2 blocks the tool call and feeds stderr back to the model; printing
 permissionDecision "ask" on stdout prompts the user even in auto mode (Claude
@@ -25,10 +26,10 @@ so a bug in this script can't break every Bash call.
 """
 import json
 import os
-import re
-import shlex
 import subprocess
 import sys
+
+from shell_commands import runnable_commands
 
 BLOCK_GUIDANCE = (
     "この git push は禁止されています。 (matched: {reason})\n"
@@ -62,27 +63,6 @@ OPTS_WITH_ARG = {
 PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 
 BLOCKING_LONG_FLAGS = {"--delete", "--prune", "--all", "--branches", "--mirror"}
-
-# Matches quoted spans (to protect them) or shell operators (to split on).
-# Only the operator alternative is captured in group 1.
-_TOKEN_PAT = re.compile(
-    r'"(?:[^"\\]|\\.)*"'
-    r"|'(?:[^'\\]|\\.)*'"
-    r"|(&&|\|\||;|\|(?!\|)|\n)"
-)
-
-
-def split_segments(command: str) -> list[str]:
-    segments = []
-    start = 0
-    for m in _TOKEN_PAT.finditer(command):
-        if m.group(1) is None:
-            continue  # quoted span: protect, don't split inside it
-        segments.append(command[start : m.start()])
-        start = m.end()
-    segments.append(command[start:])
-    return segments
-
 
 def parse_git_push(tokens: list[str], cwd: str) -> tuple[str, list[str]] | None:
     """Return (effective cwd, push args) if tokens invoke `git push`."""
@@ -196,18 +176,12 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
 
 
 def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
-    """Return the strictest verdict over all `git push` segments, if any."""
+    """Return the strictest verdict over all `git push` commands bash may run, if any."""
     result = None
     cwd_changed = False
-    for segment in split_segments(command):
-        segment = segment.strip()
-        if not segment:
-            continue
-        try:
-            tokens = shlex.split(segment)
-        except ValueError:
-            tokens = segment.split()
-        if tokens and tokens[0] in ("cd", "pushd", "popd"):
+    for tokens in runnable_commands(command):
+        segment = " ".join(tokens)
+        if tokens[0] in ("cd", "pushd", "popd"):
             cwd_changed = True
             continue
         parsed = parse_git_push(tokens, cwd)

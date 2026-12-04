@@ -8,8 +8,11 @@ it treated them as unexpected tampering and reverted them — wiping out edits
 the user had made by hand. Uncommitted changes can't be recovered once
 discarded, so these commands are left to the user to run themselves.
 
-Segment splitting protects quoted spans (same approach as block-git-push.py), so text
-that merely mentions e.g. "git stash" inside a commit message isn't blocked.
+Commands are read the way bash runs them (shell_commands.runnable_commands:
+subshells, braces, &, prefixes such as env, sh -c and $(...) included), so
+text that merely mentions e.g. "git stash" inside a commit message isn't
+blocked. `git switch --discard-changes` and `git switch -f/--force` also
+throw changes away and are blocked.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). Any unexpected error here fails open (exit 0) so a
@@ -17,10 +20,10 @@ bug in this script can't break every Bash call.
 """
 import json
 import os
-import re
-import shlex
 import subprocess
 import sys
+
+from shell_commands import runnable_commands
 
 GUIDANCE = (
     "作業ツリーの変更を破棄するgitコマンドは禁止されています。 (matched: {reason})\n"
@@ -30,9 +33,6 @@ GUIDANCE = (
 )
 
 STASH_READONLY = {"list", "show"}
-
-# `git checkout` options that create a branch and consume the next token as its name
-CHECKOUT_CREATE_OPTS = {"-b", "-B", "--orphan"}
 
 # git global options that consume the following token as their argument
 OPTS_WITH_ARG = {
@@ -45,27 +45,6 @@ OPTS_WITH_ARG = {
     "--super-prefix",
     "--config-env",
 }
-
-# Matches quoted spans (to protect them) or shell operators (to split on).
-# Only the operator alternative is captured in group 1.
-_TOKEN_PAT = re.compile(
-    r'"(?:[^"\\]|\\.)*"'
-    r"|'(?:[^'\\]|\\.)*'"
-    r"|(&&|\|\||;|\|(?!\|)|\n)"
-)
-
-
-def split_segments(command: str) -> list[str]:
-    segments = []
-    start = 0
-    for m in _TOKEN_PAT.finditer(command):
-        if m.group(1) is None:
-            continue  # quoted span: protect, don't split inside it
-        segments.append(command[start : m.start()])
-        start = m.end()
-    segments.append(command[start:])
-    return segments
-
 
 def git_subcommand(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
     """Return (subcommand, its args, directory git runs in)."""
@@ -101,10 +80,45 @@ def is_commit(rev: str, cwd: str) -> bool:
         return False  # unresolvable (e.g. wrong cwd after `cd`): treat as pathspec
 
 
+def switch_discards(args: list[str]) -> bool:
+    """Whether `git switch` args throw away local changes (--discard-changes, -f, --force)."""
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            break
+        if a in ("--discard-changes", "--force"):
+            return True
+        if a in ("--create", "--force-create", "-c", "-C"):
+            i += 2  # their value is a branch name, even one spelled like a flag
+            continue
+        if a.startswith("-") and not a.startswith("--"):
+            for c in a[1:]:
+                if c in "cC":
+                    break  # the rest of the cluster is the new branch's name (-cfix)
+                if c == "f":
+                    return True
+        i += 1
+    return False
+
+
+def creates_branch(args: list[str]) -> bool:
+    """Whether `git checkout` args create a branch (-b/-B/--orphan in any spelling)."""
+    for a in args:
+        if a == "--":
+            break
+        if a == "--orphan" or a.startswith("--orphan="):
+            return True
+        # -b/-B take a value, so they may sit inside a cluster (-qb) or carry it (-bnew).
+        if a.startswith("-") and not a.startswith("--") and any(c in "bB" for c in a[1:]):
+            return True
+    return False
+
+
 def checkout_restores_files(args: list[str], cwd: str) -> bool:
     # Branch switching is handled by ask-branch-checkout.py; here only the
     # file-restore forms, classified the same way git itself does.
-    if any(a in CHECKOUT_CREATE_OPTS for a in args):
+    if creates_branch(args):
         return False  # git rejects -b/-B/--orphan combined with paths
     if "--" in args or any(a.startswith("--pathspec-from-file") for a in args):
         return True
@@ -134,6 +148,9 @@ def discard_reason(sub: str, args: list[str], cwd: str) -> str | None:
     elif sub == "stash":
         if not nonflags or nonflags[0] not in STASH_READONLY:
             return "git stash"
+    elif sub == "switch":
+        if switch_discards(args):
+            return "git switch --discard-changes/--force"
     elif sub == "clean":
         short = "".join(f[1:] for f in flags if not f.startswith("--"))
         forced = "f" in short or "--force" in flags
@@ -144,14 +161,8 @@ def discard_reason(sub: str, args: list[str], cwd: str) -> str | None:
 
 
 def find_discard(command: str, cwd: str) -> str | None:
-    for segment in split_segments(command):
-        segment = segment.strip()
-        if not segment:
-            continue
-        try:
-            tokens = shlex.split(segment)
-        except ValueError:
-            tokens = segment.split()
+    for tokens in runnable_commands(command):
+        segment = " ".join(tokens)
         parsed = git_subcommand(tokens, cwd)
         if not parsed:
             continue

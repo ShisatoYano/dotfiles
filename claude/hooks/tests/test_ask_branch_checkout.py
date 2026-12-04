@@ -33,6 +33,16 @@ ASKED = [
     ("git -c takes a value before checkout", "git -c core.x=1 checkout feat"),
     ("a global flag without a value before checkout", "git --no-pager checkout feat"),
     ("a quoted branch name", 'git checkout "feat"'),
+    # Issue #56: -b/-B and --orphan spelled the other ways git accepts, and hidden forms.
+    ("checkout -b with its value attached", "git checkout -bnew"),
+    ("checkout -b inside a cluster", "git checkout -qb new2"),
+    ("checkout --orphan=<name>", "git checkout --orphan=orph"),
+    ("switch after env", "env git switch feat"),
+    ("switch in a subshell", "(git switch feat)"),
+    ("switch in sh -c's string after timeout", "timeout 5 sh -c 'git switch feat'"),
+    ("switch after a substitution whose heredoc has it's", 'git commit -m "$(cat <<\'EOF\'\nit\'s done\nEOF\n)" && git switch feat'),
+    ("switch in a heredoc a shell reads through < <(...)", "bash < <(cat <<'EOF'\ngit switch feat\nEOF\n)"),
+    ("switch in a heredoc a shell in docker reads", "docker exec -i c sh <<'EOF'\ngit switch feat\nEOF"),
 ]
 
 # Commands that do not change the branch. (why, command)

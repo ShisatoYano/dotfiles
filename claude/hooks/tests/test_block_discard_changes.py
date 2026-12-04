@@ -39,6 +39,28 @@ BLOCKED = [
     ("--work-tree takes a value before restore", "git --work-tree . restore file.txt"),
     ("a global flag without a value before reset", "git --no-pager reset --hard"),
     ("a quoted path that is not a ref", 'git checkout "file.txt"'),
+    # Issue #56: switch options that throw changes away, and forms the old splitting missed.
+    ("switch --discard-changes", "git switch --discard-changes feat"),
+    ("switch -f", "git switch -f feat"),
+    ("switch --force", "git switch --force feat"),
+    ("switch -f inside a cluster", "git switch -qf feat"),
+    ("reset in a subshell", "(git reset --hard)"),
+    ("stash after a single &", "git status & git stash"),
+    ("reset after env", "env git reset --hard"),
+    ("stash in sh -c's string", "sh -c 'git stash'"),
+    ("stash in a substitution", "x=$(git stash)"),
+    ("stash in sh -c's string after env", "env bash -c 'git stash'"),
+    ("stash in sh -c's string run by xargs", "echo x | xargs sh -c 'git stash'"),
+    ("reset in sh -c's string after sudo", "sudo bash -c 'git reset --hard'"),
+    ("reset in a heredoc cat pipes to a shell", "cat <<'EOF' | bash\ngit reset --hard\nEOF"),
+    ("stash in a heredoc cat pipes to sh -s", "cat <<'EOF' | sh -s\ngit stash\nEOF"),
+    ("stash in echo's output piped to a shell", "echo 'git stash' | sh"),
+    ("reset in printf's output piped to a shell", "printf 'git reset --hard\\n' | bash"),
+    ("reset after a substitution whose heredoc has an apostrophe", 'git commit -m "$(cat <<\'EOF\'\nDon\'t stash\nEOF\n)" && git reset --hard HEAD~1'),
+    ("stash after a substitution whose heredoc has a lone double quote", 'git commit -m "$(cat <<\'EOF\'\nsay "hi\nEOF\n)" && git stash'),
+    ("stash in a heredoc piped to bash -", "cat <<'EOF' | bash -\ngit stash\nEOF"),
+    ("reset in a heredoc sudo -s reads", "sudo -s <<'EOF'\ngit reset --hard HEAD~1\nEOF"),
+    ("stash after an arithmetic command's <<", '((x = 1<<2))\ngit stash'),
 ]
 
 # Commands that leave the working tree alone. (why, command)
@@ -46,6 +68,12 @@ PASSED = [
     ("restore --staged only unstages", "git restore --staged file.txt"),
     ("checkout of a branch is a switch", "git checkout feat"),
     ("checkout -b creates a branch", "git checkout -b new"),
+    ("checkout -b inside a cluster creates a branch", "git checkout -qb feat"),
+    ("switch -c takes the rest as the branch name", "git switch -cfix"),
+    ("switch -c's value may look like a flag", "git switch -c -f"),
+    ("plain switch keeps changes", "git switch feat"),
+    ("discard command in a heredoc cat reads", "cat <<'EOF'\ngit reset --hard\nEOF"),
+    ("discard command in a heredoc piped to grep, not a shell", "cat <<'EOF' | grep reset\ngit reset --hard\nEOF"),
     ("reset without --hard", "git reset HEAD file.txt"),
     ("stash list is read-only", "git stash list"),
     ("the words after echo, not git", "echo reset --hard"),
@@ -56,6 +84,7 @@ PASSED = [
     ("restore -S only unstages", "git restore -S file.txt"),
     ("discard command only inside a commit message", "git commit -m 'git reset --hard'"),
     ("discard command between ; inside a commit message", "git commit -m 'wip; git reset --hard HEAD; done'"),
+    ("stash only in a string after a substitution with a heredoc", 'git commit -m "$(cat <<\'EOF\'\nDon\'t stash\nEOF\n)" && echo "committed; git stash pop later"'),
 ]
 
 

@@ -5,6 +5,7 @@ file's directory is on sys.path and `import shell_commands` finds it.
 """
 import re
 import time
+from typing import NamedTuple
 
 MAX_DEPTH = 8
 # A hook that times out lets the command through, so running out of time blocks.
@@ -137,9 +138,44 @@ def skip_quoted(src: str, i: int) -> int:
     return len(src)
 
 
-def find_close(src: str, i: int, opener: str, closer: str) -> int:
-    """Index of the closer matching an opener just before i (len(src) if none)."""
+def heredoc_delimiter(src: str, i: int) -> tuple[str, int]:
+    """The delimiter word after << or <<- (quotes removed) and the index after it."""
+    while i < len(src) and src[i] in " \t":
+        i += 1
+    chars = []
+    while i < len(src) and src[i] not in " \t\n;&|()<>":
+        if src[i] in "'\"":
+            j = skip_quoted(src, i)
+            chars.append(src[i + 1 : j - 1])
+            i = j
+        elif src[i] == "\\":
+            chars.append(src[i + 1 : i + 2])
+            i += 2
+        else:
+            chars.append(src[i])
+            i += 1
+    return "".join(chars), i
+
+
+def skip_heredoc_bodies(src: str, i: int, heredocs: list[tuple[str, bool]]) -> int:
+    """Index after the bodies that start at i, one per (delimiter, strip_tabs)."""
+    for delimiter, strip_tabs in heredocs:
+        while i < len(src):
+            Clock.check_time()
+            end = src.find("\n", i)
+            end = len(src) if end < 0 else end
+            line = src[i:end]
+            i = end + 1
+            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                break
+    return min(i, len(src))
+
+
+def find_close(src: str, i: int, opener: str, closer: str, arith: bool = False) -> int:
+    """Index of the closer matching an opener just before i (len(src) if none).
+    Inside $( ) and <( ), heredoc bodies and comments are skipped so their quotes don't count."""
     depth = 1
+    heredocs: list[tuple[str, bool]] = []
     while i < len(src):
         c = src[i]
         if c == "\\":
@@ -148,6 +184,20 @@ def find_close(src: str, i: int, opener: str, closer: str) -> int:
         if c in "'\"":
             i = skip_quoted(src, i)
             continue
+        if opener == "(" and not arith:
+            if c == "\n" and heredocs:
+                i = skip_heredoc_bodies(src, i + 1, heredocs)
+                heredocs = []
+                continue
+            if c == "#" and (i == 0 or src[i - 1] in " \t\n;&|()"):
+                j = src.find("\n", i)
+                i = len(src) if j < 0 else j
+                continue
+            if src.startswith("<<", i) and not src.startswith("<<<", i):
+                strip_tabs = src.startswith("<<-", i)
+                delimiter, i = heredoc_delimiter(src, i + (3 if strip_tabs else 2))
+                heredocs.append((delimiter, strip_tabs))
+                continue
         if c == opener:
             depth += 1
         elif c == closer:
@@ -173,7 +223,8 @@ def read_dollar(src: str, i: int, word: Word, nested: list[str], in_quotes: bool
     """Read a $-form at src[i] into word; return the index after it."""
     nxt = src[i + 1] if i + 1 < len(src) else ""
     if nxt == "(":
-        j = find_close(src, i + 2, "(", ")")
+        # $(( )) is arithmetic: its << is a shift.
+        j = find_close(src, i + 2, "(", ")", arith=src.startswith("(", i + 2))
         nested.append(src[i + 2 : j])
     elif nxt == "{":
         j = find_close(src, i + 2, "{", "}")
@@ -229,14 +280,43 @@ def read_double(src: str, i: int, word: Word, nested: list[str]) -> int:
     return len(src)
 
 
+class Piece(NamedTuple):
+    text: str
+    kind: str  # "substitution", "heredoc", "herestring", "input" (target of <) or "target"
+    owner: int  # index of the command it belongs to
+    quoted: bool = False  # heredoc with a quoted delimiter: no expansion in the body
+
+
+class Pieces(list):
+    """Nested texts; append() is how the readers add a substitution."""
+
+    def __init__(self, owner) -> None:
+        super().__init__()
+        self.owner = owner
+
+    def append(self, text: str) -> None:
+        super().append(Piece(text, "substitution", self.owner()))
+
+    def add(self, text: str, kind: str, owner: int | None = None, quoted: bool = False) -> None:
+        super().append(Piece(text, kind, self.owner() if owner is None else owner, quoted))
+
+
 def split_commands(src: str) -> tuple[list[list[Word]], list[str]]:
     """Split src into simple commands the way bash does. Also return texts
     bash may run as commands: substitutions, heredoc and here-string bodies,
     and redirection targets. Unclosed quotes or substitutions run to the end."""
+    commands, pieces, _ = split_commands_detailed(src)
+    return commands, [piece.text for piece in pieces]
+
+
+def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], set[int]]:
+    """split_commands, with each nested text's kind and the command it belongs to,
+    and the indices of commands whose output a | sends to the next one."""
     commands: list[list[Word]] = []
-    nested: list[str] = []
+    pipes: set[int] = set()
+    nested = Pieces(lambda: len(commands))
     state = {"cmd": [], "word": None, "expect": None}
-    heredocs: list[tuple[str, bool]] = []
+    heredocs: list[tuple[str, bool, bool, int]] = []
 
     def cur() -> Word:
         if state["word"] is None:
@@ -249,22 +329,26 @@ def split_commands(src: str) -> tuple[list[list[Word]], list[str]]:
             return
         state["word"] = state["expect"] = None
         if expect and expect[0] == "heredoc":
-            heredocs.append((word.value, expect[1]))
+            heredocs.append((word.value, expect[1], word.quoted, len(commands)))
         elif expect:
-            nested.append(word.value)
+            nested.add(word.value, expect[0])
         elif word.value in ("{", "}") and not word.quoted:
             end_command()
         else:
             state["cmd"].append(word)
 
-    def end_command() -> None:
+    def end_command(piped: bool = False) -> None:
         end_word()
         if state["cmd"]:
+            if piped:
+                pipes.add(len(commands))
             commands.append(state["cmd"])
+        elif piped and commands:
+            pipes.add(len(commands) - 1)  # ( ... ) | sh: the group's last command feeds it
         state["cmd"], state["expect"] = [], None
 
     def read_heredoc_bodies(i: int) -> int:
-        for delimiter, strip_tabs in heredocs:
+        for delimiter, strip_tabs, quoted, owner in heredocs:
             lines = []
             while i < len(src):
                 Clock.check_time()
@@ -276,7 +360,7 @@ def split_commands(src: str) -> tuple[list[list[Word]], list[str]]:
                 if (line.lstrip("\t") if strip_tabs else line) == delimiter:
                     break
                 lines.append(line)
-            nested.append("\n".join(lines))
+            nested.add("\n".join(lines), "heredoc", owner, quoted)
         heredocs.clear()
         return i
 
@@ -341,9 +425,13 @@ def split_commands(src: str) -> tuple[list[list[Word]], list[str]]:
             if op in ("<<", "<<-"):
                 state["expect"] = ("heredoc", op == "<<-")
             else:
-                state["expect"] = ("target",)
+                state["expect"] = ({"<<<": "herestring", "<": "input"}.get(op, "target"),)
+        elif c == "(" and state["word"] is None and (k := arithmetic_end(src, i, state["cmd"])):
+            for text in substitutions_in(src[i + 2 : k - 2]):
+                nested.append(text)
+            i = k
         elif c in ";&|()":
-            end_command()
+            end_command(c == "|" and not src.startswith("||", i) and not src.startswith("||", i - 1))
             i += 1
         else:
             word = cur()
@@ -367,7 +455,16 @@ def split_commands(src: str) -> tuple[list[list[Word]], list[str]]:
                 word.glob = True
             i += 1
     end_command()
-    return commands, nested
+    return commands, nested, pipes
+
+
+def arithmetic_end(src: str, i: int, cmd: list[Word]) -> int:
+    """Index after the (( ... )) arithmetic command at src[i], or 0 if it isn't one."""
+    if not src.startswith("((", i) or any(w.value not in RESERVED and w.value != "for" for w in cmd):
+        return 0
+    # Like bash: arithmetic only if the first ) closing the inner ( is followed by another.
+    j = find_close(src, i + 2, "(", ")", arith=True)
+    return j + 2 if src.startswith(")", j + 1) else 0
 
 
 def xargs_command(argv: list[Word], k: int) -> int:
@@ -436,3 +533,161 @@ def env_split_strings(argv: list[Word]) -> list[str]:
             elif not arg.startswith("--") and "S" in arg:
                 texts.append(arg[arg.index("S") + 1 :] or nxt)
     return texts
+
+
+# --- Commands bash runs ------------------------------------------------------
+
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+SHELL_OPTIONS_WITH_VALUE = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
+# Commands that read stdin only as data and never run it, so a heredoc or
+# here-string given to them is not read as commands. Any other receiver's is.
+DATA_ONLY = {"cat", "tee", "git", "gh", "grep", "egrep", "fgrep", "rg", "head", "tail",
+             "wc", "sort", "uniq", "jq", "base64"}
+
+
+class TooDeep(Exception):
+    pass
+
+
+def plain_name(word: Word) -> str:
+    """The command a word names when bash runs it, or "" when an expansion decides that."""
+    return "" if word.unsafe else word.value.rsplit("/", 1)[-1]
+
+
+def run_positions(argv: list[Word]) -> list[int]:
+    """Where commands start in argv: after assignments and reserved words, through
+    wrappers (env, timeout...), and what xargs/parallel run."""
+    name = next(
+        (k for k, w in enumerate(argv) if not (ASSIGNMENT.match(w.value) or w.value in RESERVED)),
+        len(argv),
+    )
+    positions = command_positions(argv, name)
+    for k, word in enumerate(argv):
+        if word.value.rsplit("/", 1)[-1] in ("xargs", "parallel"):
+            positions += command_positions(argv, xargs_command(argv, k))
+    return positions
+
+
+def shell_operands(argv: list[Word], k: int) -> tuple[str, int]:
+    """Short option letters given to the shell at argv[k], and where its operands start."""
+    letters, j = "", k + 1
+    while j < len(argv):
+        arg = argv[j].value
+        if arg in ("--", "-"):
+            return letters, j + 1
+        if arg in SHELL_OPTIONS_WITH_VALUE:
+            j += 2
+        elif arg.startswith("--"):
+            j += 1
+        elif arg.startswith(("-", "+")) and len(arg) > 1:
+            letters += arg[1:] if arg[0] == "-" else ""
+            j += 1
+        else:
+            break
+    return letters, j
+
+
+def shell_script(argv: list[Word], k: int) -> str | None:
+    """The command string of `sh -c <string>` (-lc and the like too) at argv[k]."""
+    letters, j = shell_operands(argv, k)
+    return argv[j].value if "c" in letters and j < len(argv) else None
+
+
+def reads_stdin(argv: list[Word], k: int) -> bool:
+    """Whether the shell at argv[k] reads its commands from stdin (no -c, no script file, or -s)."""
+    letters, j = shell_operands(argv, k)
+    return "c" not in letters and ("s" in letters or j >= len(argv))
+
+
+def printed_text(name: str, args: list[str]) -> str:
+    """What echo or printf writes, escapes decoded (dash's echo decodes them too)."""
+    if name == "printf":
+        if args[:1] == ["-v"]:
+            args = args[2:]
+    else:
+        while args and args[0] in ("-n", "-e", "-E", "-ne", "-en"):
+            args = args[1:]
+    return ansi_c(" ".join(args))
+
+
+def substitutions_in(text: str) -> list[str]:
+    """$(...), ${...} and `...` in an unquoted heredoc body, which bash expands."""
+    found = Pieces(lambda: 0)
+    i = 0
+    while i < len(text):
+        Clock.check_time()
+        c = text[i]
+        if c == "\\":
+            i += 2
+        elif c == "$":
+            i = read_dollar(text, i, Word(), found, in_quotes=True)
+        elif c == "`":
+            j = find_backtick(text, i + 1)
+            found.append(text[i + 1 : j])
+            i = j + 1
+        else:
+            i += 1
+    return [piece.text for piece in found]
+
+
+def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False) -> list[list[str]]:
+    """Every simple command bash may run from src, as words starting at the command
+    name (plain_name of it), in order, nested ones after. Nested text is read only
+    where bash runs it: substitutions, the string of sh -c / eval / env -S, a heredoc
+    or here-string unless a DATA_ONLY command gets it, and what a shell reads down a
+    pipeline. Quoted text other commands get (a commit message, grep's pattern)
+    stays text. feeds: src's output is what a shell reads, as in `sh < <(src)`."""
+    Clock.check_time()
+    if depth > MAX_DEPTH:
+        raise TooDeep
+    seen = set() if seen is None else seen
+    if (src, feeds) in seen:
+        return []
+    seen.add((src, feeds))
+    commands, pieces, pipes = split_commands_detailed(src)
+    result: list[list[str]] = []
+    texts = [(p.text, False) for p in pieces if p.kind == "substitution"]
+    positions = [[k for k in run_positions(argv) if k < len(argv)] for argv in commands]
+
+    def stdin_shell(index: int) -> bool:
+        argv = commands[index]
+        return any(plain_name(argv[k]) in SHELLS and reads_stdin(argv, k) for k in positions[index])
+
+    # A command feeds a shell when a later stage of its pipeline reads commands from stdin.
+    feeds_shell = [False] * len(commands)
+    if commands:
+        feeds_shell[-1] = feeds
+    for index in range(len(commands) - 2, -1, -1):
+        if index in pipes:
+            feeds_shell[index] = feeds_shell[index + 1] or stdin_shell(index + 1)
+    owned: dict[int, list[Piece]] = {}
+    for piece in pieces:
+        owned.setdefault(piece.owner, []).append(piece)
+    for index, argv in enumerate(commands):
+        Clock.check_time()
+        receiver = ""
+        for k in positions[index]:
+            name = receiver = plain_name(argv[k])
+            args = [w.value for w in argv[k + 1 :]]
+            result.append([name] + args)
+            if name in SHELLS:
+                script = shell_script(argv, k)
+                if script is not None:
+                    texts.append((script, False))
+            elif name == "eval":
+                texts.append((" ".join(args), False))
+            elif name in ("echo", "printf") and feeds_shell[index]:
+                texts.append((printed_text(name, args), False))
+        texts.extend((text, False) for text in env_split_strings(argv))
+        for piece in owned.get(index, []):
+            if piece.kind == "input" and piece.text.startswith("<(") and stdin_shell(index):
+                texts.append((piece.text[2:-1] if piece.text.endswith(")") else piece.text[2:], True))
+            elif piece.kind not in ("heredoc", "herestring"):
+                continue
+            elif receiver not in DATA_ONLY or feeds_shell[index]:
+                texts.append((piece.text, False))
+            elif piece.kind == "heredoc" and not piece.quoted:
+                texts.extend((text, False) for text in substitutions_in(piece.text))
+    for text, feeds_text in texts:
+        result.extend(runnable_commands(text, depth + 1, seen, feeds_text))
+    return result
