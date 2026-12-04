@@ -1,0 +1,27 @@
+name: claude
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "claude/**"
+      - ".github/workflows/claude.yml"
+  pull_request:
+    paths:
+      - "claude/**"
+      - ".github/workflows/claude.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # setup-pythonは使わない。hookはsettings.jsonから素のpython3で呼ばれるので、同じ処理系で確かめる
+      # テストのディレクトリはパッケージにしていないので、-tを付けるとdiscoverが読み込めない
+      - name: Hook tests
+        run: python3 -m unittest discover -s claude/hooks/tests -v
+
+      - name: Skill and script tests
+        run: python3 -m unittest discover -s claude/tests -v
