@@ -1,15 +1,10 @@
 name: claude
 
+# pathsで絞らない。必須チェックにすると、claude/に触れないPRでチェックが待機中のまま残るため
 on:
   push:
     branches: [main]
-    paths:
-      - "claude/**"
-      - ".github/workflows/claude.yml"
   pull_request:
-    paths:
-      - "claude/**"
-      - ".github/workflows/claude.yml"
 
 jobs:
   test:
