@@ -33,7 +33,9 @@ import sys
 BLOCK_GUIDANCE = (
     "この git push は禁止されています。 (matched: {reason})\n"
     "default branch への push・force push・リモートブランチの削除などは自動では実行できません。\n"
-    "本当に必要な場合は、対象と理由をユーザーに伝え、`!git push ...` をユーザー自身に実行してもらってください。"
+    "本当に必要な場合は、対象と理由をユーザーに伝え、`!git push ...` をユーザー自身に実行してもらってください。\n"
+    "同じコマンド内の cd・pushd の後では宛先のリポジトリとブランチを確かめられずブロックされるので、"
+    "push は cd とつながず `git -C <path> push ...` で実行してください。"
 )
 
 ASK_GUIDANCE = "git push にはユーザーの承認が必要です。 (matched: {reason})"
