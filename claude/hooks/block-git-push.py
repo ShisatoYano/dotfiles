@@ -21,15 +21,16 @@ $(...) included) and inspects each command's words directly.
 
 Exit 2 blocks the tool call and feeds stderr back to the model; printing
 permissionDecision "ask" on stdout prompts the user even in auto mode (Claude
-Code PreToolUse hook contract). Any unexpected error here fails open (exit 0)
-so a bug in this script can't break every Bash call.
+Code PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or
+TIME_LIMIT blocks too, and so does an unexpected error when the command
+contains "git" (others pass, so a bug in this script can't break every Bash
+call).
 """
 import json
 import os
 import subprocess
 import sys
 
-from shell_commands import runnable_commands
 
 BLOCK_GUIDANCE = (
     "この git push は禁止されています。 (matched: {reason})\n"
@@ -40,6 +41,12 @@ BLOCK_GUIDANCE = (
 )
 
 ASK_GUIDANCE = "git push にはユーザーの承認が必要です。 (matched: {reason})"
+
+UNPARSED_GUIDANCE = (
+    "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして止めました。 (error: {error})\n"
+    "コマンドを短く分けて実行し直してください。それでも止まる場合は、対象と理由をユーザーに伝え、"
+    "`!<コマンド>` をユーザー自身に実行してもらってください。"
+)
 
 PROTECTED_BRANCHES = {"main", "master"}
 
@@ -179,7 +186,7 @@ def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
     """Return the strictest verdict over all `git push` commands bash may run, if any."""
     result = None
     cwd_changed = False
-    for tokens in runnable_commands(command):
+    for tokens in shell_commands.runnable_commands(command):
         segment = " ".join(tokens)
         if tokens[0] in ("cd", "pushd", "popd"):
             cwd_changed = True
@@ -196,6 +203,8 @@ def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
 
 
 def main() -> int:
+    global shell_commands
+    command = ""
     try:
         data = json.load(sys.stdin)
         if data.get("tool_name") != "Bash":
@@ -203,29 +212,35 @@ def main() -> int:
         command = data.get("tool_input", {}).get("command", "")
         if not command:
             return 0
+        # Imported here so that a missing or broken module fails closed below, not open.
+        import shell_commands
+        shell_commands.start_clock()
         verdict = find_git_push(command, data.get("cwd") or os.getcwd())
-    except Exception:
-        return 0
-
-    if not verdict:
-        return 0
-    decision, reason = verdict
-    if decision == "block":
-        print(BLOCK_GUIDANCE.format(reason=reason), file=sys.stderr)
-        return 2
-    print(
-        json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "ask",
-                    "permissionDecisionReason": ASK_GUIDANCE.format(reason=reason),
+        if not verdict:
+            return 0
+        decision, reason = verdict
+        if decision == "block":
+            print(BLOCK_GUIDANCE.format(reason=reason), file=sys.stderr)
+            return 2
+        print(
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "ask",
+                        "permissionDecisionReason": ASK_GUIDANCE.format(reason=reason),
+                    }
                 }
-            },
-            ensure_ascii=False,
+            )
         )
-    )
-    return 0
+        return 0
+    except Exception as e:
+        # A bug must not stop every Bash call, only ones that may run git; past the
+        # depth or time limit, unread text may run git under any spelling.
+        if "git" not in command and type(e).__name__ not in ("TooDeep", "OutOfTime"):
+            return 0
+        print(UNPARSED_GUIDANCE.format(error=type(e).__name__), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

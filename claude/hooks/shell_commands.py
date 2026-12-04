@@ -549,6 +549,10 @@ class TooDeep(Exception):
     pass
 
 
+def start_clock() -> None:
+    Clock.deadline = time.monotonic() + TIME_LIMIT
+
+
 def plain_name(word: Word) -> str:
     """The command a word names when bash runs it, or "" when an expansion decides that."""
     return "" if word.unsafe else word.value.rsplit("/", 1)[-1]

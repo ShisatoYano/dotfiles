@@ -15,21 +15,27 @@ blocked. `git switch --discard-changes` and `git switch -f/--force` also
 throw changes away and are blocked.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
-PreToolUse hook contract). Any unexpected error here fails open (exit 0) so a
-bug in this script can't break every Bash call.
+PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or TIME_LIMIT
+blocks too, and so does an unexpected error when the command contains "git"
+(others pass, so a bug in this script can't break every Bash call).
 """
 import json
 import os
 import subprocess
 import sys
 
-from shell_commands import runnable_commands
 
 GUIDANCE = (
     "作業ツリーの変更を破棄するgitコマンドは禁止されています。 (matched: {reason})\n"
     "自分が行っていない変更はユーザーが手動で加えたものとみなし、破棄・差し戻しをしないでください。\n"
     "破棄が本当に必要な場合は、対象と理由をユーザーに伝え、"
     "`!git restore ...` などをユーザー自身に実行してもらってください。"
+)
+
+UNPARSED_GUIDANCE = (
+    "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして止めました。 (error: {error})\n"
+    "コマンドを短く分けて実行し直してください。それでも止まる場合は、対象と理由をユーザーに伝え、"
+    "`!<コマンド>` をユーザー自身に実行してもらってください。"
 )
 
 STASH_READONLY = {"list", "show"}
@@ -161,7 +167,7 @@ def discard_reason(sub: str, args: list[str], cwd: str) -> str | None:
 
 
 def find_discard(command: str, cwd: str) -> str | None:
-    for tokens in runnable_commands(command):
+    for tokens in shell_commands.runnable_commands(command):
         segment = " ".join(tokens)
         parsed = git_subcommand(tokens, cwd)
         if not parsed:
@@ -173,6 +179,8 @@ def find_discard(command: str, cwd: str) -> str | None:
 
 
 def main() -> int:
+    global shell_commands
+    command = ""
     try:
         data = json.load(sys.stdin)
         if data.get("tool_name") != "Bash":
@@ -180,14 +188,21 @@ def main() -> int:
         command = data.get("tool_input", {}).get("command", "")
         if not command:
             return 0
+        # Imported here so that a missing or broken module fails closed below, not open.
+        import shell_commands
+        shell_commands.start_clock()
         reason = find_discard(command, data.get("cwd") or os.getcwd())
-    except Exception:
+        if reason:
+            print(GUIDANCE.format(reason=reason), file=sys.stderr)
+            return 2
         return 0
-
-    if reason:
-        print(GUIDANCE.format(reason=reason), file=sys.stderr)
+    except Exception as e:
+        # A bug must not stop every Bash call, only ones that may run git; past the
+        # depth or time limit, unread text may run git under any spelling.
+        if "git" not in command and type(e).__name__ not in ("TooDeep", "OutOfTime"):
+            return 0
+        print(UNPARSED_GUIDANCE.format(error=type(e).__name__), file=sys.stderr)
         return 2
-    return 0
 
 
 if __name__ == "__main__":

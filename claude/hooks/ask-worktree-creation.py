@@ -11,15 +11,15 @@ and leaving them behind afterwards. Commands are read the way bash runs them
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the permission prompt appears even in auto mode. Paths passed to
 `git worktree add` are recorded per session so remind-worktree-cleanup.py
-(Stop hook) can push Claude to remove them before ending its turn. Any
-unexpected error here fails open (exit 0) so a bug in this script can't break
-every Bash/EnterWorktree call.
+(Stop hook) can push Claude to remove them before ending its turn. Running past
+shell_commands.MAX_DEPTH or TIME_LIMIT asks too, and so does an unexpected
+error when the command contains "git" (others pass, so a bug in this script
+can't break every Bash call).
 """
 import json
 import os
 import sys
 
-from shell_commands import runnable_commands
 
 STATE_DIR = os.path.expanduser("~/.local/state/claude-code/worktrees")
 
@@ -33,6 +33,8 @@ GUIDANCE_GIT_WORKTREE_ADD = (
     "作業が終わったら `git worktree remove <path>` で削除してください。"
     "残す必要がある場合は、その旨をユーザーに確認してください。"
 )
+
+UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして承認を求めます。 (error: {error})"
 
 # git global options that consume the following token as their argument
 OPTS_WITH_ARG = {
@@ -80,7 +82,7 @@ def worktree_add_path(tokens: list[str], cwd: str) -> str | None:
 def find_worktree_adds(command: str, cwd: str) -> list[tuple[str, str]]:
     """Return (command, absolute path or "") for each `git worktree add` bash may run."""
     found = []
-    for tokens in runnable_commands(command):
+    for tokens in shell_commands.runnable_commands(command):
         segment = " ".join(tokens)
         # Follow plain `cd <dir>` so relative paths resolve like the shell would.
         if len(tokens) == 2 and tokens[0] == "cd":
@@ -116,13 +118,14 @@ def ask(reason: str) -> None:
                     "permissionDecision": "ask",
                     "permissionDecisionReason": reason,
                 }
-            },
-            ensure_ascii=False,
+            }
         )
     )
 
 
 def main() -> int:
+    global shell_commands
+    command = ""
     try:
         data = json.load(sys.stdin)
         tool_name = data.get("tool_name")
@@ -136,13 +139,20 @@ def main() -> int:
         command = data.get("tool_input", {}).get("command", "")
         if not command:
             return 0
+        # Imported here so that a missing or broken module fails closed below, not open.
+        import shell_commands
+        shell_commands.start_clock()
         found = find_worktree_adds(command, data.get("cwd") or os.getcwd())
         if not found:
             return 0
-    except Exception:
+        ask(GUIDANCE_GIT_WORKTREE_ADD.format(reason=found[0][0]))
+    except Exception as e:
+        # A bug must not stop every Bash call, only ones that may run git; past the
+        # depth or time limit, unread text may run git under any spelling.
+        if "git" in command or type(e).__name__ in ("TooDeep", "OutOfTime"):
+            ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))
         return 0
 
-    ask(GUIDANCE_GIT_WORKTREE_ADD.format(reason=found[0][0]))
     try:
         # Recorded before approval: a denied call never creates the directory,
         # so the Stop hook's existence check filters it out.

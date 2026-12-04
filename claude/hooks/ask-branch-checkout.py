@@ -11,22 +11,24 @@ Commands are read the way bash runs them (shell_commands.runnable_commands),
 and -b/-B/--orphan count in every spelling git accepts (-qb, -bnew, --orphan=x).
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
-contract), so the permission prompt appears even in auto mode. Any unexpected
-error here fails open (exit 0) so a bug in this script can't break every Bash
-call.
+contract), so the permission prompt appears even in auto mode. Running past
+shell_commands.MAX_DEPTH or TIME_LIMIT asks too, and so does an unexpected
+error when the command contains "git" (others pass, so a bug in this script
+can't break every Bash call).
 """
 import json
 import os
 import subprocess
 import sys
 
-from shell_commands import runnable_commands
 
 GUIDANCE = (
     "ブランチの作成・切替(git checkout/switch, gh pr checkout)にはユーザーの承認が必要です。 "
     "(matched: {reason})\n"
     "既存ブランチへ切り替えた場合は、作業後に元のブランチへ戻してください。"
 )
+
+UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして承認を求めます。 (error: {error})"
 
 
 # git global options that consume the following token as their argument
@@ -117,7 +119,7 @@ def switch_reason(tokens: list[str], cwd: str) -> str | None:
 
 
 def find_branch_switch(command: str, cwd: str) -> str | None:
-    for tokens in runnable_commands(command):
+    for tokens in shell_commands.runnable_commands(command):
         segment = " ".join(tokens)
         reason = switch_reason(tokens, cwd)
         if reason:
@@ -126,7 +128,23 @@ def find_branch_switch(command: str, cwd: str) -> str | None:
     return None
 
 
+def ask(reason: str) -> None:
+    print(
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "ask",
+                    "permissionDecisionReason": reason,
+                }
+            }
+        )
+    )
+
+
 def main() -> int:
+    global shell_commands
+    command = ""
     try:
         data = json.load(sys.stdin)
         if data.get("tool_name") != "Bash":
@@ -134,23 +152,17 @@ def main() -> int:
         command = data.get("tool_input", {}).get("command", "")
         if not command:
             return 0
+        # Imported here so that a missing or broken module fails closed below, not open.
+        import shell_commands
+        shell_commands.start_clock()
         reason = find_branch_switch(command, data.get("cwd") or os.getcwd())
-    except Exception:
-        return 0
-
-    if reason:
-        print(
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "ask",
-                        "permissionDecisionReason": GUIDANCE.format(reason=reason),
-                    }
-                },
-                ensure_ascii=False,
-            )
-        )
+        if reason:
+            ask(GUIDANCE.format(reason=reason))
+    except Exception as e:
+        # A bug must not stop every Bash call, only ones that may run git; past the
+        # depth or time limit, unread text may run git under any spelling.
+        if "git" in command or type(e).__name__ in ("TooDeep", "OutOfTime"):
+            ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))
     return 0
 
 
