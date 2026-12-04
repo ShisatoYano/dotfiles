@@ -61,9 +61,11 @@ GUIDANCE = (
     "(matched: {reason})\n"
     "レビュー送信・返信は gh api -X POST の reviews / comments/<id>/replies / issues/<n>/comments のみ許可されています。"
     "マージは gh pr merge <n> --repo <owner/repo> <方式> --match-head-commit <マージ可否チェック時のhead> の形でのみ、ユーザー承認つきで許可されています。"
+    "--match-head-commit の値は変数ではなく16進の値をそのまま書いてください。最後に指定した値で判定され、フラグがあっても値が変数だと「without --match-head-commit」の理由で止まります。"
+    "gh pr のアクション(view など)より前の引数に引用符の外の変数を書くとブロックされるので、引用符で囲むかアクションの後ろに置いてください。"
     "それ以外の操作は、判断材料を提示してユーザー自身に行ってもらってください。"
     "コマンドの文字列として含むだけ(コミットメッセージ・本文など)でもブロックされるので、本文はWriteツールでファイルに書き、`git commit -F <file>` などファイルで渡してください。"
-    "gh を検索語にして止まった場合は、grep・rg・git grep/log をコマンドの先頭に置く(ラッパーを挟まない)か `git ls-files | xargs grep -lw gh` の形にし、gh api のエンドポイントの変数は \"repos/$R/...\" のように引用符で囲んでください。"
+    "gh を検索語にして止まった場合は、grep・rg・git grep/log/show/diff をコマンドの先頭に置く(ラッパーを挟まない)か `git ls-files | xargs grep -lw gh` の形にし、gh api のエンドポイントの変数は \"repos/$R/...\" のように引用符で囲んでください。"
 )
 
 CHAINED_GUIDANCE = (

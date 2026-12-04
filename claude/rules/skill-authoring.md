@@ -5,7 +5,7 @@
 ## frontmatter
 
 - `name`: ディレクトリ名と一致させる(kebab-case)
-- `description`: 英語。Claude自身がこのSkillを選ぶかどうかの判断材料になるため、トリガー条件(いつ使うか)を明確に書く。「〜に関連する作業なら常時該当しうる」ように読める広すぎる範囲ではなく、実際に発動すべき具体的な操作シーンに絞る(例: ❌ "Use when working with Postgres" → ⭕ "Use when adding or changing a Postgres schema migration")。他Skillとの委譲関係(何を委譲する/されるか)もここで簡潔に述べる
+- `description`: 英語(日本語は`"..."`で囲んだ発話の例と`(...)`の中だけ可。—などの記号は可)。Claude自身がこのSkillを選ぶかどうかの判断材料になるため、トリガー条件(いつ使うか)を明確に書く。「〜に関連する作業なら常時該当しうる」ように読める広すぎる範囲ではなく、実際に発動すべき具体的な操作シーンに絞る(例: ❌ "Use when working with Postgres" → ⭕ "Use when adding or changing a Postgres schema migration")。他Skillとの委譲関係(何を委譲する/されるか)もここで簡潔に述べる
 
 ## 見出し構成
 
