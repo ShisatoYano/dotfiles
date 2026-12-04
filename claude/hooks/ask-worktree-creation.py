@@ -5,20 +5,21 @@ the EnterWorktree tool).
 
 Root cause this guards against: Claude was creating worktrees on its own
 initiative during implementation work without the user asking for isolation,
-and leaving them behind afterwards.
+and leaving them behind afterwards. Commands are read the way bash runs them
+(shell_commands.runnable_commands), so env, subshells and sh -c don't hide one.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the permission prompt appears even in auto mode. Paths passed to
 `git worktree add` are recorded per session so remind-worktree-cleanup.py
-(Stop hook) can push Claude to remove them before ending its turn. Any
-unexpected error here fails open (exit 0) so a bug in this script can't break
-every Bash/EnterWorktree call.
+(Stop hook) can push Claude to remove them before ending its turn. Running past
+shell_commands.MAX_DEPTH or TIME_LIMIT asks too, and so does an unexpected
+error when the command contains "git" (others pass, so a bug in this script
+can't break every Bash call).
 """
 import json
 import os
-import re
-import shlex
 import sys
+
 
 STATE_DIR = os.path.expanduser("~/.local/state/claude-code/worktrees")
 
@@ -32,6 +33,8 @@ GUIDANCE_GIT_WORKTREE_ADD = (
     "作業が終わったら `git worktree remove <path>` で削除してください。"
     "残す必要がある場合は、その旨をユーザーに確認してください。"
 )
+
+UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして承認を求めます。 (error: {error})"
 
 # git global options that consume the following token as their argument
 OPTS_WITH_ARG = {
@@ -47,27 +50,6 @@ OPTS_WITH_ARG = {
 
 # `git worktree add` options that consume the following token as their argument
 ADD_OPTS_WITH_ARG = {"-b", "-B", "--reason"}
-
-# Matches quoted spans (to protect them) or shell operators (to split on).
-# Only the operator alternative is captured in group 1.
-_TOKEN_PAT = re.compile(
-    r'"(?:[^"\\]|\\.)*"'
-    r"|'(?:[^'\\]|\\.)*'"
-    r"|(&&|\|\||;|\|(?!\|)|\n)"
-)
-
-
-def split_segments(command: str) -> list[str]:
-    segments = []
-    start = 0
-    for m in _TOKEN_PAT.finditer(command):
-        if m.group(1) is None:
-            continue  # quoted span: protect, don't split inside it
-        segments.append(command[start : m.start()])
-        start = m.end()
-    segments.append(command[start:])
-    return segments
-
 
 def worktree_add_path(tokens: list[str], cwd: str) -> str | None:
     """Return the absolute target path if tokens are `git ... worktree add`,
@@ -98,16 +80,10 @@ def worktree_add_path(tokens: list[str], cwd: str) -> str | None:
 
 
 def find_worktree_adds(command: str, cwd: str) -> list[tuple[str, str]]:
-    """Return (segment, absolute path or "") for each `git worktree add`."""
+    """Return (command, absolute path or "") for each `git worktree add` bash may run."""
     found = []
-    for segment in split_segments(command):
-        segment = segment.strip().lstrip("(").rstrip(")").strip()
-        if not segment:
-            continue
-        try:
-            tokens = shlex.split(segment)
-        except ValueError:
-            tokens = segment.split()
+    for tokens in shell_commands.runnable_commands(command):
+        segment = " ".join(tokens)
         # Follow plain `cd <dir>` so relative paths resolve like the shell would.
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
@@ -142,13 +118,14 @@ def ask(reason: str) -> None:
                     "permissionDecision": "ask",
                     "permissionDecisionReason": reason,
                 }
-            },
-            ensure_ascii=False,
+            }
         )
     )
 
 
 def main() -> int:
+    global shell_commands
+    command = ""
     try:
         data = json.load(sys.stdin)
         tool_name = data.get("tool_name")
@@ -162,13 +139,20 @@ def main() -> int:
         command = data.get("tool_input", {}).get("command", "")
         if not command:
             return 0
+        # Imported here so that a missing or broken module fails closed below, not open.
+        import shell_commands
+        shell_commands.start_clock()
         found = find_worktree_adds(command, data.get("cwd") or os.getcwd())
         if not found:
             return 0
-    except Exception:
+        ask(GUIDANCE_GIT_WORKTREE_ADD.format(reason=found[0][0]))
+    except Exception as e:
+        # A bug must not stop every Bash call, only ones that may run git; past the
+        # depth or time limit, unread text may run git under any spelling.
+        if "git" in command or type(e).__name__ in ("TooDeep", "OutOfTime"):
+            ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))
         return 0
 
-    ask(GUIDANCE_GIT_WORKTREE_ADD.format(reason=found[0][0]))
     try:
         # Recorded before approval: a denied call never creates the directory,
         # so the Stop hook's existence check filters it out.

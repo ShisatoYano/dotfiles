@@ -7,24 +7,28 @@ Root cause this guards against: a Claude-driven Bash call (main agent or a
 skill's subagent) checked out a PR under a local branch name and never
 switched back, leaving the user's working tree on an unexpected branch with
 no notice. Requiring approval per call keeps the user aware of every switch.
+Commands are read the way bash runs them (shell_commands.runnable_commands),
+and -b/-B/--orphan count in every spelling git accepts (-qb, -bnew, --orphan=x).
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
-contract), so the permission prompt appears even in auto mode. Any unexpected
-error here fails open (exit 0) so a bug in this script can't break every Bash
-call.
+contract), so the permission prompt appears even in auto mode. Running past
+shell_commands.MAX_DEPTH or TIME_LIMIT asks too, and so does an unexpected
+error when the command contains "git" (others pass, so a bug in this script
+can't break every Bash call).
 """
 import json
 import os
-import re
-import shlex
 import subprocess
 import sys
+
 
 GUIDANCE = (
     "ブランチの作成・切替(git checkout/switch, gh pr checkout)にはユーザーの承認が必要です。 "
     "(matched: {reason})\n"
     "既存ブランチへ切り替えた場合は、作業後に元のブランチへ戻してください。"
 )
+
+UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして承認を求めます。 (error: {error})"
 
 
 # git global options that consume the following token as their argument
@@ -38,30 +42,6 @@ OPTS_WITH_ARG = {
     "--super-prefix",
     "--config-env",
 }
-
-# `git checkout` options that create a branch and consume the next token as its name
-CHECKOUT_CREATE_OPTS = {"-b", "-B", "--orphan"}
-
-# Matches quoted spans (to protect them) or shell operators (to split on).
-# Only the operator alternative is captured in group 1.
-_TOKEN_PAT = re.compile(
-    r'"(?:[^"\\]|\\.)*"'
-    r"|'(?:[^'\\]|\\.)*'"
-    r"|(&&|\|\||;|\|(?!\|)|\n)"
-)
-
-
-def split_segments(command: str) -> list[str]:
-    segments = []
-    start = 0
-    for m in _TOKEN_PAT.finditer(command):
-        if m.group(1) is None:
-            continue  # quoted span: protect, don't split inside it
-        segments.append(command[start : m.start()])
-        start = m.end()
-    segments.append(command[start:])
-    return segments
-
 
 def git_subcommand(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
     """Return (subcommand, its args, directory git runs in)."""
@@ -97,6 +77,19 @@ def is_commit(rev: str, cwd: str) -> bool:
         return False
 
 
+def creates_branch(args: list[str]) -> bool:
+    """Whether `git checkout` args create a branch (-b/-B/--orphan in any spelling)."""
+    for a in args:
+        if a == "--":
+            break
+        if a == "--orphan" or a.startswith("--orphan="):
+            return True
+        # -b/-B take a value, so they may sit inside a cluster (-qb) or carry it (-bnew).
+        if a.startswith("-") and not a.startswith("--") and any(c in "bB" for c in a[1:]):
+            return True
+    return False
+
+
 def switch_reason(tokens: list[str], cwd: str) -> str | None:
     if tokens[:3] == ["gh", "pr", "checkout"]:
         return "gh pr checkout"
@@ -111,7 +104,7 @@ def switch_reason(tokens: list[str], cwd: str) -> str | None:
         return None
 
     # Classified the same way as block-discard-changes.py (and git itself).
-    if any(a in CHECKOUT_CREATE_OPTS for a in args):
+    if creates_branch(args):
         return "git checkout -b/-B/--orphan (creates+switches branch)"
     if "-" in args:
         return "git checkout - (previous branch)"
@@ -126,14 +119,8 @@ def switch_reason(tokens: list[str], cwd: str) -> str | None:
 
 
 def find_branch_switch(command: str, cwd: str) -> str | None:
-    for segment in split_segments(command):
-        segment = segment.strip()
-        if not segment:
-            continue
-        try:
-            tokens = shlex.split(segment)
-        except ValueError:
-            tokens = segment.split()
+    for tokens in shell_commands.runnable_commands(command):
+        segment = " ".join(tokens)
         reason = switch_reason(tokens, cwd)
         if reason:
             return f"{reason}: {segment}"
@@ -141,7 +128,23 @@ def find_branch_switch(command: str, cwd: str) -> str | None:
     return None
 
 
+def ask(reason: str) -> None:
+    print(
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "ask",
+                    "permissionDecisionReason": reason,
+                }
+            }
+        )
+    )
+
+
 def main() -> int:
+    global shell_commands
+    command = ""
     try:
         data = json.load(sys.stdin)
         if data.get("tool_name") != "Bash":
@@ -149,23 +152,17 @@ def main() -> int:
         command = data.get("tool_input", {}).get("command", "")
         if not command:
             return 0
+        # Imported here so that a missing or broken module fails closed below, not open.
+        import shell_commands
+        shell_commands.start_clock()
         reason = find_branch_switch(command, data.get("cwd") or os.getcwd())
-    except Exception:
-        return 0
-
-    if reason:
-        print(
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "ask",
-                        "permissionDecisionReason": GUIDANCE.format(reason=reason),
-                    }
-                },
-                ensure_ascii=False,
-            )
-        )
+        if reason:
+            ask(GUIDANCE.format(reason=reason))
+    except Exception as e:
+        # A bug must not stop every Bash call, only ones that may run git; past the
+        # depth or time limit, unread text may run git under any spelling.
+        if "git" in command or type(e).__name__ in ("TooDeep", "OutOfTime"):
+            ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))
     return 0
 
 

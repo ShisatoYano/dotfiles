@@ -39,6 +39,46 @@ BLOCKED = [
     ("push to what another remote's HEAD points to", "git push up release"),
 ]
 
+# Issue #56: forms bash runs that splitting on && || ; | and newlines missed. (why, command)
+HIDDEN = [
+    ("in a subshell", "(git push -f origin feat)"),
+    ("after command", "command git push -f origin feat"),
+    ("after an assignment", "GIT_TRACE=0 git push -f origin feat"),
+    ("after env", "env git push -f origin feat"),
+    ("after timeout and its duration", "timeout 60 git push -f origin feat"),
+    ("in sh -c's string", "bash -c 'git push -f origin feat'"),
+    ("in a command substitution", "echo $(git push -f origin feat)"),
+    ("in a brace group", "{ git push -f origin feat; }"),
+    ("in an if body", "if true; then git push -f origin feat; fi"),
+    ("after a single &", "git status & git push -f origin feat"),
+    ("by an absolute path", "/usr/bin/git push -f origin feat"),
+    ("in sh -c's string after env", "env bash -c 'git push -f origin feat'"),
+    ("in sh -c's string after timeout", "timeout 5 sh -c 'git push -f origin feat'"),
+    ("in sh -c's string run by xargs", "echo x | xargs sh -c 'git push -f origin feat'"),
+    ("in sh -c's string after sudo", "sudo bash -lc 'git push -f origin feat'"),
+    ("in eval's arguments", "eval git push -f origin feat"),
+    ("in a heredoc a shell reads", "bash <<EOF\ngit push -f origin feat\nEOF"),
+    ("in a here-string a shell reads", "bash <<< 'git push -f origin feat'"),
+    ("in a substitution inside an unquoted heredoc", "cat <<EOF\n$(git push -f origin feat)\nEOF"),
+    ("in a heredoc cat pipes to a shell", "cat <<'EOF' | bash\ngit push -f origin feat\nEOF"),
+    ("in a heredoc cat pipes to sh -s", "cat <<'EOF' | sh -s\ngit push -f origin feat\nEOF"),
+    ("in echo's output piped to a shell", "echo 'git push -f origin feat' | sh"),
+    # A heredoc body's quotes inside $( ) must not swallow what follows; a heredoc is read
+    # unless its receiver only reads stdin as data.
+    ("after a substitution whose heredoc has an apostrophe", 'git commit -m "$(cat <<\'EOF\'\nfix: don\'t break it\nEOF\n)" && git push --force origin feat'),
+    ("after a substitution whose heredoc has it's", 'git commit -m "$(cat <<\'EOF\'\nit\'s done\nEOF\n)" && git push --force origin feat'),
+    ("after a substitution whose heredoc has a lone double quote", 'git commit -m "$(cat <<\'EOF\'\nsay "hi\nEOF\n)" && git push --force origin feat'),
+    ("after a substitution whose heredoc has a lone (", 'git commit -m "$(cat <<\'EOF\'\nfix (wip\nEOF\n)" && git push --force origin feat'),
+    ("after a substitution whose comment has an apostrophe", 'git commit -m "$(ls # it\'s\n)" && git push --force origin feat'),
+    ("in a heredoc piped to bash -", "cat <<'EOF' | bash -\ngit push --force origin feat\nEOF"),
+    ("in a heredoc piped to bash with --rcfile's value", "cat <<'EOF' | bash --rcfile /dev/null\ngit push --force origin feat\nEOF"),
+    ("in a heredoc a shell reads through < <(...)", "bash < <(cat <<'EOF'\ngit push --force origin feat\nEOF\n)"),
+    ("in a heredoc sudo -s reads", "sudo -s <<'EOF'\ngit push --force origin feat\nEOF"),
+    ("in a heredoc a shell in docker reads", "docker exec -i c sh <<'EOF'\ngit push --force origin feat\nEOF"),
+    ("in a heredoc fish reads", "fish <<'EOF'\ngit push --force origin feat\nEOF"),
+    ("in a heredoc busybox sh reads", "busybox sh <<'EOF'\ngit push --force origin feat\nEOF"),
+]
+
 # Pushes the user approves one by one. (why, command)
 ASKED = [
     ("push to a feature branch", "git push origin feat"),
@@ -52,6 +92,14 @@ ASKED = [
 PASSED = [
     ("git push inside a commit message", "git commit -m 'git push -f origin main'"),
     ("git push after ; inside a commit message", "git commit -m 'wip; git push -f origin main'"),
+    ("git push in a heredoc cat reads", "cat <<'EOF'\ngit push -f origin main\nEOF"),
+    ("git push in a commit message built from a heredoc",
+     "git commit -m \"$(cat <<'EOF'\nfix: never git push -f origin main\nEOF\n)\""),
+    ("git push as grep's pattern", "grep -rn 'git push -f' notes.txt"),
+    ("git push in a heredoc piped to grep, not a shell", "cat <<'EOF' | grep push\ngit push -f origin main\nEOF"),
+    ("git push in a commit message read from a heredoc", "git commit -F - <<'EOF'\ngit push -f origin main\nEOF"),
+    ("git push in a PR body read from a heredoc", "gh pr create --body-file - <<'EOF'\ngit push -f origin main\nEOF"),
+    ("git push in a heredoc cat writes to a file", "cat <<'EOF' > notes.txt\ngit push -f origin main\nEOF"),
     ("other git commands", "git status"),
 ]
 
@@ -78,6 +126,11 @@ class BlockGitPushTest(unittest.TestCase):
 
     def test_dangerous_pushes_are_blocked(self):
         for why, command in BLOCKED:
+            with self.subTest(why):
+                self.assertEqual(self.verdict(command), "block")
+
+    def test_hidden_pushes_are_blocked(self):
+        for why, command in HIDDEN:
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "block")
 
