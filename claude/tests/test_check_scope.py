@@ -1,0 +1,285 @@
+"""Tests for claude/skills/task-workflow/scripts/check_scope.py.
+
+Each case builds a throwaway repo with a base commit and a branch, then runs
+the script as task-workflow does and reads its sections (a), (b) and (c).
+
+Run from the repository root:
+    python3 -m unittest discover -s claude/tests -v
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, "skills", "task-workflow", "scripts", "check_scope.py"
+)
+
+BASE_TEST = """import unittest
+
+
+class T(unittest.TestCase):
+    def test_one(self):
+        self.assertEqual(1, 1)
+
+    def test_two(self):
+        self.assertTrue(True)
+"""
+
+
+def git(cwd, *args):
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    r = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", cwd, *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return r.stdout.strip()
+
+
+def write(repo, path, text):
+    full = os.path.join(repo, path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w") as f:
+        f.write(text)
+
+
+def sections(stdout):
+    """Map each section letter to the lines listed under it."""
+    out, key = {}, None
+    for line in stdout.splitlines():
+        if line.startswith("("):
+            key = line[1]
+            out[key] = []
+            if "skipped" in line:
+                out[key] = None
+        elif key and line.startswith("  "):
+            out[key].append(line.strip())
+    return out
+
+
+class CheckScopeTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = self._tmp.name
+        git(self.repo, "init", "-q", "-b", "main")
+        write(self.repo, "src/app.py", "x = 1\n")
+        write(self.repo, "docs/readme.md", "doc\n")
+        write(self.repo, "tests/test_app.py", BASE_TEST)
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "base")
+        git(self.repo, "checkout", "-q", "-b", "work")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def commit(self, path, text):
+        write(self.repo, path, text)
+        git(self.repo, "add", path)
+        git(self.repo, "commit", "-q", "-m", path)
+
+    def run_script(self, *args):
+        r = subprocess.run(
+            [sys.executable, SCRIPT, "--repo", self.repo, *args], capture_output=True, text=True
+        )
+        return r.returncode, sections(r.stdout)
+
+    def test_changes_inside_the_scope_pass(self):
+        self.commit("src/app.py", "x = 2\n")
+        code, out = self.run_script("--base", "main", "src/**")
+        self.assertEqual((code, out["a"], out["b"]), (0, [], []))
+
+    def test_committed_change_outside_the_scope_fails(self):
+        self.commit("src/app.py", "x = 2\n")
+        self.commit("docs/readme.md", "changed\n")
+        code, out = self.run_script("--base", "main", "src/**")
+        self.assertEqual((code, out["a"]), (1, ["docs/readme.md"]))
+
+    def test_single_star_stays_within_one_directory(self):
+        # Why: a scope of src/* must not let a change in a subdirectory through.
+        self.commit("src/sub/deep.py", "y = 1\n")
+        code, out = self.run_script("--base", "main", "src/*")
+        self.assertEqual((code, out["a"]), (1, ["src/sub/deep.py"]))
+
+    def test_uncommitted_and_untracked_files_outside_the_scope_are_listed(self):
+        write(self.repo, "docs/readme.md", "edited\n")
+        write(self.repo, "notes/new.txt", "untracked\n")
+        write(self.repo, "src/new.py", "in scope\n")
+        code, out = self.run_script("--base", "main", "src/**")
+        # Why: (b) is for the reviewer to judge, so it must not fail the check by itself.
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(out["b"]), ["docs/readme.md", "notes/new.txt"])
+
+    def test_working_tree_is_skipped_for_another_head(self):
+        self.commit("src/app.py", "x = 2\n")
+        write(self.repo, "notes/new.txt", "untracked\n")
+        code, out = self.run_script("--base", "main", "--head", "work", "src/**")
+        self.assertEqual((code, out["a"], out["b"]), (0, [], None))
+
+    def test_removed_test_is_a_candidate(self):
+        self.commit("tests/test_app.py", BASE_TEST.split("    def test_two")[0])
+        _, out = self.run_script("--base", "main", "**")
+        self.assertTrue(any("removed test definition" in c and "test_two" in c for c in out["c"]), out["c"])
+
+    def test_added_skip_is_a_candidate(self):
+        self.commit("tests/test_app.py", BASE_TEST.replace("    def test_two", '    @unittest.skip("later")\n    def test_two'))
+        _, out = self.run_script("--base", "main", "**")
+        self.assertTrue(any("added skip" in c for c in out["c"]), out["c"])
+
+    def test_changed_expectation_is_a_candidate(self):
+        self.commit("tests/test_app.py", BASE_TEST.replace("assertEqual(1, 1)", "assertEqual(1, 2)"))
+        _, out = self.run_script("--base", "main", "**")
+        self.assertTrue(any("changed expectation" in c for c in out["c"]), out["c"])
+
+    def test_uncommitted_skip_is_a_candidate(self):
+        # Why: a worker can leave a skip uncommitted; the reviewer runs on HEAD with the working tree.
+        write(self.repo, "tests/test_app.py", BASE_TEST.replace("    def test_two", "    @unittest.skip('x')\n    def test_two"))
+        _, out = self.run_script("--base", "main", "**")
+        self.assertTrue(any("added skip" in c for c in out["c"]), out["c"])
+
+    def test_added_test_is_not_a_candidate(self):
+        self.commit("tests/test_app.py", BASE_TEST + "\n    def test_three(self):\n        self.assertTrue(True)\n")
+        _, out = self.run_script("--base", "main", "**")
+        self.assertEqual(out["c"], [])
+
+    def test_new_test_file_is_not_a_candidate(self):
+        # Why: (c) checks existing tests; a file the branch adds has no old version to weaken.
+        self.commit("tests/test_new.py", '@unittest.skip("x")\ndef test_a():\n    assert 1 == 1\n')
+        write(self.repo, "tests/test_untracked.py", '@unittest.skip("x")\ndef test_b():\n    pass\n')
+        _, out = self.run_script("--base", "main", "**")
+        self.assertEqual(out["c"], [])
+
+    def test_skip_in_names_and_strings_is_not_a_candidate(self):
+        # Why: a bare "skip" in a function name, string or comment does not disable a test.
+        added = (
+            "\n    def test_skipped_section_is_listed(self):\n"
+            '        # the skip case\n'
+            '        self.assertIn("skipped", "(b) skipped: x")\n'
+        )
+        self.commit("tests/test_app.py", BASE_TEST + added)
+        _, out = self.run_script("--base", "main", "**")
+        self.assertEqual(out["c"], [])
+
+    def test_move_into_the_scope_keeps_the_old_path(self):
+        # Why: read as a rename, moving an out-of-scope file into src/ showed only the in-scope path.
+        git(self.repo, "mv", "docs/readme.md", "src/readme.md")
+        _, staged = self.run_script("--base", "main", "src/**")
+        self.assertIn("docs/readme.md", staged["b"])
+        git(self.repo, "commit", "-q", "-m", "move")
+        code, committed = self.run_script("--base", "main", "src/**")
+        self.assertEqual((code, committed["a"]), (1, ["docs/readme.md"]))
+
+    def test_removed_test_in_a_moved_file_is_a_candidate(self):
+        git(self.repo, "mv", "tests/test_app.py", "tests/test_moved.py")
+        self.commit("tests/test_moved.py", BASE_TEST.split("    def test_two")[0])
+        _, out = self.run_script("--base", "main", "**")
+        self.assertTrue(any("removed test definition" in c and "test_two" in c for c in out["c"]), out["c"])
+
+    def test_directory_scopes_cover_their_contents(self):
+        self.commit("src/sub/deep.py", "y = 1\n")
+        for scope in ("src/", "src", "./src/**"):
+            with self.subTest(scope):
+                code, out = self.run_script("--base", "main", scope)
+                self.assertEqual((code, out["a"]), (0, []))
+
+    def test_deleted_directory_scope_covers_its_files(self):
+        # Why: the directory is gone from the working tree, so it can't be recognized by looking there.
+        git(self.repo, "rm", "-q", "-r", "docs")
+        git(self.repo, "commit", "-q", "-m", "drop docs")
+        code, out = self.run_script("--base", "main", "docs")
+        self.assertEqual((code, out["a"]), (0, []))
+
+    def test_submodule_path_scope_covers_its_pointer(self):
+        first = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{first},libs/sub")
+        git(self.repo, "commit", "-q", "-m", "add submodule")
+        base = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "update-index", "--cacheinfo", f"160000,{base},libs/sub")
+        git(self.repo, "commit", "-q", "-m", "bump submodule")
+        os.makedirs(os.path.join(self.repo, "libs", "sub"))  # a checked-out submodule is a directory here
+        code, out = self.run_script("--base", base, "libs/sub")
+        self.assertEqual((code, out["a"]), (0, []))
+
+    def test_dot_scope_covers_everything(self):
+        self.commit("src/app.py", "x = 2\n")
+        self.commit("docs/readme.md", "changed\n")
+        for scope in (".", "./"):
+            with self.subTest(scope):
+                code, out = self.run_script("--base", "main", scope)
+                self.assertEqual((code, out["a"]), (0, []))
+
+    def test_directory_only_on_another_head_is_covered(self):
+        self.commit("newdir/a.txt", "a\n")
+        git(self.repo, "checkout", "-q", "main")
+        code, out = self.run_script("--base", "main", "--head", "work", "newdir")
+        self.assertEqual((code, out["a"]), (0, []))
+
+    def test_bracket_in_a_scope_path_is_a_plain_character(self):
+        self.commit("app/[slug]/page.tsx", "x\n")
+        code, out = self.run_script("--base", "main", "app/[slug]")
+        self.assertEqual((code, out["a"]), (0, []))
+
+    def test_newline_in_a_file_name_stays_in_scope(self):
+        self.commit("docs/a\nb.md", "x\n")
+        for scope in ("docs", "docs/**"):
+            with self.subTest(scope):
+                code, _ = self.run_script("--base", "main", scope)
+                self.assertEqual(code, 0)
+
+    def test_more_test_file_and_definition_forms_are_read(self):
+        files = {
+            "app/tests.py": "def test_a():\n    pass\n",
+            "app/model_tests.py": "def test_b():\n    pass\n",
+            "cc/foo_unittest.cc": "TYPED_TEST(Foo, Bar) {\n}\n",
+        }
+        for path, text in files.items():
+            self.commit(path, text)
+        base = git(self.repo, "rev-parse", "HEAD")
+        for path in files:
+            self.commit(path, "\n")
+        _, out = self.run_script("--base", base, "**")
+        for path in files:
+            with self.subTest(path):
+                self.assertTrue(any(c.startswith(path + ":") and "removed test definition" in c for c in out["c"]), out["c"])
+
+    def test_more_skip_markers_are_candidates(self):
+        markers = [
+            "        raise unittest.SkipTest('x')",
+            "pytestmark = pytest.mark.skip(reason='x')",
+            "    @mark.skip",
+            "it.skip.each([1])('x', () => {})",
+            "    this.skip();",
+        ]
+        for marker in markers:
+            with self.subTest(marker):
+                self.commit("tests/test_app.py", BASE_TEST + marker + "\n")
+                _, out = self.run_script("--base", "main", "**")
+                self.assertTrue(any("added skip" in c for c in out["c"]), out["c"])
+
+    def test_shrunk_existing_test_file_is_a_candidate(self):
+        # Why: a multi-line expectation can change without any line the patterns know.
+        self.commit("tests/test_app.py", BASE_TEST.replace("import unittest\n", "import unittest\nVALUE = 1\n"))
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit("tests/test_app.py", BASE_TEST.replace("import unittest\n", "import unittest\nVALUE = 2\n"))
+        _, out = self.run_script("--base", base, "**")
+        self.assertIn("modified existing test file: tests/test_app.py (-1 lines)", out["c"])
+
+    def test_paths_with_spaces_and_quotes_are_printed_as_is(self):
+        path = 'tests/test a"b.py'
+        self.commit(path, BASE_TEST)
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit(path, BASE_TEST.split("    def test_two")[0])
+        _, out = self.run_script("--base", base, "**")
+        self.assertTrue(any(c.startswith(path + ":") and "test_two" in c for c in out["c"]), out["c"])
+        self.assertTrue(all("\t" not in c for c in out["c"]), out["c"])
+
+    def test_unknown_base_is_an_error(self):
+        code, _ = self.run_script("--base", "no-such-ref", "**")
+        self.assertEqual(code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
