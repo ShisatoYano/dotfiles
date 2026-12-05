@@ -13,6 +13,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # pipで入れない。ランナーのシステムPythonはPEP 668でpipのインストールを拒むことがあり、hookと同じ素のpython3で動かすため
+      - name: Install PyYAML
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+
       # setup-pythonは使わない。hookはsettings.jsonから素のpython3で呼ばれるので、同じ処理系で確かめる
       # テストのディレクトリはパッケージにしていないので、-tを付けるとdiscoverが読み込めない
       - name: Hook tests
