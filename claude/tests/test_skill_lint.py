@@ -1,10 +1,11 @@
 """Lint for claude/skills/*/SKILL.md (synced/ is left out).
 
 Checks the parts of rules/skill-authoring.md a script can judge: the
-frontmatter name matches the directory, the description is English,
-rules are referenced by their ~/dotfiles/claude/rules/ path, the
-`references/...` and `~/...` paths exist, and each `skill`の「節名」 points at
-a heading or numbered step label of that skill.
+frontmatter reads as YAML and its name matches the directory, the
+description is English, rules are referenced by their
+~/dotfiles/claude/rules/ path, the `references/...` and `~/...` paths
+exist, and each `skill`の「節名」 points at a heading or numbered step label
+of that skill.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -14,6 +15,8 @@ import os
 import re
 import tempfile
 import unittest
+
+import yaml
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir))
 
@@ -47,21 +50,27 @@ def skill_files(repo: str) -> list[str]:
     )
 
 
-def frontmatter(text: str) -> dict[str, str]:
-    lines = text.split("\n")
-    if not lines or lines[0] != "---":
-        return {}
-    fields, key = {}, None
-    for line in lines[1:]:
-        if line == "---":
-            break
-        if m := re.match(r"^([A-Za-z_-]+):\s*(.*)$", line):
-            key, value = m.group(1), m.group(2)
-            fields[key] = "" if value in (">", "|", ">-", "|-") else value
-        elif key and line.startswith(" "):
-            fields[key] = (fields[key] + " " + line.strip()).strip()
-    # YAML quotes around the whole value are not part of it.
-    return {k: v[1:-1] if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'" else v for k, v in fields.items()}
+def frontmatter(text: str) -> tuple[dict[str, str], str | None]:
+    """The frontmatter's string fields read as YAML, as Claude Code reads it, and
+    what is wrong with it (None if nothing)."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines[0] != "---":
+        return {}, "no frontmatter between --- lines at the top"
+    if "---" not in lines[1:]:
+        return {}, "frontmatter has no closing --- line"
+    end = lines.index("---", 1)
+    try:
+        data = yaml.safe_load("\n".join(lines[1:end]))
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        where = f" at line {mark.line + 2}" if mark else ""
+        return {}, f"frontmatter is not valid YAML{where}: {getattr(e, 'problem', None) or e}"
+    except ValueError as e:  # safe_load raises it, not YAMLError, when a typed value fails (2024-02-30)
+        return {}, f"frontmatter is not valid YAML: {e}"
+    if not isinstance(data, dict):
+        return {}, "frontmatter is not a mapping of fields"
+    # null, numbers and lists are left out, so a field holding one counts as missing.
+    return {k: v for k, v in data.items() if isinstance(v, str)}, None
 
 
 def english_only(description: str) -> bool:
@@ -89,15 +98,18 @@ def lint(path: str, repo: str) -> list[str]:
     rel = os.path.relpath(path, repo)
     problems = []
 
-    fields = frontmatter(text)
+    fields, error = frontmatter(text)
     name = os.path.basename(skill_dir)
-    if fields.get("name") != name:
-        problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not the directory name {name!r}")
-    if not KEBAB_CASE.match(fields.get("name", "")):
-        problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not kebab-case")
-    description = fields.get("description", "")
-    if not description or not english_only(description):
-        problems.append(f"{rel}: description is missing or has Japanese outside quotes and parentheses")
+    if error:
+        problems.append(f"{rel}: {error}")
+    else:
+        if fields.get("name") != name:
+            problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not the directory name {name!r}")
+        if not KEBAB_CASE.match(fields.get("name", "")):
+            problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not kebab-case")
+        description = fields.get("description", "")
+        if not description or not english_only(description):
+            problems.append(f"{rel}: description is missing or has Japanese outside quotes and parentheses")
 
     for m in RULES_PATH.finditer(text):
         # A leading .claude/rules/ is a project's own rules; ~/.claude/rules/ still counts as a wrong path.
@@ -207,6 +219,25 @@ class SkillLintTest(unittest.TestCase):
         problems = self.lint_sample(self.GOOD.replace("name: sample", "name: Sample_Skill"), name="Sample_Skill")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("kebab-case", problems[0])
+
+    def test_frontmatter_is_read_as_yaml(self):
+        # Claude Code reads the frontmatter as YAML, so what YAML rejects or reads differently is a violation.
+        description = "description: Use when asked to test."
+        cases = [
+            ("an unclosed quote", self.GOOD.replace(description, 'description: "Use when asked to test.'), "not valid YAML at line 3"),
+            ("': ' inside an unquoted value", self.GOOD.replace(description, "description: Use when: testing."), "not valid YAML at line 3"),
+            ("a continuation line indented with a tab", self.GOOD.replace(description, "description: Use when\n\tasked to test."), "not valid YAML"),
+            ("no closing ---", self.GOOD.replace("---\n\n# Sample", "\n# Sample"), "no closing ---"),
+            ("description: null", self.GOOD.replace(description, "description: null"), "description is missing"),
+            ("a date that does not exist", self.GOOD.replace(description, description + "\ncreated: 2024-02-30"), "not valid YAML"),
+        ]
+        for why, text, expected in cases:
+            with self.subTest(why):
+                problems = self.lint_sample(text)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(expected, problems[0])
+        with self.subTest("a trailing comment"):
+            self.assertEqual(self.lint_sample(self.GOOD.replace("name: sample", "name: sample # x")), [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 """Syntax checks for claude/: every tracked *.json parses, and each
-claude/agents/*.md has a frontmatter whose name matches the file name and
+claude/agents/*.md has a YAML frontmatter whose name matches the file name and
 whose description is not empty.
 
 Run from the repository root:
@@ -51,9 +51,9 @@ def agent_problems(paths: list[str], repo: str) -> list[str]:
     for path in paths:
         rel = os.path.relpath(path, repo)
         with open(path, encoding="utf-8") as f:
-            fields = frontmatter(f.read())
-        if not fields:
-            problems.append(f"{rel}: no frontmatter between --- lines at the top")
+            fields, error = frontmatter(f.read())
+        if error:
+            problems.append(f"{rel}: {error}")
             continue
         stem = os.path.splitext(os.path.basename(path))[0]
         if fields.get("name") != stem:
@@ -96,6 +96,11 @@ class ConfigSyntaxTest(unittest.TestCase):
             ("agent without description", agent_problems, "claude/agents/helper.md",
              agent.replace("description: Use when testing.\n", ""), "description is missing"),
             ("agent without frontmatter", agent_problems, "claude/agents/helper.md", "Body.\n", "no frontmatter"),
+            # Read as YAML like the lint; the lint's test covers the other broken forms.
+            ("agent with an unclosed quote", agent_problems, "claude/agents/helper.md",
+             agent.replace("description: Use when testing.", 'description: "Use when testing.'), "not valid YAML"),
+            ("agent without the closing ---", agent_problems, "claude/agents/helper.md",
+             agent.replace("---\n\nBody", "\nBody"), "no closing ---"),
         ]
         for why, check, rel, text, expected in cases:
             with self.subTest(why), tempfile.TemporaryDirectory() as repo:
@@ -103,6 +108,12 @@ class ConfigSyntaxTest(unittest.TestCase):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(expected, problems[0])
                 self.assertTrue(problems[0].startswith(rel), problems[0])
+
+
+    def test_agent_with_a_trailing_comment_passes(self):
+        with tempfile.TemporaryDirectory() as repo:
+            path = self.write(repo, "claude/agents/helper.md", "---\nname: helper # x\ndescription: Use when testing.\n---\n")
+            self.assertEqual(agent_problems([path], repo), [])
 
 
 if __name__ == "__main__":
