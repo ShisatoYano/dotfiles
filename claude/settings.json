@@ -22,7 +22,9 @@
       "Bash(nb notebooks *)",
       "Bash(nb search *)",
       "Bash(nb show *)",
-      "Bash(systemctl --user status *)"
+      "Bash(systemctl --user status *)",
+      "Read(~/.local/state/claude-code/session-notes/**)",
+      "Edit(~/.local/state/claude-code/session-notes/**)"
     ]
   },
   "model": "opus",
@@ -85,11 +87,10 @@
         ]
       },
       {
-        "matcher": "startup",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/load-context-handoff.py"
+            "command": "python3 ~/dotfiles/claude/hooks/session-notes.py"
           }
         ]
       },
