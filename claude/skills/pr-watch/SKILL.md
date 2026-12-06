@@ -20,9 +20,10 @@ description: Use only when the user explicitly runs `/pr-watch` (or a `/loop` ti
 1. 一覧取得: `pr-task-planning`の「自分が出したPRの一覧・優先度整理」と「自分にアサインされたレビューの一覧・優先度整理」を、1つの`Explore`サブエージェント(`model: haiku`)に委譲して実行する(`~/dotfiles/claude/rules/context-delegation.md`参照。長時間回すセッションのコンテキストを節約するため)
 2. アサインされたレビュー: 新規依頼は全件、ユーザーの選択を挟まずに`pr-workflow`の「レビュー実施」を行い、再レビュー候補は全件「レビュー後のフォロー」を行う。同「送信内容の作成」で作ったものを下書きにする。`bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh since-review <owner/repo> <number>`の`patch`で、5の`draft:<patch>`が記録済みのPRは再レビューしない(承認待ちのまま一覧に残り続けるため。headで比べるとrebaseだけで全体を読み直す)。添付画像・動画はブラウザを開かず、未確認として通知に含める
 3. 自分のPRへの新着コメント: 各PRに`bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh new-comments <owner/repo> <number>`を実行し、`threads`(未解決で最後の発言が自分以外)・`comments`(自分の最後の発言より後の会話欄コメント)・`reviews`(自分の最後の発言より後の、本文のあるレビュー)を新着とする
-   - PR本文・コード(`path:line`)を根拠に答えられる質問: 根拠を示した回答を書き、`pr-workflow`の「レビューコメント対応支援」と同じ宛先(`reviews`は会話欄)への返信を下書きにする
-   - 修正方針の判断が要る指摘・根拠を示せない質問: 返信せず、指摘の要約と方針案を要対応として通知する
-4. 止まっているPRとマージ可否: 「コンフリクト」「CI失敗中」に分類されたPRは、コンフリクトか`gh pr checks <number> --repo <owner/repo>`で失敗したチェック名とリンクを要対応として通知する(直すpushはユーザーが行う)。「全員承認済み」に分類されたPRに`pr-workflow`の「マージ可否チェック」を行い、マージ可能なら通知する
+   - 回答: PR本文・コード(`path:line`)を根拠に答えられる質問は、根拠を示した回答を書き、`pr-workflow`の「レビューコメント対応支援」と同じ宛先(`reviews`は会話欄)への返信を下書きにする
+   - 反論: 指摘の主張をコードで確かめ、成り立たないことを`path:line`で示せるものは、その根拠を書いた返信を同じ宛先に下書きにする。示すのにテストの実行が要るものは要対応に回す(PRブランチのチェックアウトが要るため)
+   - 要対応: 主張が成り立つ・修正方針の判断が要る指摘・根拠を示せない質問は、返信せず、指摘の要約と方針案を通知する。`isOutdated`のスレッドは指摘のあとで該当箇所が変わっているので、直し済みの可能性として添える
+4. 止まっているPRとマージ可否: 「コンフリクト」「CI失敗中」に分類されたPRは、コンフリクトか`gh pr checks <number> --repo <owner/repo>`で失敗したチェック名とリンクを要対応として通知する(直すpushと再実行はユーザーが行う)。CI失敗は、未通知の`blocked:<head>`だけ`Explore`サブエージェント(`model: haiku`)に切り分けさせ、結果を通知に添える。ブリーフは対象PRと失敗したチェックのリンクで、`gh run view <run-id> --log-failed`の失敗箇所(数行)、このPRの変更ファイルとの関係、ベースブランチの同じワークフローの直近の結果(`gh run list --branch <base> --workflow <name> --limit 3`)から「PR由来 / ベースでも失敗 / 不明(flake疑い)」を返させる(ログをこのセッションに載せないため)。「全員承認済み」に分類されたPRに`pr-workflow`の「マージ可否チェック」を行い、マージ可能なら通知する
 5. 通知: 2〜4で処理・検出したものがあれば`PushNotification`で件数を知らせ、画面にPRごとの結果(承認待ちの下書きとその根拠・未確認・要対応・マージ可能)を並べる。レビューの下書きは`pr-workflow`の「レビュー実施」手順6の形で出す。何も無ければ通知せず「新着なし」とだけ出す。下書き・要対応・マージ可能の通知は、スクラッチパッドの`pr-watch-notified.txt`に`<owner/repo>#<number>`と`draft:<patch>`/`last`/`id`(`reviews`なら`review:<id>`、マージ可能なら`merge:<head>`、止まっているPRなら`blocked:<head>`)を記録し、記録済みのものは再通知しない(GitHub側の状態が変わらず毎回検出されるため)
 6. 巡回の完了記録: 1〜5を最後まで処理でき、取得やレビューに失敗したPRが無かったときだけ`bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh` `done`を実行する(途中で止まった巡回を、次の回が「変化なし」で飛ばさないため)
 7. ループ登録: `CronList`でこのセッションに`/pr-watch`を実行するジョブがあるか確認し、無ければ`loop` SkillをSkillツールで`30m /pr-watch`を引数に呼び出して登録する(`/loop`は初回が30分後になるため、1巡を先に済ませてから登録する。ループからの起動時は登録済みなので何もしない)

@@ -41,13 +41,13 @@ review_state() {
 }
 
 new_comments() {
-  pr_graphql "$1" "$2" 'query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved path line first:comments(first:1){nodes{databaseId}} last:comments(last:1){nodes{databaseId author{__typename login} body}}}} comments(last:30){nodes{databaseId createdAt author{__typename login} body}} reviews(last:30){nodes{databaseId submittedAt state author{__typename login} body}}}}}' |
+  pr_graphql "$1" "$2" 'query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved isOutdated path line first:comments(first:1){nodes{databaseId}} last:comments(last:1){nodes{databaseId author{__typename login} body}}}} comments(last:30){nodes{databaseId createdAt author{__typename login} body}} reviews(last:30){nodes{databaseId submittedAt state author{__typename login} body}}}}}' |
     jq -c '.data.viewer.login as $me | .data.repository.pullRequest
       | ([.comments.nodes[] | select(.author.login == $me) | .createdAt]
          + [.reviews.nodes[] | select(.author.login == $me) | .submittedAt] | max) as $myLast
       | {threads: [.reviewThreads.nodes[] | select((.isResolved | not) and .last.nodes[0].author.login != $me
             and .last.nodes[0].author.__typename != "Bot")
-          | {id: .first.nodes[0].databaseId, last: .last.nodes[0].databaseId, by: .last.nodes[0].author.login, path, line,
+          | {id: .first.nodes[0].databaseId, last: .last.nodes[0].databaseId, by: .last.nodes[0].author.login, path, line, isOutdated,
              body: .last.nodes[0].body[:200]}],
          comments: [.comments.nodes[] | select(.author.login != $me and .author.__typename != "Bot" and .createdAt > ($myLast // ""))
            | {id: .databaseId, by: .author.login, body: .body[:200]}],

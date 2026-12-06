@@ -25,7 +25,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 1. 下書きの提示: レビューなら、先に「レビュー実施」手順6の1・2を出す。そのうえで送る内容をWriteツールでスクラッチパッドのファイルに書き(レビューはevent・本文・各コメントの`path:line`を持つ送信用JSON、返信は宛先を添えた本文ファイル。書くだけなら送信ではないので、承認の前に必ず行う)、そのパスと中身をコードブロックで示す。中身は要約・言い換え・体裁の整え直しをしない。複数あればまとめて並べる
 2. 承認: 対話では`AskUserQuestion`で「送信する / 直す / 送らない(指摘が誤り) / 送らない(投稿不要)」を選んでもらう(複数あれば`multiSelect`で送るものを選ぶ)。レビューを直す・送らないにしたら、`references/skip-patterns.md`の「却下の記録」を行う。`pr-watch`の巡回中は`AskUserQuestion`を使わず、ユーザーの返事を待つ。直す指示なら反映して1からやり直す
-3. 送信: 承認されたものだけを「前提」の形で送り、レスポンスの`html_url`を返す。行の指定が原因で422が返ったら、全項目を`body`に移して1回だけ再送する
+3. 送信: レビューは、送る直前のレビュー状態クエリの`head`が送信用JSONの`commit_id`と違えば送らず、レビュー後にpushされたことを伝えて「レビュー実施」からやり直す(読んでいないコードに承認しないため)。承認されたものだけを「前提」の形で送り、レスポンスの`html_url`を返す。行の指定が原因で422が返ったら、全項目を`body`に移して1回だけ再送する
 
 ## 自分が出したPR
 
@@ -46,7 +46,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 1. 添付確認: `body`に画像・動画の添付(`https://github.com/user-attachments/assets/...`や`![...](...)`)があれば、Claudeは内容を確認できないため`gh pr view <number> --repo <owner/repo> --web`でブラウザを開き、「添付画像/動画があるためブラウザを開きました。内容をご確認ください」と伝える
 2. ローカルクローンの特定: `ghq list -p -e github.com/<owner>/<repo>`で探す(無ければdiffのみでレビューし、未確認に記録させる)
-3. サブエージェントへの委譲: diffや周辺コードをメインのコンテキストに載せないよう、1PRにつき1つの`general-purpose`サブエージェントでレビューする。モデルは`references/review-criteria.md`の深さの表に従って指定する。複数PRは1メッセージで並列に起動する(同時3件まで)。ブリーフは`references/review-brief.md`の「レビュー」の項目をすべて含め、それ以外の推測・観点・PR本文の言い換えは書かない(「レビュー後のフォロー」の指示は足す)。メインのセッションはdiffを取得しない
+3. サブエージェントへの委譲: diffや周辺コードをメインのコンテキストに載せないよう、1PRにつき1つの`general-purpose`サブエージェントでレビューする。モデルは`references/review-criteria.md`の深さの表に従って指定する。複数PRは1メッセージで並列に起動する(同時3件まで)。ブリーフは`references/review-brief.md`の「レビュー」の項目をすべて含め、それ以外の推測・観点・PR本文の言い換えは書かない(「レビュー後のフォロー」の指示は足す)。メインのセッションはdiffを取得しない。「head変化」が返ったら、`head`を取り直して1回だけ委譲し直す
 4. 反証: 返ってきたメモで根拠が「行」のMustがあるPRは、`references/review-brief.md`の「反証」のブリーフで`general-purpose`サブエージェントに反証させる。結果はMustごとに手順6の2の「補足」に出し、送信用JSONとeventは変えない(反証役の誤りで本物の指摘を消さないため)
 5. 送信内容の作成: PRごとに1回分の送信内容を作る。メインはここでもdiffを取得せず、`references/review-payload.md`に従って送信用JSONを組み立て、Writeツールでスクラッチパッドの`review-<repo>-<number>.json`に書く(書くだけなら送信ではないので、承認の前に必ず行う)
 6. 結果の提示と送信: PRごとに次の順で出し、「下書きと送信」で承認を得て送る。REQUEST_CHANGESのPRを先に出す
