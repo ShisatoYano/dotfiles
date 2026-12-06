@@ -8,7 +8,7 @@
 
 ## hookとの役割分担
 
-PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体が実行されないようにする最終防波堤。判定の細部と止まったときの回避方法は、各hookのdocstringとブロック・確認時のメッセージにある。
+PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体が実行されないようにする最終防波堤。判定の細部と止まったときの回避方法は、各hookのdocstringとブロック・確認時のメッセージにある。ルール全体とhook・テストの対応は`~/dotfiles/claude/rules/enforcement-map.md`にあり、下の表はそのうち承認ゲートに関わるhookの詳細である。
 
 | hook | ブロック | 実行ごとに承認プロンプト |
 | --- | --- | --- |
