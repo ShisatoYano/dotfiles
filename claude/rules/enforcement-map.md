@@ -24,6 +24,7 @@
 | 司令塔は作業ツリーを編集しない | roles/lead.md「禁止」 | `roles/lead.json`の`Edit(./**)`(Bash経由もsed・リダイレクトは止まる。スクリプト経由は文章のみ) | 一部 |
 | 作業メモを区切りごとに更新し、圧縮の後はメモから続ける | CLAUDE.md「セッションの進め方」 | `hooks/session-notes.py` `hooks/warn-context-threshold.py` `statusline-command.sh` `hooks/save-diff-before-compact.py` `hooks/reinject-precompact-snapshot.py`(メモの場所の通知、50%での更新の催促、圧縮後の読み直しの催促まで。メモを更新したかは確かめない) | 一部 |
 | 司令塔がスクリプト経由で作業ツリーを編集しない | roles/lead.md「禁止」 | なし(スクリプト経由の作業ツリー編集を防ぐhook) | 強制できる候補 |
+| サブエージェントの`model`を明示し、Fableは指名されたときだけ使う | CLAUDE.md「セッションの進め方」 | なし(Agentの`model`未指定を止めるhook) | 強制できる候補 |
 | 人が読む成果物に、機械的に分かるAI臭い書式(絵文字・末尾の「→」・「〜とは?」型の見出し・英大文字ラベル・全項目が太字ラベルの箇条書き・英文のAI語彙と語をつなぐダッシュ)を入れない | rules/writing-style.md | `skills/task-workflow/scripts/check_prose.py` `tests/test_check_prose.py`(検出するだけで止めない。実行はtask-executionの「自己レビュー」の手順頼み。言い回しのパターン、太字の数、別の意味で使われる語(landscapeなど)は対象外) | 一部 |
 | 原因を見つけても合意前に修正しない | CLAUDE.md「デバッグ・バグ調査」 | なし | 判断が要る |
 | 書き込み前に内容を提示して承認を得る | rules/write-approval.md | なし(提示したかはhookで確かめられない) | 判断が要る |
