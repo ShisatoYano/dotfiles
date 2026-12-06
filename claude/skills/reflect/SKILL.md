@@ -1,6 +1,7 @@
 ---
 name: reflect
-description: Use only when the user explicitly asks to reflect on past work and pick up lessons (`/reflect`, "振り返って教訓を拾って") — never start it on your own. Reads the current session or a project's conversation logs for a given period, sorts each lesson into a mechanism (hook, test or script), a wording change to a skill or rule, or discard, and presents the list for approval. Approved items are handed to `task-workflow` as one task; this skill edits nothing itself.
+description: Use when the user asks to reflect on past work and pick up lessons (`/reflect`, "振り返って教訓を拾って"). Reads the current session or a project's conversation logs for a given period, sorts each lesson into a mechanism (hook, test or script), a wording change to a skill or rule, or discard, and presents the list for approval. Approved items are handed to `task-workflow` as one task; this skill edits nothing itself.
+disable-model-invocation: true
 ---
 
 # Reflect
@@ -9,7 +10,6 @@ description: Use only when the user explicitly asks to reflect on past work and 
 
 ## 前提
 
-- ユーザーが明示的に頼んだときだけ使う。ほかのSkillの途中や完了時に自分から始めない
 - このSkillの中で行うのは読み取りと提示だけ。ファイルの編集、Notion・GitHubへの書き込みはしない
 - 拾った教訓はdotfiles(公開リポジトリ)のスキル・ルールに書かれうるので、非公開プロジェクトの固有名・構成は提示の前に除く(`~/.claude/CLAUDE.md`の「扱っているプロジェクト」)
 
