@@ -1,6 +1,6 @@
 # レビューの送信用JSON
 
-`pr-workflow`の「レビュー実施」手順4で、サブエージェントが返したブロックから送信用JSON(送り先は`repos/<owner>/<repo>/pulls/<number>/reviews`)を組み立てるときの対応。
+`pr-workflow`の「レビュー実施」手順5で、サブエージェントが返したブロックから送信用JSON(送り先は`repos/<owner>/<repo>/pulls/<number>/reviews`)を組み立てるときの対応。
 
 - `event`: `references/review-criteria.md`の「送信イベント」で決める
 - `APPROVE`は指摘なしのときだけなので、`body`(フッターを含む)を付けない
