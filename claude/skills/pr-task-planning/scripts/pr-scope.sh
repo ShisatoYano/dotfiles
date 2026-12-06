@@ -8,7 +8,7 @@
 #   review-state: head、自分の最新レビュー(state・commit)、未解決スレッド
 #   new-comments: 自分のPRへの新着(未解決で最後が自分以外のスレッド、自分の最後の発言より後の会話欄・レビュー本文)
 #                 COMMENTED/CHANGES_REQUESTEDの本文はスレッドにも会話欄にも出ないので、レビュー本文も見る
-#   since-review: 自分のレビュー時点からの変化 none / same / ahead / rewritten と、今の差分のpatch-id
+#   since-review: 自分のレビュー時点からの変化 none / same / ahead / rewritten、そのレビューのstate、今の差分のpatch-id
 # gitリポジトリの外か --all のときは全リポジトリを対象にする
 set -euo pipefail
 # 既定ではコマンド置換の中で-eが外れ、ghの失敗が空の結果として素通りするため
@@ -24,22 +24,29 @@ pr_graphql() {
   gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$number" -f query="$query"
 }
 
-STATE_QUERY='query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefName latestReviews(first:50){nodes{author{login} state commit{oid}}} reviewThreads(first:100){nodes{isResolved isOutdated path line comments(first:1){nodes{databaseId author{login} body}}}}}}}'
+STATE_QUERY='query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefName reviews(last:100){nodes{author{login} state body commit{oid}}} reviewThreads(first:100){nodes{isResolved isOutdated path line comments(first:1){nodes{databaseId author{login} body}}}}}}}'
+
+# 自分の最新のレビュー。latestReviewsはスレッドへの返信(本文が空のCOMMENTED)でもcommitが進むので使わない
+MY_REVIEW='.data.viewer.login as $me | [.data.repository.pullRequest.reviews.nodes[] | select(.author.login == $me
+  and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or (.state == "COMMENTED" and .body != "")))
+  | {state, commit: .commit.oid}] | last'
 
 review_state() {
-  pr_graphql "$1" "$2" "$STATE_QUERY" | jq -c '.data.viewer.login as $me | .data.repository.pullRequest
+  pr_graphql "$1" "$2" "$STATE_QUERY" | jq -c "($MY_REVIEW) as \$mine"' | .data.repository.pullRequest
     | {head: .headRefOid,
-       myReview: ([.latestReviews.nodes[] | select(.author.login == $me) | {state, commit: .commit.oid}] | first),
+       myReview: $mine,
        openThreads: [.reviewThreads.nodes[] | select(.isResolved | not)
          | {id: .comments.nodes[0].databaseId, by: .comments.nodes[0].author.login, path, line, isOutdated,
             body: .comments.nodes[0].body[:120]}]}'
 }
 
 new_comments() {
-  pr_graphql "$1" "$2" 'query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved path line first:comments(first:1){nodes{databaseId}} last:comments(last:1){nodes{databaseId author{login} body}}}} comments(last:30){nodes{databaseId createdAt author{__typename login} body}} reviews(last:30){nodes{databaseId submittedAt state author{__typename login} body}}}}}' |
+  pr_graphql "$1" "$2" 'query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved path line first:comments(first:1){nodes{databaseId}} last:comments(last:1){nodes{databaseId author{__typename login} body}}}} comments(last:30){nodes{databaseId createdAt author{__typename login} body}} reviews(last:30){nodes{databaseId submittedAt state author{__typename login} body}}}}}' |
     jq -c '.data.viewer.login as $me | .data.repository.pullRequest
-      | ([.comments.nodes[] | select(.author.login == $me) | .createdAt] | max) as $myLast
-      | {threads: [.reviewThreads.nodes[] | select((.isResolved | not) and .last.nodes[0].author.login != $me)
+      | ([.comments.nodes[] | select(.author.login == $me) | .createdAt]
+         + [.reviews.nodes[] | select(.author.login == $me) | .submittedAt] | max) as $myLast
+      | {threads: [.reviewThreads.nodes[] | select((.isResolved | not) and .last.nodes[0].author.login != $me
+            and .last.nodes[0].author.__typename != "Bot")
           | {id: .first.nodes[0].databaseId, last: .last.nodes[0].databaseId, by: .last.nodes[0].author.login, path, line,
              body: .last.nodes[0].body[:200]}],
          comments: [.comments.nodes[] | select(.author.login != $me and .author.__typename != "Bot" and .createdAt > ($myLast // ""))
@@ -55,12 +62,12 @@ patch_id() { git patch-id --verbatim | cut -d' ' -f1; }
 # 自分のレビュー時点からPRの変更がどう変わったか。headのSHAではなく変更内容(patch-id)で比べる。
 # 3点compareは共通祖先から比べるので、rebaseやmainのマージがあるとPR外の変更が混ざる
 since_review() {
-  local repo="$1" number="$2" raw head base reviewed now old cmp status
+  local repo="$1" number="$2" raw head base reviewed state now old cmp status
   raw=$(pr_graphql "$repo" "$number" "$STATE_QUERY")
   head=$(jq -r '.data.repository.pullRequest.headRefOid' <<<"$raw")
   base=$(jq -r '.data.repository.pullRequest.baseRefName' <<<"$raw")
-  reviewed=$(jq -r '.data.viewer.login as $me | [.data.repository.pullRequest.latestReviews.nodes[]
-    | select(.author.login == $me) | .commit.oid] | first // ""' <<<"$raw")
+  reviewed=$(jq -r "($MY_REVIEW).commit // \"\"" <<<"$raw")
+  state=$(jq -r "($MY_REVIEW).state // \"\"" <<<"$raw")
   # 300ファイルを超えるPRはdiffが406で取れない。巡回を止めないよう、patchの代わりにheadを変化の鍵にする
   now=$(gh pr diff "$number" --repo "$repo" 2>/dev/null | patch_id || true)
   if [ -z "$reviewed" ]; then
@@ -79,8 +86,9 @@ since_review() {
       status=rewritten
     fi
   fi
-  jq -nc --arg status "$status" --arg reviewed "$reviewed" --arg head "$head" --arg patch "${now:-head:$head}" \
-    '{status: $status, reviewed: (if $reviewed == "" then null else $reviewed end), head: $head, patch: $patch}'
+  jq -nc --arg status "$status" --arg reviewed "$reviewed" --arg state "$state" --arg head "$head" \
+    --arg patch "${now:-head:$head}" '{status: $status, reviewed: (if $reviewed == "" then null else $reviewed end),
+      state: (if $state == "" then null else $state end), head: $head, patch: $patch}'
 }
 
 case "$cmd" in

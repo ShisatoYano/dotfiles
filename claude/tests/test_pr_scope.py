@@ -37,13 +37,16 @@ def diff(line: str) -> str:
     )
 
 
-def state(reviewed: str | None, head: str = "h2") -> dict:
-    reviews = [{"author": {"login": "other"}, "state": "APPROVED", "commit": {"oid": head}}]
+def state(reviewed: str | None, head: str = "h2", replied_at: str | None = None) -> dict:
+    reviews = [{"author": {"login": "other"}, "state": "APPROVED", "body": "", "commit": {"oid": head}}]
     if reviewed:
-        reviews.append({"author": {"login": "me"}, "state": "CHANGES_REQUESTED", "commit": {"oid": reviewed}})
+        reviews.append({"author": {"login": "me"}, "state": "CHANGES_REQUESTED", "body": "fix", "commit": {"oid": reviewed}})
+    if replied_at:
+        # GitHub records a thread reply as a COMMENTED review with an empty body at the then head.
+        reviews.append({"author": {"login": "me"}, "state": "COMMENTED", "body": "", "commit": {"oid": replied_at}})
     return {"data": {"viewer": {"login": "me"}, "repository": {"pullRequest": {
         "headRefOid": head, "baseRefName": "main",
-        "latestReviews": {"nodes": reviews}, "reviewThreads": {"nodes": []}}}}}
+        "reviews": {"nodes": reviews}, "reviewThreads": {"nodes": []}}}}}
 
 
 class PrScopeTest(unittest.TestCase):
@@ -72,24 +75,31 @@ class PrScopeTest(unittest.TestCase):
             return {"databaseId": i, "submittedAt": at, "state": "COMMENTED",
                     "author": {"__typename": kind, "login": login}, "body": body}
 
-        def thread(i, last_by, resolved=False):
+        def thread(i, last_by, resolved=False, kind="User"):
             return {"isResolved": resolved, "path": "a.txt", "line": 1, "first": {"nodes": [{"databaseId": i}]},
-                    "last": {"nodes": [{"databaseId": i + 100, "author": {"login": last_by}, "body": "t"}]}}
+                    "last": {"nodes": [{"databaseId": i + 100, "author": {"__typename": kind, "login": last_by},
+                                        "body": "t"}]}}
 
-        pr = {"reviewThreads": {"nodes": [thread(1, "other"), thread(2, "me"), thread(3, "other", resolved=True)]},
+        pr = {"reviewThreads": {"nodes": [thread(1, "other"), thread(2, "me"), thread(3, "other", resolved=True),
+                                          thread(4, "copilot", kind="Bot")]},
               "comments": {"nodes": [comment(10, "2026-01-01T00:00:00Z", "other"),
                                      comment(11, "2026-01-02T00:00:00Z", "me"),
                                      comment(12, "2026-01-03T00:00:00Z", "other"),
-                                     comment(13, "2026-01-03T00:00:00Z", "ci-bot", kind="Bot")]},
+                                     comment(13, "2026-01-03T00:00:00Z", "ci-bot", kind="Bot"),
+                                     comment(14, "2026-01-07T00:00:00Z", "other")]},
               "reviews": {"nodes": [review(20, "2026-01-01T00:00:00Z", "other"),
                                     review(21, "2026-01-03T00:00:00Z", "other"),
                                     review(22, "2026-01-03T00:00:00Z", "other", body=""),
-                                    review(23, "2026-01-03T00:00:00Z", "review-bot", kind="Bot")]}}
+                                    review(23, "2026-01-03T00:00:00Z", "review-bot", kind="Bot"),
+                                    review(24, "2026-01-04T00:00:00Z", "other"),
+                                    # answered in a review body, not the conversation
+                                    review(25, "2026-01-05T00:00:00Z", "me"),
+                                    review(26, "2026-01-06T00:00:00Z", "other")]}}
         got = self.run_script("new-comments", {"graphql.json": {"data": {
             "viewer": {"login": "me"}, "repository": {"pullRequest": pr}}}})
         self.assertEqual([t["id"] for t in got["threads"]], [1])
-        self.assertEqual([c["id"] for c in got["comments"]], [12])
-        self.assertEqual([r["id"] for r in got["reviews"]], [21])
+        self.assertEqual([c["id"] for c in got["comments"]], [14])
+        self.assertEqual([r["id"] for r in got["reviews"]], [26])
 
     # A rebase moves the head and makes the reviewed commit diverge, but the
     # PR's change is the same, so there is nothing to review again.
@@ -114,6 +124,14 @@ class PrScopeTest(unittest.TestCase):
             "compare.json": {"status": "ahead", "commits": []}})
         self.assertEqual(got["patch"], "head:h2")
         self.assertNotEqual(got["status"], "same")
+
+    # A thread reply moves latestReviews to the head; the work pushed between the
+    # review and the reply must still count as unreviewed.
+    def test_thread_reply_does_not_move_the_reviewed_commit(self):
+        got = self.run_script("since-review", {
+            "graphql.json": state("h1", replied_at="h2"), "pr.diff": diff("newer"), "base.diff": diff("new"),
+            "compare.json": {"status": "ahead", "commits": []}})
+        self.assertEqual((got["status"], got["reviewed"], got["state"]), ("ahead", "h1", "CHANGES_REQUESTED"))
 
     # Plain commits on top of the reviewed one: the compare diff holds only the PR's new work.
     def test_commits_added_on_top_is_ahead(self):
