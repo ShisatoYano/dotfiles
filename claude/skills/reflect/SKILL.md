@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: Use when the user asks to reflect on past work and pick up lessons (`/reflect`, "振り返って教訓を拾って"). Sorts each lesson into a mechanism, a wording change or discard and presents the list for approval; applying the approved items is `task-workflow`.
+description: Run via `/reflect` to reflect on past work and pick up lessons. Sorts each lesson into a mechanism, a wording change or discard and presents the list for approval; applying the approved items is `task-workflow`.
 disable-model-invocation: true
 ---
 

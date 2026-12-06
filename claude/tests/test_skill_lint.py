@@ -135,7 +135,7 @@ def lint(path: str, repo: str) -> list[str]:
         problems.append(f"{rel}: {len(text)} characters, over {MAX_CHARS}")
 
     for other in sorted(manual_only_skills(repo) - {name}):
-        word = re.compile(rf"(?<![\w-]){re.escape(other)}(?![\w-])")
+        word = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(other)}(?![A-Za-z0-9_-])")
         for line in text.splitlines():
             if SKILL_TOOL in line and word.search(line):
                 problems.append(f"{rel}: calls {other} with the Skill tool, but it has disable-model-invocation: true")
@@ -223,6 +223,7 @@ class SkillLintTest(unittest.TestCase):
             ("a project's own .claude/rules", self.GOOD + "Follow `.claude/rules/testing.md` if the project has it.\n"),
             ("a description of exactly 300 characters", self.GOOD.replace(description, "description: " + "a" * 300)),
             ("a manual-only skill named without the Skill tool", self.GOOD + "Suggest `manual` to the user.\n"),
+            ("a longer skill name that contains a manual-only one", self.GOOD + "Skillツールでmanual-moreを起動する.\n"),
         ]
         for why, text in cases:
             with self.subTest(why):
@@ -244,6 +245,9 @@ class SkillLintTest(unittest.TestCase):
             ("a references file of a skill that does not exist", self.GOOD + "Use `typo`の`references/b.md`.\n", "names a skill"),
             ("rules by a bare rules/ path", self.GOOD + "See `rules/style.md`.\n", "rules referenced"),
             ("a manual-only skill called with the Skill tool", self.GOOD + "Call `manual` with the Skillツール.\n", "disable-model-invocation"),
+            # \w matches Japanese, so the name's boundary must hold next to Japanese text too.
+            ("a manual-only skill after Japanese text", self.GOOD + "Skillツールでmanualを起動する.\n", "disable-model-invocation"),
+            ("a manual-only skill before Japanese text", self.GOOD + "manualスキルをSkillツールで呼ぶ.\n", "disable-model-invocation"),
             ("a description of 301 characters", self.GOOD.replace(description, "description: " + "a" * 301), "over 300"),
             ("over the size limit and not exempt", self.GOOD + "x" * (MAX_CHARS - len(self.GOOD) + 1), "over 6000"),
         ]

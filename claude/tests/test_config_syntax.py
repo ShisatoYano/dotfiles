@@ -58,7 +58,7 @@ def agent_problems(paths: list[str], repo: str) -> list[str]:
         stem = os.path.splitext(os.path.basename(path))[0]
         if fields.get("name") != stem:
             problems.append(f"{rel}: name {fields.get('name')!r} does not match the file name {stem!r}")
-        if not fields.get("description"):
+        if not isinstance(fields.get("description"), str) or not fields["description"]:
             problems.append(f"{rel}: description is missing or empty")
     return problems
 
@@ -95,6 +95,8 @@ class ConfigSyntaxTest(unittest.TestCase):
              agent.replace("name: helper", "name: other"), "does not match the file name 'helper'"),
             ("agent without description", agent_problems, "claude/agents/helper.md",
              agent.replace("description: Use when testing.\n", ""), "description is missing"),
+            ("agent with a boolean description", agent_problems, "claude/agents/helper.md",
+             agent.replace("description: Use when testing.", "description: true"), "description is missing"),
             ("agent without frontmatter", agent_problems, "claude/agents/helper.md", "Body.\n", "no frontmatter"),
             # Read as YAML like the lint; the lint's test covers the other broken forms.
             ("agent with an unclosed quote", agent_problems, "claude/agents/helper.md",
