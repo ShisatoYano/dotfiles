@@ -58,6 +58,18 @@ class TokenUsageTest(unittest.TestCase):
         self.assertAlmostEqual(r.by["スレッド"]["main"]["cost"], 0.1 * 1000)
         self.assertAlmostEqual(r.by["サブエージェント(用途)"]["レビュー・反証"]["cost"], 0.2 * 5 * 100)
 
+    def test_a_builtin_command_keeps_the_current_skill(self):
+        # /context or /compact mid-task would otherwise take every later turn away from the running skill.
+        os.makedirs(os.path.join(self.tmp.name, "skills", "pr-watch"))
+        self.write("s1.jsonl", [
+            user("<command-name>/pr-watch</command-name>"),
+            assistant("m1", output=1),
+            user("<command-name>/context</command-name>"),
+            assistant("m2", output=1),
+        ])
+        skills = token_usage.collect(self.tmp.name, 1, os.path.join(self.tmp.name, "skills")).by["スキル(メインのみ)"]
+        self.assertEqual(dict((k, v["calls"]) for k, v in skills.items()), {"/pr-watch": 2})
+
     def test_attributes_turns_to_the_last_skill_until_clear(self):
         # The Skill call sits in a later row of a split response, so it must be read from duplicate rows too.
         # Turns after /clear belong to no skill, otherwise one skill absorbs every later task.

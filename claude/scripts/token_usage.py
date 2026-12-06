@@ -17,8 +17,6 @@ import os
 import re
 
 MODEL_WEIGHT = {"opus": 1.0, "fable": 2.0, "sonnet": 0.6, "haiku": 0.2}
-# ユーザーの操作でスキル帰属を変えないコマンド
-NON_SKILL_COMMANDS = {"clear", "exit", "usage", "model", "usage-credits", "rate-limit-options", "permissions", "login"}
 REVIEW_RE = re.compile(r"レビュー|[Rr]eview|反証|見解")
 
 
@@ -99,7 +97,7 @@ def band(ctx):
     return f"{b * 100}k-" + ("" if b == 5 else f"{(b + 1) * 100}k")
 
 
-def scan_main(path, since, report):
+def scan_main(path, since, report, skills):
     proj = os.path.basename(os.path.dirname(path))
     skill = "(なし)"
     for model, usage, msg, t in assistant_turns(path, since):
@@ -108,7 +106,7 @@ def scan_main(path, since, report):
             m = re.search(r"<command-name>/([\w:-]+)</command-name>", content if isinstance(content, str) else "")
             if m and m.group(1) == "clear":
                 skill = "(なし)"
-            elif m and m.group(1) not in NON_SKILL_COMMANDS:
+            elif m and m.group(1) in skills:  # 組み込みコマンド(/context等)では帰属を変えない
                 skill = "/" + m.group(1)
             continue
         for blk in msg.get("content") or []:
@@ -147,13 +145,14 @@ def scan_sub(path, since, report):
         })
 
 
-def collect(root, days):
+def collect(root, days, skills_dir=os.path.expanduser("~/.claude/skills")):
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
     report = Report()
+    skills = set(os.listdir(skills_dir)) if os.path.isdir(skills_dir) else set()
     for path in glob.glob(os.path.join(root, "*", "*.jsonl")):
         if os.path.getmtime(path) < since.timestamp():
             continue
-        scan_main(path, since, report)
+        scan_main(path, since, report, skills)
         for sub in glob.glob(os.path.join(path[:-len(".jsonl")], "subagents", "*.jsonl")):
             scan_sub(sub, since, report)
     return report
