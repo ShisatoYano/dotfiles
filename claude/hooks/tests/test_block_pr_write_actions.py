@@ -154,6 +154,11 @@ SKILL_PATHS = [
     ("gh pr view", "pass", "gh pr view 5 --json title"),
     ("gh pr diff", "pass", "gh pr diff 5 --repo o/r"),
     ("gh pr checks", "pass", "gh pr checks 5 --repo o/r"),
+    (
+        "per-PR reads through pr-scope.sh",
+        "pass",
+        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh since-review o/r 1",
+    ),
     ("GET with a pipe inside --jq", "pass", "gh api repos/o/r/pulls/1/comments --jq '.[] | .body'"),
     ("GET with a glob-like query string", "pass", "gh api repos/o/r/issues?state=open --jq '.[].number'"),
 ]
@@ -217,8 +222,8 @@ class BlockPrWriteActionsTest(unittest.TestCase):
 
     def test_skill_graphql_reads_pass(self):
         commands = skill_graphql_reads()
-        # Fewer than the four known reads means the extraction broke, not that all pass.
-        self.assertGreaterEqual(len(commands), 4)
+        # Fewer than the two known reads (pr-task-planning) means the extraction broke, not that all pass.
+        self.assertGreaterEqual(len(commands), 2)
         for command in commands:
             with self.subTest(command[:80]):
                 self.assertEqual(run_hook(command), ("pass", ""))

@@ -47,7 +47,7 @@ SKILL_TOOL = "Skillツール"
 MAX_CHARS = 6000
 MAX_DESCRIPTION = 300
 # Over MAX_CHARS until they are split, which is a separate task.
-SIZE_EXEMPT = {"task-workflow", "pr-workflow"}
+SIZE_EXEMPT = {"task-workflow"}
 
 
 def skill_files(repo: str) -> list[str]:
