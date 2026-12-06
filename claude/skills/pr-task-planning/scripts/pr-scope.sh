@@ -49,7 +49,8 @@ new_comments() {
            | {id: .databaseId, by: .author.login, state, body: .body[:200]}]}'
 }
 
-patch_id() { git patch-id --stable | cut -d' ' -f1; }
+# --stableは空白を無視するので、インデントだけの修正(Pythonのブロック移動など)を見逃す
+patch_id() { git patch-id --verbatim | cut -d' ' -f1; }
 
 # 自分のレビュー時点からPRの変更がどう変わったか。headのSHAではなく変更内容(patch-id)で比べる。
 # 3点compareは共通祖先から比べるので、rebaseやmainのマージがあるとPR外の変更が混ざる
@@ -60,7 +61,8 @@ since_review() {
   base=$(jq -r '.data.repository.pullRequest.baseRefName' <<<"$raw")
   reviewed=$(jq -r '.data.viewer.login as $me | [.data.repository.pullRequest.latestReviews.nodes[]
     | select(.author.login == $me) | .commit.oid] | first // ""' <<<"$raw")
-  now=$(gh pr diff "$number" --repo "$repo" | patch_id)
+  # 300ファイルを超えるPRはdiffが406で取れない。巡回を止めないよう、patchの代わりにheadを変化の鍵にする
+  now=$(gh pr diff "$number" --repo "$repo" 2>/dev/null | patch_id || true)
   if [ -z "$reviewed" ]; then
     status=none
   elif [ "$reviewed" = "$head" ]; then
@@ -77,7 +79,7 @@ since_review() {
       status=rewritten
     fi
   fi
-  jq -nc --arg status "$status" --arg reviewed "$reviewed" --arg head "$head" --arg patch "$now" \
+  jq -nc --arg status "$status" --arg reviewed "$reviewed" --arg head "$head" --arg patch "${now:-head:$head}" \
     '{status: $status, reviewed: (if $reviewed == "" then null else $reviewed end), head: $head, patch: $patch}'
 }
 

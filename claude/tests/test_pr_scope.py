@@ -99,6 +99,22 @@ class PrScopeTest(unittest.TestCase):
             "compare.json": {"status": "diverged", "commits": []}})
         self.assertEqual(got["status"], "same")
 
+    # Indentation changes meaning in Python or YAML, so a whitespace-only fix is new work to review.
+    def test_whitespace_only_change_is_not_same(self):
+        got = self.run_script("since-review", {
+            "graphql.json": state("h1"), "pr.diff": diff("    new"), "base.diff": diff("new"),
+            "compare.json": {"status": "diverged", "commits": []}})
+        self.assertEqual(got["status"], "rewritten")
+
+    # GitHub refuses the diff of a PR over 300 files; pr-watch must still finish
+    # its pass, so the head stands in for the patch and the PR counts as changed.
+    def test_diff_too_large_falls_back_to_head(self):
+        got = self.run_script("since-review", {
+            "graphql.json": state("h1"), "base.diff": diff("new"),
+            "compare.json": {"status": "ahead", "commits": []}})
+        self.assertEqual(got["patch"], "head:h2")
+        self.assertNotEqual(got["status"], "same")
+
     # Plain commits on top of the reviewed one: the compare diff holds only the PR's new work.
     def test_commits_added_on_top_is_ahead(self):
         got = self.run_script("since-review", {
