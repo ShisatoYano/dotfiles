@@ -48,7 +48,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 1. 添付確認: `body`に画像・動画の添付(`https://github.com/user-attachments/assets/...`や`![...](...)`)があれば、Claudeは内容を確認できないため`gh pr view <number> --repo <owner/repo> --web`でブラウザを開き、「添付画像/動画があるためブラウザを開きました。内容をご確認ください」と伝える
 2. ローカルクローンの特定: `ghq list -p -e github.com/<owner>/<repo>`で探す(無ければdiffのみでレビューし、未確認に記録させる)
 3. サブエージェントへの委譲: diffや周辺コードをメインのコンテキストに載せないよう、1PRにつき1つの`general-purpose`サブエージェントでレビューする。モデルは`references/review-criteria.md`の深さの表に従って指定する。複数PRは1メッセージで並列に起動する(同時3件まで)。ブリーフは`references/review-brief.md`の「レビュー」の項目をすべて含め、それ以外の推測・観点・PR本文の言い換えは書かない(「レビュー後のフォロー」の指示は足す)。メインのセッションはdiffを取得しない。「head変化」が返ったら、`head`を取り直して1回だけ委譲し直す(2回目もならレビューに失敗したPRとする)
-4. 反証: 返ってきたメモで根拠が「行」のMustがあるPRは、`references/review-brief.md`の「反証」のブリーフで`general-purpose`サブエージェントに反証させる。結果はMustごとに手順6の2の「補足」に出し、送信用JSONとeventは変えない(反証役の誤りで本物の指摘を消さないため)
+4. 反証: Mustがあれば、`references/review-brief.md`の「反証」に従って`general-purpose`サブエージェントに反証させ、結果を反映する
 5. 送信内容の作成: PRごとに1回分の送信内容を作る。メインはここでもdiffを取得せず、`references/review-payload.md`に従って送信用JSONを組み立て、Writeツールでスクラッチパッドの`review-<repo>-<number>.json`に書く(書くだけなら送信ではないので、承認の前に必ず行う)
 6. 結果の提示と送信: PRごとに次の順で出し、「下書きと送信」で承認を得て送る。REQUEST_CHANGESのPRを先に出す
    1. 返ってきたブロック全体(概要・【投稿用】・【レビュアー向けメモ】)を、1つのコードブロックにそのまま入れる。見出し・空白・改行・箇条書きも変えず、概要やメモを別の見出しや箇条書きに書き直さない(ユーザーが送るかどうかを決める材料なので省略もしない)
