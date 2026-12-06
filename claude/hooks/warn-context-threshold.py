@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook (matcher: *) that reminds Claude to wrap up and hand
-off once this session's context usage has crossed 50%.
+"""UserPromptSubmit hook (matcher: *) that reminds Claude to bring this
+session's work note up to date once context usage has crossed 50%.
 
 No hook event receives context_window.used_percentage directly (only the
 statusLine input does). statusline-command.sh detects the 50% crossing and
@@ -8,8 +8,9 @@ drops a marker file per session_id; this hook picks that marker up on the
 next user prompt and reminds Claude here, since UserPromptSubmit is one of
 the few events whose plain stdout is actually shown to Claude.
 
-Fires at most once per session (tracked via a sibling `.notified` marker) so
-it doesn't nag every turn after the first crossing.
+Fires at most once per compaction cycle (tracked via a sibling `.notified`
+marker, which session-notes.py clears on compaction) so it doesn't nag every
+turn after the crossing.
 
 Any unexpected error fails open (exit 0) so a bug here can't block prompts.
 """
@@ -19,6 +20,7 @@ import sys
 import time
 
 STATE_DIR = os.path.expanduser("~/.local/state/claude-code/context-warnings")
+NOTES_DIR = os.path.expanduser("~/.local/state/claude-code/session-notes")
 RETENTION_SECONDS = 30 * 24 * 60 * 60
 
 
@@ -50,11 +52,11 @@ def main() -> int:
         with open(notified_path, "w"):
             pass
 
+        note = os.path.join(NOTES_DIR, f"{session_id}.md")
         print(
             "コンテキスト使用率が50%を超えました。区切りの良いところで、"
-            "`notion-task-workflow`のサブワークフロー1(進捗記録)の要領で"
-            "ここまでの進捗をNotionタスクページと`daily-task-logs`の当日ファイル"
-            "の両方に書き残し、ユーザーに新しいセッションでの続行を促してください。"
+            f"このセッションの作業メモ({note})を今の状態に更新し、"
+            "そのまま作業を続けてください。セッションを切り替える必要はありません。"
         )
     except Exception:
         pass

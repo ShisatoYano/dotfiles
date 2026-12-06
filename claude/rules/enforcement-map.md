@@ -21,7 +21,7 @@
 | 自分が作ったworktreeを後始末する | なし(明文のルールは無い) | `hooks/remind-worktree-cleanup.py`(1回思い出させるだけ) | 一部 |
 | 実装役はpush・GitHub操作・外部サービスへの書き込みをしない | roles/worker.md「禁止」 | `roles/worker.json`(git push・`gh`・MCP・AskUserQuestionをdeny。`git -c … push`・`bash -c`経由はdenyを通る。pushは`hooks/block-git-push.py`で確認かブロック) | 一部 |
 | 司令塔は作業ツリーを編集しない | roles/lead.md「禁止」 | `roles/lead.json`の`Edit(./**)`(Bash経由もsed・リダイレクトは止まる。スクリプト経由は文章のみ) | 一部 |
-| コンテキスト圧縮の手前で区切って引き継ぐ | CLAUDE.md「セッションの進め方」 | `hooks/warn-context-threshold.py` `statusline-command.sh` `hooks/save-diff-before-compact.py` `hooks/reinject-precompact-snapshot.py` `hooks/load-context-handoff.py`(警告と引き継ぎの読み込みまで。区切る判断は文章) | 一部 |
+| 作業メモを区切りごとに更新し、圧縮の後はメモから続ける | CLAUDE.md「セッションの進め方」 | `hooks/session-notes.py` `hooks/warn-context-threshold.py` `statusline-command.sh` `hooks/save-diff-before-compact.py` `hooks/reinject-precompact-snapshot.py`(メモの場所の通知、50%での更新の催促、圧縮後の読み直しの催促まで。メモを更新したかは確かめない) | 一部 |
 | 司令塔がスクリプト経由で作業ツリーを編集しない | roles/lead.md「禁止」 | なし(スクリプト経由の作業ツリー編集を防ぐhook) | 強制できる候補 |
 | 見出しの上に英大文字のラベルを置かない | rules/writing-style.md | なし | 強制できる候補 |
 | 原因を見つけても合意前に修正しない | CLAUDE.md「デバッグ・バグ調査」 | なし | 判断が要る |
