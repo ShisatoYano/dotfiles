@@ -39,6 +39,8 @@ description: Use when carrying out an approved plan — in a worker session afte
 ## 自己レビュー
 
 1. 成果物を見直す。コードと設定の差分は`references/self-review-checklist.md`の観点、それ以外は`~/.claude/skills/task-workflow/references/task-kinds.md`の種類の「受け入れ検証の観点」に照らして直す
+2. 差分でコードコメントを追加・変更したら、`comment-review`サブエージェントに対象(リポジトリとベース、またはファイル)だけを渡して審査させる(書いた本人は自分のコメントを削りにくいため)。削除案・縮める案は、残す理由を自分で示せない限り受け入れて直す。コードで直せる箇所とテストの案は、承認した範囲に収まるものだけ直し、収まらないものは報告の「気になる点」に書く
+3. 人が読む文書(Markdown・HTML・スライド。SKILL.mdとagent定義を除く)を書いたら、`python3 ~/.claude/skills/task-workflow/scripts/check_prose.py <ファイル>`を実行し、検出された箇所を`~/dotfiles/claude/rules/writing-style.md`に沿って直す。リポジトリの既存の書式に合わせた結果なら残す
 
 ## 完了条件の確認
 

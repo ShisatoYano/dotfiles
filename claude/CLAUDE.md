@@ -61,7 +61,7 @@
 
 ## 資料・ドキュメントを書くとき
 
-- スライド・Artifact・Markdownのドキュメントやレポート・PR本文など、人が読む成果物を書く際は`~/dotfiles/claude/rules/writing-style.md`に従う
+- スライド・Artifact・Markdownのドキュメントやレポート・PR本文・コミットメッセージなど、人が読む成果物を書く際は`~/dotfiles/claude/rules/writing-style.md`に従う
 
 ## テスト
 
