@@ -43,6 +43,10 @@ JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]")
 QUOTED = re.compile(r'"[^"]*"')
 INNER_PARENS = re.compile(r"\([^()]*\)")
 SKILL_TOOL = "Skillツール"
+# A negation counts only up to the end of its clause: 呼ばせる, or 呼ばないと動かない, is still a call.
+SKILL_TOOL_CALL = re.compile(
+    re.escape(SKILL_TOOL) + r"(?!(?:では|で|を)(?:呼ば(?:ない|ず)|使わ(?:ない|ず)|起動(?:しない|せず))(?:[)）、,。.]|$))"
+)
 
 MAX_CHARS = 6000
 MAX_DESCRIPTION = 300
@@ -137,7 +141,7 @@ def lint(path: str, repo: str) -> list[str]:
     for other in sorted(manual_only_skills(repo) - {name}):
         word = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(other)}(?![A-Za-z0-9_-])")
         for line in text.splitlines():
-            if SKILL_TOOL in line and word.search(line):
+            if SKILL_TOOL_CALL.search(line) and word.search(line):
                 problems.append(f"{rel}: calls {other} with the Skill tool, but it has disable-model-invocation: true")
                 break
 
@@ -224,6 +228,7 @@ class SkillLintTest(unittest.TestCase):
             ("a description of exactly 300 characters", self.GOOD.replace(description, "description: " + "a" * 300)),
             ("a manual-only skill named without the Skill tool", self.GOOD + "Suggest `manual` to the user.\n"),
             ("a longer skill name that contains a manual-only one", self.GOOD + "Skillツールでmanual-moreを起動する.\n"),
+            ("a manual-only skill with a negated Skill tool", self.GOOD + "検証用スキルがあればその手順に従い(Skillツールでは呼ばない)、無ければ`/manual`での作成を提案する.\n"),
         ]
         for why, text in cases:
             with self.subTest(why):
@@ -248,6 +253,8 @@ class SkillLintTest(unittest.TestCase):
             # \w matches Japanese, so the name's boundary must hold next to Japanese text too.
             ("a manual-only skill after Japanese text", self.GOOD + "Skillツールでmanualを起動する.\n", "disable-model-invocation"),
             ("a manual-only skill before Japanese text", self.GOOD + "manualスキルをSkillツールで呼ぶ.\n", "disable-model-invocation"),
+            ("a negated and a real Skill tool call on one line", self.GOOD + "Skillツールでは呼ばず、Skillツールでmanualを起動する.\n", "disable-model-invocation"),
+            ("a negation that the rest of its clause turns into a call", self.GOOD + "manualを起動するにはSkillツールを使わないといけない.\n", "disable-model-invocation"),
             ("a description of 301 characters", self.GOOD.replace(description, "description: " + "a" * 301), "over 300"),
             ("over the size limit and not exempt", self.GOOD + "x" * (MAX_CHARS - len(self.GOOD) + 1), "over 6000"),
         ]
