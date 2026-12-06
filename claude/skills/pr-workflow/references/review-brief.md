@@ -4,9 +4,10 @@
 
 ## レビュー
 
-- 対象(`<owner/repo>#<number>`)、深さ、ローカルクローンのパス(または「なし」)
+- 対象(`<owner/repo>#<number>`)、メインがレビュー状態クエリで取った`head`、深さ、ローカルクローンのパス(または「なし」)
 - `~/.claude/skills/pr-workflow/references/review-criteria.md`を読み、その観点・出力ルール・出力形式に厳密に従うこと
 - `~/.claude/skills/pr-workflow/references/skip-patterns.md`を読み、「見送らないもの」に当たらず、パターンの「見送ってよい条件」に当てはまり「見送ってはいけない条件」に当たらないMustは、【投稿用】に出さずメモの「見送ったもの」にパターン名を添えて書くこと
+- diffを取ったあとで`gh pr view <number> --repo <owner/repo> --json headRefOid`が渡された`head`と一致するか確かめ、違えばレビューせず「head変化」とだけ返すこと(送信時に`commit_id`をその`head`に固定するので、読んだdiffと行番号の基準をそろえるため)
 - diffは`gh pr diff`、既存指摘はレビュー状態クエリ(`bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh review-state <owner/repo> <number>`)と`gh pr view --json body,reviews,comments`で取得すること
 - ローカルクローンは現在のチェックアウトのまま読むだけ(grep・ファイル閲覧)にし、ブランチの切り替えや変更をしないこと(呼び出し元はベース側にあるので現状のチェックアウトで足りる)
 - 見出しのタイトルはPRのタイトルを翻訳・要約せずそのまま書くこと(一覧でPRを見分けられなくなるため)
@@ -15,7 +16,7 @@
 
 ## 反証
 
-レビューの結果のうち、根拠の段階が「行」のMustがあるPRだけに行う。モデルは`sonnet`。
+レビューの結果にMustがあるPRに行う。モデルは`sonnet`。「崩れた」Mustは送信用JSONから外して`event`を残りのMustで決め直し、外したMustと崩れた理由を`pr-workflow`の「レビュー実施」手順6の2に補足として書く。
 
 - 対象(`<owner/repo>#<number>`)、ローカルクローンのパス(または「なし」)と、反証するMustの`path:line`と本文(返ってきたブロックからそのまま写す。レビューの概要・メモ・メインの所見は渡さない)
 - diffは`gh pr diff`で取得し、`path:line`は変更後の行なのでdiffで読むこと。ローカルクローンはベース側なので、diff外の呼び出し元・型を読むときだけ使うこと
