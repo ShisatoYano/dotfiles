@@ -13,7 +13,7 @@
 | default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは確認 | rules/write-approval.md | `hooks/block-git-push.py`(dotfilesではdefault branchへのpushも確認) | 一部 |
 | ブランチの作成・切替は確認してから | rules/write-approval.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
 | worktreeの作成は確認してから | rules/write-approval.md | `hooks/ask-worktree-creation.py` | 強制済み |
-| SKILL.mdの書式(frontmatter・参照パス・節名の参照) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
+| SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
 | 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
 | この表がhook・テストの増減に追従する | rules/enforcement-map.md | `tests/test_enforcement_map.py` | 強制済み |

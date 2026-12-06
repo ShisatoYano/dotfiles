@@ -2,10 +2,11 @@
 
 Checks the parts of rules/skill-authoring.md a script can judge: the
 frontmatter reads as YAML and its name matches the directory, the
-description is English, rules are referenced by their
+description is English and within MAX_DESCRIPTION characters, rules are referenced by their
 ~/dotfiles/claude/rules/ path, the `references/...` and `~/...` paths
-exist, and each `skill`の「節名」 points at a heading or numbered step label
-of that skill.
+exist, each `skill`の「節名」 points at a heading or numbered step label
+of that skill, a SKILL.md stays within MAX_CHARS, and no skill calls a
+disable-model-invocation skill with the Skill tool.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -41,6 +42,12 @@ STEP_LABEL = re.compile(r"^\s*\d+\.\s+([^:：\n]+)[:：]", re.M)
 JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]")
 QUOTED = re.compile(r'"[^"]*"')
 INNER_PARENS = re.compile(r"\([^()]*\)")
+SKILL_TOOL = "Skillツール"
+
+MAX_CHARS = 6000
+MAX_DESCRIPTION = 300
+# Over MAX_CHARS until they are split, which is a separate task.
+SIZE_EXEMPT = {"task-workflow", "pr-workflow"}
 
 
 def skill_files(repo: str) -> list[str]:
@@ -50,8 +57,8 @@ def skill_files(repo: str) -> list[str]:
     )
 
 
-def frontmatter(text: str) -> tuple[dict[str, str], str | None]:
-    """The frontmatter's string fields read as YAML, as Claude Code reads it, and
+def frontmatter(text: str) -> tuple[dict[str, str | bool], str | None]:
+    """The frontmatter's string and boolean fields read as YAML, as Claude Code reads it, and
     what is wrong with it (None if nothing)."""
     lines = text.replace("\r\n", "\n").split("\n")
     if lines[0] != "---":
@@ -70,7 +77,7 @@ def frontmatter(text: str) -> tuple[dict[str, str], str | None]:
     if not isinstance(data, dict):
         return {}, "frontmatter is not a mapping of fields"
     # null, numbers and lists are left out, so a field holding one counts as missing.
-    return {k: v for k, v in data.items() if isinstance(v, str)}, None
+    return {k: v for k, v in data.items() if isinstance(v, (str, bool))}, None
 
 
 def english_only(description: str) -> bool:
@@ -79,6 +86,17 @@ def english_only(description: str) -> bool:
     while INNER_PARENS.search(text):
         text = INNER_PARENS.sub("", text)
     return not JAPANESE.search(text)
+
+
+def manual_only_skills(repo: str) -> set[str]:
+    """Skills with disable-model-invocation: true, which the Skill tool cannot start."""
+    names = set()
+    for path in skill_files(repo):
+        with open(path, encoding="utf-8") as f:
+            fields, _ = frontmatter(f.read())
+        if fields.get("disable-model-invocation") is True:
+            names.add(os.path.basename(os.path.dirname(path)))
+    return names
 
 
 def resolve(path: str, skill_dir: str, repo: str) -> str | None:
@@ -105,11 +123,23 @@ def lint(path: str, repo: str) -> list[str]:
     else:
         if fields.get("name") != name:
             problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not the directory name {name!r}")
-        if not KEBAB_CASE.match(fields.get("name", "")):
+        if not isinstance(fields.get("name"), str) or not KEBAB_CASE.match(fields["name"]):
             problems.append(f"{rel}: frontmatter name {fields.get('name')!r} is not kebab-case")
         description = fields.get("description", "")
-        if not description or not english_only(description):
+        if not isinstance(description, str) or not description or not english_only(description):
             problems.append(f"{rel}: description is missing or has Japanese outside quotes and parentheses")
+        elif len(description) > MAX_DESCRIPTION:
+            problems.append(f"{rel}: description is {len(description)} characters, over {MAX_DESCRIPTION}")
+
+    if len(text) > MAX_CHARS and name not in SIZE_EXEMPT:
+        problems.append(f"{rel}: {len(text)} characters, over {MAX_CHARS}")
+
+    for other in sorted(manual_only_skills(repo) - {name}):
+        word = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(other)}(?![A-Za-z0-9_-])")
+        for line in text.splitlines():
+            if SKILL_TOOL in line and word.search(line):
+                problems.append(f"{rel}: calls {other} with the Skill tool, but it has disable-model-invocation: true")
+                break
 
     for m in RULES_PATH.finditer(text):
         # A leading .claude/rules/ is a project's own rules; ~/.claude/rules/ still counts as a wrong path.
@@ -171,6 +201,10 @@ class SkillLintTest(unittest.TestCase):
             open(os.path.join(other_dir, "references", "b.md"), "w").close()
             with open(os.path.join(other_dir, "SKILL.md"), "w", encoding="utf-8") as f:
                 f.write("---\nname: other\n---\n\n# Other\n\n## 手順\n\n```\n## 例の見出し\n```\n")
+            manual_dir = os.path.join(repo, "claude", "skills", "manual")
+            os.makedirs(manual_dir)
+            with open(os.path.join(manual_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+                f.write("---\nname: manual\ndescription: Use when asked.\ndisable-model-invocation: true\n---\n")
             path = os.path.join(skill_dir, "SKILL.md")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
@@ -187,6 +221,9 @@ class SkillLintTest(unittest.TestCase):
             ("a name in YAML quotes", self.GOOD.replace("name: sample", 'name: "sample"')),
             ("another skill's references file", self.GOOD + "Use `other`の`references/b.md`.\n"),
             ("a project's own .claude/rules", self.GOOD + "Follow `.claude/rules/testing.md` if the project has it.\n"),
+            ("a description of exactly 300 characters", self.GOOD.replace(description, "description: " + "a" * 300)),
+            ("a manual-only skill named without the Skill tool", self.GOOD + "Suggest `manual` to the user.\n"),
+            ("a longer skill name that contains a manual-only one", self.GOOD + "Skillツールでmanual-moreを起動する.\n"),
         ]
         for why, text in cases:
             with self.subTest(why):
@@ -207,6 +244,12 @@ class SkillLintTest(unittest.TestCase):
             ("a file missing from the other skill's references", self.GOOD + "Use `other`の`references/a.md`.\n", "does not exist"),
             ("a references file of a skill that does not exist", self.GOOD + "Use `typo`の`references/b.md`.\n", "names a skill"),
             ("rules by a bare rules/ path", self.GOOD + "See `rules/style.md`.\n", "rules referenced"),
+            ("a manual-only skill called with the Skill tool", self.GOOD + "Call `manual` with the Skillツール.\n", "disable-model-invocation"),
+            # \w matches Japanese, so the name's boundary must hold next to Japanese text too.
+            ("a manual-only skill after Japanese text", self.GOOD + "Skillツールでmanualを起動する.\n", "disable-model-invocation"),
+            ("a manual-only skill before Japanese text", self.GOOD + "manualスキルをSkillツールで呼ぶ.\n", "disable-model-invocation"),
+            ("a description of 301 characters", self.GOOD.replace(description, "description: " + "a" * 301), "over 300"),
+            ("over the size limit and not exempt", self.GOOD + "x" * (MAX_CHARS - len(self.GOOD) + 1), "over 6000"),
         ]
         for why, text, expected in cases:
             with self.subTest(why):
@@ -238,6 +281,12 @@ class SkillLintTest(unittest.TestCase):
                 self.assertIn(expected, problems[0])
         with self.subTest("a trailing comment"):
             self.assertEqual(self.lint_sample(self.GOOD.replace("name: sample", "name: sample # x")), [])
+
+    def test_invocation_flag_is_a_boolean(self):
+        # The Skill-tool check compares with `is True`, so the flag must not come back as the string "true".
+        fields, error = frontmatter("---\nname: manual\ndisable-model-invocation: true\n---\n")
+        self.assertIsNone(error)
+        self.assertIs(fields["disable-model-invocation"], True)
 
 if __name__ == "__main__":
     unittest.main()

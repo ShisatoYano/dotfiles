@@ -1,6 +1,7 @@
 ---
 name: pr-task-planning
-description: Use as a sub-step of `pr-workflow`'s or `pr-watch`'s PR/review listing steps to get the user's open PRs and assigned reviews in the current repository and its submodules (or every repository on request), listed and roughly prioritized. Not typically invoked directly by the user.
+description: Use as a sub-step of `pr-workflow`'s or `pr-watch`'s PR/review listing steps to get the user's open PRs and assigned reviews in the current repository and its submodules (or every repository on request), listed and roughly prioritized.
+user-invocable: false
 ---
 
 # PR Task Planning

@@ -1,6 +1,6 @@
 ---
 name: notion-task-workflow
-description: Use to write to a Notion task page — record progress ("進捗記録して", or proactively before context compaction on a Notion-tracked task), mark a task complete ("タスク完了"), or write the end-of-day summary to daily-task-logs (サブワークフロー3, usually run by the `daily-summary` agent). Choosing today's tasks is `daily-task-workflow`.
+description: Use to write to a Notion task page — record progress ("進捗記録して", or proactively before context compaction on a Notion-tracked task), mark a task complete ("タスク完了"), or write the end-of-day summary to daily-task-logs. Choosing today's tasks is `daily-task-workflow`.
 ---
 
 # Notion Task Workflow
@@ -9,7 +9,7 @@ Notion上の担当タスクページを軸にした業務フロー(作業中の�
 
 ## 前提
 
-- Notionへのアクセスは公式リモートMCP(`mcp__notion__*`ツール)経由で行う。専用スクリプトは使わない。MCPサーバーが未登録の場合は`claude mcp add --transport http notion https://mcp.notion.com/mcp --scope user`の実行を、登録済みだが未認証の場合は`/mcp`での認証をユーザーに促す(まだ利用が固まっていない連携のため、`scripts/setup.sh`には恒久的な登録手順を入れていない)
+- Notionへのアクセスは公式リモートMCP(`mcp__notion__*`ツール)経由で行う。専用スクリプトは使わない。MCPサーバーが未登録の場合は`claude mcp add --transport http notion https://mcp.notion.com/mcp --scope user`の実行を、登録済みだが未認証の場合は`/mcp`での認証をユーザーに促す。`scripts/setup.sh`には恒久的な登録手順を入れない(連携の利用がまだ固まっていないため)
 - タスクDB(ユーザーが日常的に更新するプロパティは`担当者`・`優先度`・`期限`・`ステータス`。加えて`種類`が`Issue (Fix)`の場合は不具合系タスクを表す)のURL/データソースIDはこのSkillにハードコードせず、手元のファイル`~/.claude/notion-tasks.json`(`{"database": "<DBのURL>", "data_source": "collection://..."}`。dotfilesに入らないので業務のURLを書いてよい)から読む(サブエージェントや別リポジトリのセッションにはauto memoryが渡らないため、メモリには頼らない)。ファイルが無い、または`fetch`で解決できなければ、ユーザーに確認するかNotion検索で探し、内容を示して承認を得てからファイルに書く。プロパティ名や値がここに書いた内容と食い違う場合は、対象データベースをNotion MCPで検索してスキーマ(実際のプロパティ名・型、ステータスの完了に相当する値)を確認し直す。DB側の変更に追従できなくなるのを避けるため
 - 日次まとめの保存にはこのdotfilesの`nb`(ノート管理CLI)を使う。notebookは`daily-task-logs`固定。`nb notebooks`で存在を確認し、無ければ`nb notebooks add daily-task-logs`で作成してから使う。書き込み手順は「共通: daily-task-logsへの書き込み」を参照
 - Notionページへの書き込み(進捗記録・ステータス更新)は、承認を得てから実行する(`~/dotfiles/claude/rules/write-approval.md`参照)。コンテキスト圧縮が近づいた際の自動サマリでも、この承認ステップを省略しない

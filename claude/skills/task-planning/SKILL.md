@@ -1,6 +1,7 @@
 ---
 name: task-planning
-description: Use as a sub-step of `daily-task-workflow` to list the user's currently assigned tasks — Notion tasks and GitHub issues assigned to them in repositories mapped to `github` in `~/.claude/task-sources.json` — sorted by priority/deadline, for the user to pick from. Not typically invoked directly by the user.
+description: Use as a sub-step of `daily-task-workflow` to list the user's assigned Notion tasks and GitHub issues (repositories mapped to `github` in `~/.claude/task-sources.json`), sorted by priority/deadline, for the user to pick from.
+user-invocable: false
 ---
 
 # Task Planning

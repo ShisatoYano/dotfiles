@@ -1,6 +1,6 @@
 ---
 name: testing-workflow
-description: Use for test/verification work — either a task (Notion task, GitHub issue, or ad-hoc request) whose purpose is verification only (e.g. final real-hardware confirmation, dedicated test-writing) without accompanying implementation or bug-fix work, or as the test procedure used by `task-execution` (local flow) and `task-workflow` (real-hardware flow). Splits testing into a local flow (unit tests, simulation-based integration — Claude can run these directly) and a real-hardware (実機) flow (Claude prepares the procedure, the user carries it out and reports results back).
+description: Use for a task whose purpose is verification only (e.g. final real-hardware confirmation, dedicated test-writing) without implementation or bug-fix work, or as the test procedure of `task-execution` (local flow) and `task-workflow` (real-hardware (実機) flow).
 ---
 
 # Testing Workflow
@@ -44,7 +44,7 @@ Claudeが自走して実行できる範囲。
 
 ## 実機テストフロー
 
-Claudeは実機を直接操作できないため、ユーザーへの依頼という形で進める。
+ユーザーへの依頼という形で進める。
 
 1. 実機での確認に必要な手順(準備するもの、操作手順、確認すべき挙動・出力、安全上の注意点があれば含める)をチェックリストとして整理する
 2. 整理した手順をユーザーに提示し、実施を依頼する

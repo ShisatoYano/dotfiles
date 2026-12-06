@@ -1,6 +1,6 @@
 ---
 name: task-workflow
-description: Use when starting work on a task — a Notion task, a GitHub issue or an ad-hoc request — of any kind (implementation, bug fix, docs, data analysis, research, environment setup, slides). Runs investigation, plan and completion-criteria approval, hands the work to a worker session or to `task-execution`, verifies the result, records progress and delivers it (PR or report). Verification-only tasks use `testing-workflow`.
+description: Use when starting work on a task — a Notion task, a GitHub issue or an ad-hoc request — of any kind (implementation, bug fix, docs, data analysis, research, environment setup, slides). Carrying out the approved plan is `task-execution`; verification-only tasks use `testing-workflow`.
 ---
 
 # Task Workflow

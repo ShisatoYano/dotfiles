@@ -1,11 +1,11 @@
 ---
 name: task-execution
-description: Use when carrying out an approved plan — in a worker session after a work order from the lead, or from `task-workflow` when working alone. Covers the understanding check, the work, self-review, the completion criteria (local tests via `testing-workflow`), commit and the report; also investigation checks the lead asks for before approval. Not for starting a task — that is `task-workflow`.
+description: Use when carrying out an approved plan — in a worker session after a work order from the lead, or from `task-workflow` when working alone — and for investigation checks the lead asks for before approval. Not for starting a task — that is `task-workflow`.
 ---
 
 # Task Execution
 
-承認済みの方針(分業時は司令塔からの作業指示書)に沿って、作業・自己レビュー・完了条件の確認・コミット・報告までを行う。分業時は実装役(worker)が使い、単独のセッションでは`task-workflow`の「委譲」から呼ばれる。種類ごとの完了条件の確かめ方と観点は`~/.claude/skills/task-workflow/references/task-kinds.md`に従い、コードのテストは`testing-workflow`の「ローカルテストフロー」を使う。
+承認済みの方針(分業時は司令塔からの作業指示書)に沿って、理解確認・作業・自己レビュー・完了条件の確認・コミット・報告までを行う。分業時は実装役(worker)が使い、単独のセッションでは`task-workflow`の「委譲」から呼ばれる。種類ごとの完了条件の確かめ方と観点は`~/.claude/skills/task-workflow/references/task-kinds.md`に従い、コードのテストは`testing-workflow`の「ローカルテストフロー」を使う。
 
 ## 前提
 
@@ -24,7 +24,7 @@ description: Use when carrying out an approved plan — in a worker session afte
 
 ## 理解確認
 
-分業時のみ行う(単独時は方針を自分で立てているので省く)。
+分業時のみ行う。
 
 1. 作業指示書を受け取ったら、着手前に理解を司令塔へ返す(目的・種類・触るファイル・成果物・完了条件の確かめ方・不明点)。「完了条件の確かめ方」は、完了条件ごとに実際に行う実行(コマンド・設定・範囲)で返す。指示書の中で両立しない箇所(例: 完了条件を確かめる実行が進め方や制約に反する)は、自分で解釈せず不明点に挙げる(どちらかを優先して進めると、司令塔の意図と違う動きになるため)
 2. 合格の返事を待ってから着手する

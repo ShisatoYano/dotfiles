@@ -1,6 +1,6 @@
 ---
 name: pr-workflow
-description: Use when the user asks about their own open PRs (status, CI, feedback, merge readiness) or PRs assigned to them for review ("PRの状況教えて", "PRレビューして", "マージしていいか確認して"), in the current repository and its submodules. Every review, reply and merge waits for the user's approval. Listing is `pr-task-planning`, a repository's own `pr-review` Skill does the code review, and unattended polling is `pr-watch`.
+description: Use when the user asks about their own open PRs (status, CI, feedback, merge readiness) or PRs assigned to them for review ("PRの状況教えて", "PRレビューして", "マージしていいか確認して"), in the current repository and its submodules. Unattended polling is `pr-watch`.
 ---
 
 # PR Workflow
@@ -9,7 +9,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 ## 前提
 
-- **MUST**: レビュー送信(本文なしの`APPROVE`を含む)・返信は、必ず「下書きと送信」を通し、ユーザーの承認後に送る(相手に届く文面をユーザーが確かめてから出すため。`~/dotfiles/claude/rules/write-approval.md`)
+- **MUST**: レビュー送信(本文なしの`APPROVE`を含む)・返信は、必ず「下書きと送信」を通し、ユーザーの承認後に送る(`~/dotfiles/claude/rules/write-approval.md`)
 - PRへの書き込みは`gh api -X POST`の`repos/<owner>/<repo>/pulls/<number>/reviews`(レビュー送信)・`pulls/<number>/comments/<id>/replies`(スレッドへの返信)・`issues/<number>/comments`(会話欄への返信)だけがhook(`claude/hooks/block-pr-write-actions.py`)で許可されている。マージは`gh pr merge`に`--match-head-commit <sha>`を付けた形だけが、hookの出す承認ダイアログを通して許可される(チェック後のpushが紛れ込まないよう、head固定なしやAPI経由はブロック)。`gh pr review`/`comment`・その他の書き込みはブロックされる
 - スクラッチパッドが無い環境(`claude -p`等)では、`mktemp -d`で作ったディレクトリをスクラッチパッドとして使い、そのパスを示す
 - 投稿する本文はスクラッチパッドのファイルに書いてから`--input <file>`/`-F body=@<file>`で渡す(本文中の文字列がhookに誤検知されず、クォートも崩れないため)。末尾には空行を挟んで`🤖 Generated with [Claude Code](https://claude.com/claude-code)`を付ける(本文を送らない`APPROVE`を除く)。ファイルはWriteツールで作り、書き込みの`gh api -X POST ...`は`cd`・`&&`・`;`・`|`とつながず単独で実行する(settings.jsonの許可ルールはコマンド全体で照合されるため、つなぐと一致せずauto modeで拒否される。hookもこの形を止める)
