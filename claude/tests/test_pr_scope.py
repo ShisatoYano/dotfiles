@@ -76,7 +76,7 @@ class PrScopeTest(unittest.TestCase):
                     "author": {"__typename": kind, "login": login}, "body": body}
 
         def thread(i, last_by, resolved=False, kind="User"):
-            return {"isResolved": resolved, "isOutdated": i == 1, "path": "a.txt", "line": 1, "first": {"nodes": [{"databaseId": i}]},
+            return {"isResolved": resolved, "isOutdated": i == 1, "path": "a.txt", "line": None if i == 1 else 1, "originalLine": 1, "first": {"nodes": [{"databaseId": i}]},
                     "last": {"nodes": [{"databaseId": i + 100, "author": {"__typename": kind, "login": last_by},
                                         "body": "t"}]}}
 
@@ -98,7 +98,8 @@ class PrScopeTest(unittest.TestCase):
         got = self.run_script("new-comments", {"graphql.json": {"data": {
             "viewer": {"login": "me"}, "repository": {"pullRequest": pr}}}})
         self.assertEqual([t["id"] for t in got["threads"]], [1])
-        self.assertTrue(got["threads"][0]["isOutdated"])
+        # GitHub drops line on an outdated thread, so the original line must still locate it
+        self.assertEqual((got["threads"][0]["isOutdated"], got["threads"][0]["originalLine"]), (True, 1))
         self.assertEqual([c["id"] for c in got["comments"]], [14])
         self.assertEqual([r["id"] for r in got["reviews"]], [26])
 
