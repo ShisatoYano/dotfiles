@@ -2,7 +2,7 @@
 
 Checks the parts of rules/skill-authoring.md a script can judge: the
 frontmatter reads as YAML and its name matches the directory, the
-description is English, rules are referenced by their
+description is English and within MAX_DESCRIPTION characters, rules are referenced by their
 ~/dotfiles/claude/rules/ path, the `references/...` and `~/...` paths
 exist, each `skill`の「節名」 points at a heading or numbered step label
 of that skill, a SKILL.md stays within MAX_CHARS, and no skill calls a
@@ -45,6 +45,7 @@ INNER_PARENS = re.compile(r"\([^()]*\)")
 SKILL_TOOL = "Skillツール"
 
 MAX_CHARS = 6000
+MAX_DESCRIPTION = 300
 # Over MAX_CHARS until they are split, which is a separate task.
 SIZE_EXEMPT = {"task-workflow", "pr-workflow"}
 
@@ -127,6 +128,8 @@ def lint(path: str, repo: str) -> list[str]:
         description = fields.get("description", "")
         if not isinstance(description, str) or not description or not english_only(description):
             problems.append(f"{rel}: description is missing or has Japanese outside quotes and parentheses")
+        elif len(description) > MAX_DESCRIPTION:
+            problems.append(f"{rel}: description is {len(description)} characters, over {MAX_DESCRIPTION}")
 
     if len(text) > MAX_CHARS and name not in SIZE_EXEMPT:
         problems.append(f"{rel}: {len(text)} characters, over {MAX_CHARS}")
@@ -218,6 +221,7 @@ class SkillLintTest(unittest.TestCase):
             ("a name in YAML quotes", self.GOOD.replace("name: sample", 'name: "sample"')),
             ("another skill's references file", self.GOOD + "Use `other`の`references/b.md`.\n"),
             ("a project's own .claude/rules", self.GOOD + "Follow `.claude/rules/testing.md` if the project has it.\n"),
+            ("a description of exactly 300 characters", self.GOOD.replace(description, "description: " + "a" * 300)),
             ("a manual-only skill named without the Skill tool", self.GOOD + "Suggest `manual` to the user.\n"),
         ]
         for why, text in cases:
@@ -240,6 +244,7 @@ class SkillLintTest(unittest.TestCase):
             ("a references file of a skill that does not exist", self.GOOD + "Use `typo`の`references/b.md`.\n", "names a skill"),
             ("rules by a bare rules/ path", self.GOOD + "See `rules/style.md`.\n", "rules referenced"),
             ("a manual-only skill called with the Skill tool", self.GOOD + "Call `manual` with the Skillツール.\n", "disable-model-invocation"),
+            ("a description of 301 characters", self.GOOD.replace(description, "description: " + "a" * 301), "over 300"),
             ("over the size limit and not exempt", self.GOOD + "x" * (MAX_CHARS - len(self.GOOD) + 1), "over 6000"),
         ]
         for why, text, expected in cases:

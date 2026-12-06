@@ -1,6 +1,6 @@
 ---
 name: daily-task-workflow
-description: Use when the user wants to decide what to work on today ("今日のタスク決めて") — lists their assigned Notion tasks and GitHub issues via `task-planning`, lets them pick, drafts a Slack work-thread post for the picked Notion tasks, then works through the picks one by one with `task-workflow`. PR and review work is not included; it runs in a dedicated session via `pr-watch`.
+description: Use when the user wants to decide what to work on today ("今日のタスク決めて") — lists their assigned Notion tasks and GitHub issues, lets them pick, then works through the picks with `task-workflow`. PR and review work is not included; that is `pr-watch` in a dedicated session.
 ---
 
 # Daily Task Workflow

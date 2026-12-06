@@ -1,6 +1,6 @@
 ---
 name: pr-workflow
-description: Use when the user asks about their own open PRs (status, CI, feedback, merge readiness) or PRs assigned to them for review ("PRの状況教えて", "PRレビューして", "マージしていいか確認して"), in the current repository and its submodules. Every review, reply and merge waits for the user's approval. Listing is `pr-task-planning`, a repository's own `pr-review` Skill does the code review, and unattended polling is `pr-watch`.
+description: Use when the user asks about their own open PRs (status, CI, feedback, merge readiness) or PRs assigned to them for review ("PRの状況教えて", "PRレビューして", "マージしていいか確認して"), in the current repository and its submodules. Unattended polling is `pr-watch`.
 ---
 
 # PR Workflow

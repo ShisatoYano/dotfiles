@@ -5,7 +5,7 @@
 ## frontmatter
 
 - `name`: ディレクトリ名と一致させる(kebab-case)
-- `description`: 英語(日本語は`"..."`で囲んだ発話の例と`(...)`の中だけ可。—などの記号は可)。Claude自身がこのSkillを選ぶかどうかの判断材料になるため、トリガー条件(いつ使うか)を明確に書く。「〜に関連する作業なら常時該当しうる」ように読める広すぎる範囲ではなく、実際に発動すべき具体的な操作シーンに絞る(例: ❌ "Use when working with Postgres" → ⭕ "Use when adding or changing a Postgres schema migration")。他Skillとの委譲関係(何を委譲する/されるか)もここで簡潔に述べる
+- `description`: 英語(日本語は`"..."`で囲んだ発話の例と`(...)`の中だけ可。—などの記号は可)。Claude自身がこのSkillを選ぶかどうかの判断材料になるため、トリガー条件(いつ使うか)を明確に書く。「〜に関連する作業なら常時該当しうる」ように読める広すぎる範囲ではなく、実際に発動すべき具体的な操作シーンに絞る(例: ❌ "Use when working with Postgres" → ⭕ "Use when adding or changing a Postgres schema migration")。書くのは「いつ使うか(発話の例を含む)」と「紛らわしい隣のSkillとの線引き」だけにし、300字以下に収める。手順の中身や委譲関係は本文の概要段落に書く
 - `disable-model-invocation: true`: ユーザーだけが起動するSkillに付ける。ただし`/loop`・スケジュールから起動するSkillには付けない(付けるとスケジュールの発火で実行されない)
 - `user-invocable: false`: 親Skillからだけ呼ぶSkillに付ける
 - 起動条件(「ユーザーが頼んだときだけ」「ユーザーは直接呼ばない」等)は文章で書かず、上の2つのフィールドで表す

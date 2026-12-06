@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: Use when the user asks to reflect on past work and pick up lessons (`/reflect`, "振り返って教訓を拾って"). Reads the current session or a project's conversation logs for a given period, sorts each lesson into a mechanism (hook, test or script), a wording change to a skill or rule, or discard, and presents the list for approval. Approved items are handed to `task-workflow` as one task; this skill edits nothing itself.
+description: Use when the user asks to reflect on past work and pick up lessons (`/reflect`, "振り返って教訓を拾って"). Sorts each lesson into a mechanism, a wording change or discard and presents the list for approval; applying the approved items is `task-workflow`.
 disable-model-invocation: true
 ---
 

@@ -1,11 +1,11 @@
 ---
 name: task-execution
-description: Use when carrying out an approved plan — in a worker session after a work order from the lead, or from `task-workflow` when working alone. Covers the understanding check, the work, self-review, the completion criteria (local tests via `testing-workflow`), commit and the report; also investigation checks the lead asks for before approval. Not for starting a task — that is `task-workflow`.
+description: Use when carrying out an approved plan — in a worker session after a work order from the lead, or from `task-workflow` when working alone — and for investigation checks the lead asks for before approval. Not for starting a task — that is `task-workflow`.
 ---
 
 # Task Execution
 
-承認済みの方針(分業時は司令塔からの作業指示書)に沿って、作業・自己レビュー・完了条件の確認・コミット・報告までを行う。分業時は実装役(worker)が使い、単独のセッションでは`task-workflow`の「委譲」から呼ばれる。種類ごとの完了条件の確かめ方と観点は`~/.claude/skills/task-workflow/references/task-kinds.md`に従い、コードのテストは`testing-workflow`の「ローカルテストフロー」を使う。
+承認済みの方針(分業時は司令塔からの作業指示書)に沿って、理解確認・作業・自己レビュー・完了条件の確認・コミット・報告までを行う。分業時は実装役(worker)が使い、単独のセッションでは`task-workflow`の「委譲」から呼ばれる。種類ごとの完了条件の確かめ方と観点は`~/.claude/skills/task-workflow/references/task-kinds.md`に従い、コードのテストは`testing-workflow`の「ローカルテストフロー」を使う。
 
 ## 前提
 

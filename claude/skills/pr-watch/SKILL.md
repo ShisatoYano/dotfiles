@@ -1,6 +1,6 @@
 ---
 name: pr-watch
-description: Use only when the user explicitly runs `/pr-watch` (or a `/loop` tick fires `/pr-watch`) to monitor PRs of the current repository and its submodules unattended in a dedicated session. Each pass drafts reviews and replies for the user's approval, push-notifies drafts, items needing a decision and merge-ready PRs, then registers a 30-minute `/loop` of itself if none exists. Reuses `pr-workflow`'s steps; for interactive PR checks use `pr-workflow` instead.
+description: Use only when the user explicitly runs `/pr-watch` (or a `/loop` tick fires `/pr-watch`) to monitor PRs of the current repository and its submodules unattended in a dedicated session. For interactive PR checks use `pr-workflow` instead.
 ---
 
 # PR Watch

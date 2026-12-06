@@ -1,6 +1,6 @@
 ---
 name: notion-task-workflow
-description: Use to write to a Notion task page — record progress ("進捗記録して", or proactively before context compaction on a Notion-tracked task), mark a task complete ("タスク完了"), or write the end-of-day summary to daily-task-logs (サブワークフロー3, usually run by the `daily-summary` agent). Choosing today's tasks is `daily-task-workflow`.
+description: Use to write to a Notion task page — record progress ("進捗記録して", or proactively before context compaction on a Notion-tracked task), mark a task complete ("タスク完了"), or write the end-of-day summary to daily-task-logs. Choosing today's tasks is `daily-task-workflow`.
 ---
 
 # Notion Task Workflow
