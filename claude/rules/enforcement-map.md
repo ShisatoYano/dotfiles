@@ -1,24 +1,25 @@
 # ルールと強制手段の対応表
 
-`~/dotfiles/claude/`のルール(CLAUDE.md・rules/・roles/)が、hook・テスト・権限設定のどれで強制されているかの一覧。パスは`claude/`からの相対パス。
+`~/dotfiles/claude/`のルール(CLAUDE.md・rules/・roles/・skills/)が、hook・テスト・権限設定のどれで強制されているかの一覧。パスは`claude/`からの相対パス。
 
 - 区分は4つ。強制済み(仕組みで止まる・検出される)、一部(仕組みはあるが漏れがある。漏れはセルに書く)、強制できる候補(仕組み化できるがまだ無い)、判断が要る(提示したか・合意したかなど、仕組みでは確かめられない)
 - 強制できる候補の行は、hook・テストを足すときのバックログにする
+- 漏れの注記は「強制しているもの」のセルの(…)に書く。注記の中のパスは、下の漏れの検出に数えない
 - hook(`hooks/`直下)やテスト(`tests/test_*.py`)を足したら、ここに行を足す。漏れは`tests/test_enforcement_map.py`が検出する
 
 | ルール | 出典 | 強制しているもの | 区分 |
 | --- | --- | --- | --- |
-| PRの状態を変える`gh`操作をしない(レビュー送信・返信を除く) | rules/write-approval.md | `hooks/block-pr-write-actions.py` | 強制済み |
-| default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは確認 | rules/write-approval.md | `hooks/block-git-push.py` | 強制済み |
-| ブランチの作成・切替は確認してから | rules/write-approval.md | `hooks/ask-branch-checkout.py` | 強制済み |
+| PRの状態を変える`gh`操作をしない(レビュー送信・返信を除く) | rules/write-approval.md | `hooks/block-pr-write-actions.py`(`gh pr` の close・edit・ready・reopen などは止めない) | 一部 |
+| default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは確認 | rules/write-approval.md | `hooks/block-git-push.py`(dotfilesではdefault branchへのpushも確認) | 一部 |
+| ブランチの作成・切替は確認してから | rules/write-approval.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
 | worktreeの作成は確認してから | rules/write-approval.md | `hooks/ask-worktree-creation.py` | 強制済み |
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
-| 設定JSONとagentのfrontmatterが壊れていない | claude/ 全体 | `tests/test_config_syntax.py` | 強制済み |
+| 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
 | 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
 | この表がhook・テストの増減に追従する | rules/enforcement-map.md | `tests/test_enforcement_map.py` | 強制済み |
 | 作業ツリーの変更を破棄しない | CLAUDE.md「身に覚えのない変更の扱い」 | `hooks/block-discard-changes.py`(Edit/Writeでの書き戻しは止めない) | 一部 |
-| 自分が作ったworktreeを後始末する | hooks/remind-worktree-cleanup.py のdocstring | `hooks/remind-worktree-cleanup.py`(1回思い出させるだけ) | 一部 |
-| 実装役はpush・`gh`・MCP・AskUserQuestionを使わない | roles/worker.md「禁止」 | `roles/worker.json`(`git -c … push`・`bash -c`経由はdenyを通る。pushは`hooks/block-git-push.py`で確認かブロック) | 一部 |
+| 自分が作ったworktreeを後始末する | なし(明文のルールは無い) | `hooks/remind-worktree-cleanup.py`(1回思い出させるだけ) | 一部 |
+| 実装役はpush・GitHub操作・外部サービスへの書き込みをしない | roles/worker.md「禁止」 | `roles/worker.json`(git push・`gh`・MCP・AskUserQuestionをdeny。`git -c … push`・`bash -c`経由はdenyを通る。pushは`hooks/block-git-push.py`で確認かブロック) | 一部 |
 | 司令塔は作業ツリーを編集しない | roles/lead.md「禁止」 | `roles/lead.json`の`Edit(./**)`(Bash経由もsed・リダイレクトは止まる。スクリプト経由は文章のみ) | 一部 |
 | コンテキスト圧縮の手前で区切って引き継ぐ | CLAUDE.md「セッションの進め方」 | `hooks/warn-context-threshold.py` `statusline-command.sh` `hooks/save-diff-before-compact.py` `hooks/reinject-precompact-snapshot.py` `hooks/load-context-handoff.py`(警告と引き継ぎの読み込みまで。区切る判断は文章) | 一部 |
 | 司令塔がスクリプト経由で作業ツリーを編集しない | roles/lead.md「禁止」 | なし(スクリプト経由の作業ツリー編集を防ぐhook) | 強制できる候補 |
