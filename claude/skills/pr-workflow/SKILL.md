@@ -32,7 +32,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 1. 一覧・優先度整理: `pr-task-planning`の「自分が出したPRの一覧・優先度整理」を実行する
 2. レビューコメント対応支援: 対象PRにレビュー状態クエリを実行し、`openThreads`と`gh pr view --json reviews,comments`の指摘をファイル/観点ごとにまとめ、それぞれ「何を指摘されているか」と対応方針案を提示し、`AskUserQuestion`で方針(直す / 返信のみ / 対応しない)を選んでもらう。「直す」を選ばれた指摘は`references/feedback-fix.md`で直してから返信する。それ以外は選ばれた方針で返信を書き、「下書きと送信」で投稿する(スレッドは`openThreads`の`id`を使い`comments/<id>/replies`へ、会話欄の指摘は`issues/<number>/comments`へ)。ユーザーが自分で直す場合は返信を「〜で対応します」の形にし、pushされていない修正を「対応しました」と書かない
 3. マージ可否チェック: `gh pr view --json reviewDecision,statusCheckRollup,mergeStateStatus,latestReviews,comments`とレビュー状態クエリの結果を`references/merge-checklist.md`の観点に照らし、結論(マージ可能 / 要対応: 理由)を提示する
-4. マージ: マージ可能なら、`gh repo view <owner/repo> --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`で許可されている方式を`--merge`→`--squash`→`--rebase`の順に選び、`gh pr merge <number> --repo <owner/repo> <方式> --match-head-commit <レビュー状態クエリのhead>`を実行する。承認はhookが出すダイアログで行うため`AskUserQuestion`は挟まない。ブランチは削除しない(`--delete-branch`を付けない)
+4. マージ: マージ可能なら、`gh repo view <owner/repo> --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`で許可されている方式を`--merge`→`--squash`→`--rebase`の順に選び、`gh pr merge <number> --repo <owner/repo> <方式> --match-head-commit <レビュー状態クエリのhead>`を実行する。その直前に、`gh repo view --json deleteBranchOnMerge`が有効で`gh pr list --base <headブランチ> --state open`に子PRがあれば、`gh pr edit --base <本流>`で付け替える(消えるブランチをベースにした子は閉じられる。早く付け替えると子が先にマージされうる)。承認はhookが出すダイアログで行うため`AskUserQuestion`は挟まない。ブランチは削除しない(`--delete-branch`を付けない)
 
 ## 自分にアサインされたレビュー
 
