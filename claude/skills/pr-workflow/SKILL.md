@@ -9,7 +9,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 ## 前提
 
-- **MUST**: レビュー送信(本文なしの`APPROVE`を含む)・返信は、必ず「下書きと送信」を通し、ユーザーの承認後に送る(自動送信の`APPROVE`を除く。`~/dotfiles/claude/rules/write-approval.md`)
+- **MUST**: レビュー送信(本文なしの`APPROVE`を含む)・返信は、必ず「下書きと送信」を通し、ユーザーの承認後に送る(`APPROVE`はブランチ保護の必須承認を満たし作者がそのままマージできるので、指摘なしでも同じ。`~/dotfiles/claude/rules/write-approval.md`)
 - PRへの書き込みは`gh api -X POST`の`repos/<owner>/<repo>/pulls/<number>/reviews`(レビュー送信)・`pulls/<number>/comments/<id>/replies`(スレッドへの返信)・`issues/<number>/comments`(会話欄への返信)だけがhook(`claude/hooks/block-pr-write-actions.py`)で許可されている。マージは`gh pr merge`に`--match-head-commit <sha>`を付けた形だけが、hookの出す承認ダイアログを通して許可される(チェック後のpushが紛れ込まないよう、head固定なしやAPI経由はブロック)
 - スクラッチパッドが無い環境(`claude -p`等)では、`mktemp -d`で作ったディレクトリをスクラッチパッドとして使い、そのパスを示す
 - 投稿する本文はスクラッチパッドのファイルに書いてから`--input <file>`/`-F body=@<file>`で渡す(本文中の文字列がhookに誤検知されず、クォートも崩れないため)。末尾には空行を挟んで`🤖 Generated with [Claude Code](https://claude.com/claude-code)`を付ける(本文を送らない`APPROVE`を除く)。ファイルはWriteツールで作り、書き込みの`gh api -X POST ...`は`cd`・`&&`・`;`・`|`とつながず単独で実行する(settings.jsonの許可ルールはコマンド全体で照合されるため、つなぐと一致せずauto modeで拒否される。hookもこの形を止める)
@@ -23,10 +23,9 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 レビュー送信・返信はすべてこの手順で送る(`pr-watch`からも使う)。
 
-1. 下書きの提示: レビューなら、先に「レビュー実施」手順6の1・2を出す。そのうえで送る内容をWriteツールでスクラッチパッドのファイルに書き(レビューはevent・本文・各コメントの`path:line`を持つ送信用JSON、返信は宛先を添えた本文ファイル。書くだけなら送信ではないので、承認の前に必ず行う)、そのパスと中身をコードブロックで示す。中身は要約・言い換え・体裁の整え直しをしない。複数あればまとめて並べる
+1. 下書きの提示: レビューなら、先に`references/review-display.md`の全文表示の1・2かまとめ表示を出す。そのうえで送る内容をWriteツールでスクラッチパッドのファイルに書き(レビューはevent・本文・各コメントの`path:line`を持つ送信用JSON、返信は宛先を添えた本文ファイル。書くだけなら送信ではないので、承認の前に必ず行う)、そのパスと中身をコードブロックで示す(まとめ表示ではその1行が中身の提示を兼ねる)。中身は要約・言い換え・体裁の整え直しをしない。複数あればまとめて並べる
 2. 承認: 対話では`AskUserQuestion`で「送信する / 直す / 送らない(指摘が誤り) / 送らない(投稿不要)」を選んでもらう(複数あれば`multiSelect`で送るものを選ぶ)。レビューを直す・送らないにしたら、`references/skip-patterns.md`の「却下の記録」を行う。`pr-watch`の巡回中は`AskUserQuestion`を使わず、ユーザーの返事を待つ。直す指示なら反映して1からやり直す
-3. 送信: `commit_id`のあるレビューは、送る直前のレビュー状態クエリの`head`と比べ、違えば送らずにその場で「レビュー実施」からやり直す(読んでいないコードに承認しないため)。承認されたものだけを「前提」の形で送り、レスポンスの`html_url`を返す。行の指定が原因で422が返ったら、全項目を`body`に移して1回だけ再送する
-4. 自動送信: `references/review-criteria.md`の「自動送信」に当たる`APPROVE`は、承認を挟まず3で送り、「レビュー実施」手順6の1・2と`html_url`を事後報告する
+3. 送信: `commit_id`のあるレビューは、送る直前のレビュー状態クエリの`head`と比べ、違えば送らずにその場で「レビュー実施」からやり直す(読んでいないコードに承認しないため)。承認されたものだけを「前提」の形で送り、レスポンスの`html_url`を返す。行の指定が原因で422が返ったら、全項目を`body`に移して1回だけ再送する。`APPROVE`を送ったら`references/approval-audit.md`の「承認の記録」を行う
 
 ## 自分が出したPR
 
@@ -39,7 +38,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 ### 1. 一覧・深さ判定
 
-`pr-task-planning`の「自分にアサインされたレビューの一覧・優先度整理」を実行し、取得したサイズ・変更ファイルから`references/review-criteria.md`の「深さの判定」で各PRの深さを決める。一覧と深さ、別枠の再レビュー候補を提示し、どのPRをレビューするかユーザーに選んでもらう(再レビュー候補を選んだら「レビュー後のフォロー」へ)。
+`pr-task-planning`の「自分にアサインされたレビューの一覧・優先度整理」を実行し、取得したサイズ・変更ファイルから`references/review-criteria.md`の「深さの判定」で各PRの深さを決める。一覧と深さ、別枠の再レビュー候補を提示し(`references/approval-audit.md`の監査の時期なら1行添える)、どのPRをレビューするかユーザーに選んでもらう(再レビュー候補を選んだら「レビュー後のフォロー」へ)。
 
 ### 2. レビュー実施
 
@@ -50,10 +49,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 3. サブエージェントへの委譲: diffや周辺コードをメインのコンテキストに載せないよう、1PRにつき1つの`general-purpose`サブエージェントでレビューする。モデルは`references/review-criteria.md`の深さの表に従って指定する。複数PRは1メッセージで並列に起動する(同時3件まで)。ブリーフは`references/review-brief.md`の「レビュー」の項目をすべて含め、それ以外の推測・観点・PR本文の言い換えは書かない(「レビュー後のフォロー」の指示は足す)。メインのセッションはdiffを取得しない。「head変化」が返ったら、`head`を取り直して1回だけ委譲し直す(2回目もならレビューに失敗したPRとする)
 4. 反証: Mustがあれば、`references/review-brief.md`の「反証」に従って`general-purpose`サブエージェントに反証させ、結果を反映する
 5. 送信内容の作成: PRごとに1回分の送信内容を作る。メインはここでもdiffを取得せず、`references/review-payload.md`に従って送信用JSONを組み立て、Writeツールでスクラッチパッドの`review-<repo>-<number>.json`に書く(書くだけなら送信ではないので、承認の前に必ず行う)
-6. 結果の提示と送信: PRごとに次の順で出し、「下書きと送信」で承認を得て送る。REQUEST_CHANGESのPRを先に出す
-   1. 返ってきたブロック全体(概要・【投稿用】・【レビュアー向けメモ】)を、1つのコードブロックにそのまま入れる。見出し・空白・改行・箇条書きも変えず、概要やメモを別の見出しや箇条書きに書き直さない(ユーザーが送るかどうかを決める材料なので省略もしない)
-   2. コードブロックの外にevent。メインの所見を足すなら、ここに「補足」として分けて書く
-   3. 「下書きと送信」手順1の送信用JSONのパスと、ファイルの中身そのもの(```jsonのコードブロック)。承認するのは実際に送る中身なので、1と重複しても要約で置き換えない。1を3で置き換えもしない
+6. 結果の提示と送信: PRごとに`references/review-display.md`の形で出し、「下書きと送信」で承認を得て送る。REQUEST_CHANGESのPRを先に出す
 
 ### 3. レビュー後のフォロー
 
