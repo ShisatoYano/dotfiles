@@ -50,8 +50,6 @@ SKILL_TOOL_CALL = re.compile(
 
 MAX_CHARS = 6000
 MAX_DESCRIPTION = 300
-# Over MAX_CHARS until they are split, which is a separate task.
-SIZE_EXEMPT = {"task-workflow"}
 
 
 def skill_files(repo: str) -> list[str]:
@@ -135,7 +133,7 @@ def lint(path: str, repo: str) -> list[str]:
         elif len(description) > MAX_DESCRIPTION:
             problems.append(f"{rel}: description is {len(description)} characters, over {MAX_DESCRIPTION}")
 
-    if len(text) > MAX_CHARS and name not in SIZE_EXEMPT:
+    if len(text) > MAX_CHARS:
         problems.append(f"{rel}: {len(text)} characters, over {MAX_CHARS}")
 
     for other in sorted(manual_only_skills(repo) - {name}):
@@ -256,7 +254,7 @@ class SkillLintTest(unittest.TestCase):
             ("a negated and a real Skill tool call on one line", self.GOOD + "Skillツールでは呼ばず、Skillツールでmanualを起動する.\n", "disable-model-invocation"),
             ("a negation that the rest of its clause turns into a call", self.GOOD + "manualを起動するにはSkillツールを使わないといけない.\n", "disable-model-invocation"),
             ("a description of 301 characters", self.GOOD.replace(description, "description: " + "a" * 301), "over 300"),
-            ("over the size limit and not exempt", self.GOOD + "x" * (MAX_CHARS - len(self.GOOD) + 1), "over 6000"),
+            ("over the size limit", self.GOOD + "x" * (MAX_CHARS - len(self.GOOD) + 1), "over 6000"),
         ]
         for why, text, expected in cases:
             with self.subTest(why):
