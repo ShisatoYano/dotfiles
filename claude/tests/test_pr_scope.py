@@ -49,6 +49,15 @@ def state(reviewed: str | None, head: str = "h2", replied_at: str | None = None)
         "reviews": {"nodes": reviews}, "reviewThreads": {"nodes": []}}}}}
 
 
+def approved_at(commit: str, base: str = "main") -> dict:
+    got = state(None)
+    got["data"]["repository"]["defaultBranchRef"] = {"name": "main"}
+    pr = got["data"]["repository"]["pullRequest"]
+    pr["baseRefName"] = base
+    pr["reviews"]["nodes"][0]["commit"]["oid"] = commit
+    return got
+
+
 class PrScopeTest(unittest.TestCase):
     def run_script(self, cmd: str, files: dict[str, object]) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,6 +165,31 @@ class PrScopeTest(unittest.TestCase):
     def test_reviewed_commit_gone_is_rewritten(self):
         got = self.run_script("since-review", {"graphql.json": state("h1"), "pr.diff": diff("newer")})
         self.assertEqual(got["status"], "rewritten")
+
+    # An approval only vouches for the change its reviewer read; a push after it
+    # must not let the PR merge as approved.
+    def test_merge_gate_change_after_approval_is_not_covered(self):
+        got = self.run_script("merge-gate", {
+            "graphql.json": approved_at("h1"), "pr.diff": diff("newer"), "base.diff": diff("new")})
+        self.assertEqual(got["approvals"], [{"by": "other", "commit": "h1", "covers": False}])
+
+    # A rebase moves the head without changing what was approved.
+    def test_merge_gate_rebase_only_is_covered(self):
+        got = self.run_script("merge-gate", {
+            "graphql.json": approved_at("h1"), "pr.diff": diff("new"), "base.diff": diff("new")})
+        self.assertTrue(got["approvals"][0]["covers"])
+
+    # After a force-push the approved commit may be gone; what it covered can no longer be shown.
+    def test_merge_gate_approved_commit_gone_is_not_covered(self):
+        got = self.run_script("merge-gate", {"graphql.json": approved_at("h1"), "pr.diff": diff("new")})
+        self.assertFalse(got["approvals"][0]["covers"])
+
+    # The parent branch is kept after its merge, so a stacked PR would land there.
+    def test_merge_gate_reports_stacked_base(self):
+        got = self.run_script("merge-gate", {
+            "graphql.json": approved_at("h2", base="feat/parent"), "pr.diff": diff("new")})
+        self.assertEqual((got["base"], got["defaultBranch"]), ("feat/parent", "main"))
+        self.assertTrue(got["approvals"][0]["covers"])
 
 
 if __name__ == "__main__":

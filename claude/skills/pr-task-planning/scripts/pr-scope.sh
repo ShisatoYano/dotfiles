@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PRの一覧を、作業ディレクトリのリポジトリとそのサブモジュールに絞って返す。LLMを使わずに変化の有無も判定する
 # usage: pr-scope.sh list|check|done [dir|--all]
-#        pr-scope.sh review-state|new-comments|since-review <owner/repo> <number>
+#        pr-scope.sh review-state|new-comments|since-review|merge-gate <owner/repo> <number>
 #   list : 対象リポジトリのPR一覧(自分のPR・レビュー依頼・レビュー済み)と、対象外の件数をJSONで出す
 #   check: PRの状態の指紋を前回と比べて changed / unchanged を出し、巡回時刻(heartbeat)を書く
 #   done : 巡回を最後まで処理できたときだけ、checkの指紋を「前回」として保存する
@@ -9,6 +9,7 @@
 #   new-comments: 自分のPRへの新着(未解決で最後が自分以外のスレッド、自分の最後の発言より後の会話欄・レビュー本文)
 #                 COMMENTED/CHANGES_REQUESTEDの本文はスレッドにも会話欄にも出ないので、レビュー本文も見る
 #   since-review: 自分のレビュー時点からの変化 none / same / ahead / rewritten、そのレビューのstate、今の差分のpatch-id
+#   merge-gate: 他人の有効な承認ごとに今の変更を覆っているか(covers)、ベースとデフォルトブランチ
 # gitリポジトリの外か --all のときは全リポジトリを対象にする
 set -euo pipefail
 # 既定ではコマンド置換の中で-eが外れ、ghの失敗が空の結果として素通りするため
@@ -24,7 +25,7 @@ pr_graphql() {
   gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$number" -f query="$query"
 }
 
-STATE_QUERY='query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefName reviews(last:100){nodes{author{login} state body commit{oid}}} reviewThreads(first:100){nodes{isResolved isOutdated path line comments(first:1){nodes{databaseId author{login} body}}}}}}}'
+STATE_QUERY='query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){defaultBranchRef{name} pullRequest(number:$number){headRefOid baseRefName reviews(last:100){nodes{author{login} state body commit{oid}}} reviewThreads(first:100){nodes{isResolved isOutdated path line comments(first:1){nodes{databaseId author{login} body}}}}}}}'
 
 # 自分の最新のレビュー。latestReviewsはスレッドへの返信(本文が空のCOMMENTED)でもcommitが進むので使わない
 MY_REVIEW='.data.viewer.login as $me | [.data.repository.pullRequest.reviews.nodes[] | select(.author.login == $me
@@ -91,8 +92,37 @@ since_review() {
       state: (if $state == "" then null else $state end), head: $head, patch: $patch}'
 }
 
+# 古い承認を取り消す設定が無いと、承認後のpushでもreviewDecisionはAPPROVEDのままなので、patch-idで比べる
+merge_gate() {
+  local repo="$1" number="$2" raw head base now approvals
+  raw=$(pr_graphql "$repo" "$number" "$STATE_QUERY")
+  # 取得に失敗した応答を「承認なし」として返さないよう、nullなら-eで止める
+  head=$(jq -er '.data.repository.pullRequest.headRefOid' <<<"$raw")
+  base=$(jq -r '.data.repository.pullRequest.baseRefName' <<<"$raw")
+  now=$(gh pr diff "$number" --repo "$repo" 2>/dev/null | patch_id || true)
+  # COMMENTEDは承認を取り消さないので、人ごとの最後の判定から外す
+  approvals='[]'
+  while IFS=$'\t' read -r by commit; do
+    [ -n "$by" ] || continue
+    local covers=false old
+    if [ "$commit" = "$head" ]; then
+      covers=true
+    elif [ -n "$now" ]; then
+      old=$(gh api -H 'Accept: application/vnd.github.diff' "repos/$repo/compare/$base...$commit" 2>/dev/null | patch_id || true)
+      if [ "$old" = "$now" ]; then covers=true; fi
+    fi
+    approvals=$(jq -c --arg by "$by" --arg commit "$commit" --argjson covers "$covers" \
+      '. + [{by: $by, commit: $commit, covers: $covers}]' <<<"$approvals")
+  done < <(jq -r '.data.viewer.login as $me | [.data.repository.pullRequest.reviews.nodes[]
+      | select(.author.login != $me and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+    | group_by(.author.login) | map(last) | .[] | select(.state == "APPROVED") | [.author.login, .commit.oid] | @tsv' <<<"$raw")
+  jq -nc --arg head "$head" --arg base "$base" --argjson approvals "$approvals" \
+    --arg default "$(jq -r '.data.repository.defaultBranchRef.name' <<<"$raw")" \
+    '{head: $head, base: $base, defaultBranch: $default, approvals: $approvals}'
+}
+
 case "$cmd" in
-  review-state | new-comments | since-review)
+  review-state | new-comments | since-review | merge-gate)
     if [ $# -ne 3 ] || ! [[ "$2" =~ ^[^/]+/[^/]+$ && "$3" =~ ^[0-9]+$ ]]; then
       echo "usage: pr-scope.sh $cmd <owner/repo> <number>" >&2
       exit 2
