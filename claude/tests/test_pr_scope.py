@@ -16,10 +16,11 @@ SCRIPT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), os.pardir, "skills", "pr-task-planning", "scripts", "pr-scope.sh"
 )
 
-# Serves graphql.json, pr.diff, compare.json and base.diff from $FAKE_GH; a missing file fails like a 404.
+# Serves graphql.json, view.json, pr.diff, compare.json and base.diff from $FAKE_GH; a missing file fails like a 404.
 FAKE_GH = """#!/usr/bin/env bash
 case "$*" in
   "api graphql "*) f=graphql.json ;;
+  "pr view "*) f=view.json ;;
   "pr diff "*) f=pr.diff ;;
   "api -H "*compare/*) f=base.diff ;;
   "api repos/"*compare/*) f=compare.json ;;
@@ -190,6 +191,59 @@ class PrScopeTest(unittest.TestCase):
             "graphql.json": approved_at("h2", base="feat/parent"), "pr.diff": diff("new")})
         self.assertEqual((got["base"], got["defaultBranch"]), ("feat/parent", "main"))
         self.assertTrue(got["approvals"][0]["covers"])
+
+    # The priority categories read CI by result; a finished check reports conclusion,
+    # a running one only state or status, and both must be counted.
+    def test_pr_status_counts_checks_by_result(self):
+        got = self.run_script("pr-status", {"view.json": {
+            "isDraft": False, "reviewDecision": "REVIEW_REQUIRED", "mergeStateStatus": "BLOCKED",
+            "statusCheckRollup": [{"conclusion": "SUCCESS"}, {"conclusion": "FAILURE"}, {"conclusion": "SUCCESS"},
+                                  {"conclusion": "", "status": "IN_PROGRESS"}, {"state": "PENDING"}],
+            "latestReviews": [{"author": {"login": "a"}, "state": "COMMENTED"}],
+            "reviewRequests": [{"login": "b"}, {"name": "team"}], "comments": [{}, {}]}})
+        self.assertEqual(got["checks"], {"SUCCESS": 2, "FAILURE": 1, "IN_PROGRESS": 1, "PENDING": 1})
+        self.assertEqual((got["reviewers"], got["pending"], got["comments"]), ({"a": "COMMENTED"}, ["b", "team"], 2))
+
+    # The review depth weighs new files apart from edits to existing ones.
+    def test_pr_size_splits_added_from_modified(self):
+        files = [{"path": "new.py", "changeType": "ADDED", "additions": 5, "deletions": 0},
+                 {"path": "old.py", "changeType": "MODIFIED", "additions": 2, "deletions": 3},
+                 {"path": "moved.py", "changeType": "RENAMED", "additions": 0, "deletions": 0}]
+        got = self.run_script("pr-size", {"graphql.json": {"data": {"repository": {"pullRequest": {
+            "additions": 7, "deletions": 3, "files": {"nodes": files}}}}}})
+        self.assertEqual(got["added"], ["new.py"])
+        self.assertEqual(got["modified"], [{"path": "old.py", "lines": 5}, {"path": "moved.py", "lines": 0}])
+
+    # A PR comes back for another look only on new commits or on the author's answer
+    # after the user's last word; older replies were already read.
+    def test_rereview_counts_only_answers_after_my_last_word(self):
+        def thread(path, last_by, at):
+            return {"path": path, "first": {"nodes": [{"author": {"login": "me"}}]},
+                    "last": {"nodes": [{"author": {"login": last_by}, "createdAt": at}]}}
+
+        pr = {"url": "u", "author": {"login": "dev"}, "headRefOid": "h2",
+              "latestReviews": {"nodes": [{"author": {"login": "me"}, "commit": {"oid": "h1"}}]},
+              "reviews": {"nodes": [{"author": {"login": "me"}, "submittedAt": "2026-01-02T00:00:00Z"}]},
+              "reviewThreads": {"nodes": [thread("old.py", "dev", "2026-01-01T00:00:00Z"),
+                                          thread("new.py", "dev", "2026-01-03T00:00:00Z"),
+                                          thread("mine.py", "me", "2026-01-03T00:00:00Z")]},
+              # the user's later word in the conversation moves the cut-off past the 01-03 reply
+              "comments": {"nodes": [{"author": {"login": "dev"}, "createdAt": "2026-01-01T00:00:00Z"},
+                                     {"author": {"login": "dev"}, "createdAt": "2026-01-04T00:00:00Z"}]}}
+        got = self.run_script("rereview", {"graphql.json": {"data": {
+            "viewer": {"login": "me"}, "repository": {"pullRequest": pr}}}})
+        self.assertEqual(got, {"pr": "u", "newCommits": True, "repliedThreads": ["new.py"], "authorComments": 1})
+
+    # Nothing new since the review: the PR must stay out of the re-review list.
+    def test_rereview_quiet_pr_has_no_reason(self):
+        pr = {"url": "u", "author": {"login": "dev"}, "headRefOid": "h1",
+              "latestReviews": {"nodes": [{"author": {"login": "me"}, "commit": {"oid": "h1"}}]},
+              "reviews": {"nodes": [{"author": {"login": "me"}, "submittedAt": "2026-01-02T00:00:00Z"}]},
+              "reviewThreads": {"nodes": []},
+              "comments": {"nodes": [{"author": {"login": "dev"}, "createdAt": "2026-01-01T00:00:00Z"}]}}
+        got = self.run_script("rereview", {"graphql.json": {"data": {
+            "viewer": {"login": "me"}, "repository": {"pullRequest": pr}}}})
+        self.assertEqual((got["newCommits"], got["repliedThreads"], got["authorComments"]), (False, [], 0))
 
 
 if __name__ == "__main__":

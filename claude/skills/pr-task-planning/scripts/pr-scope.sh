@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # PRの一覧を、作業ディレクトリのリポジトリとそのサブモジュールに絞って返す。LLMを使わずに変化の有無も判定する
 # usage: pr-scope.sh list|check|done [dir|--all]
-#        pr-scope.sh review-state|new-comments|since-review|merge-gate <owner/repo> <number>
+#        pr-scope.sh pr-status|pr-size|rereview|review-state|new-comments|since-review|merge-gate <owner/repo> <number>
 #   list : 対象リポジトリのPR一覧(自分のPR・レビュー依頼・レビュー済み)と、対象外の件数をJSONで出す
 #   check: PRの状態の指紋を前回と比べて changed / unchanged を出し、巡回時刻(heartbeat)を書く
 #   done : 巡回を最後まで処理できたときだけ、checkの指紋を「前回」として保存する
+#   pr-status: 自分のPRのdraft・レビュー判定・マージ状態・CIの結論別の件数・レビュアーごとの最新状態・未回答のレビュアー・会話欄の件数
+#   pr-size: 追加行・削除行と、新規追加のファイル・既存ファイルの変更(行数付き)
+#   rereview: レビュー済みPRの、レビュー後のコミット追加・自分のスレッドへの返信・会話欄の作成者の発言
 #   review-state: head、自分の最新レビュー(state・commit)、未解決スレッド
 #   new-comments: 自分のPRへの新着(未解決で最後が自分以外のスレッド、自分の最後の発言より後の会話欄・レビュー本文)
 #                 COMMENTED/CHANGES_REQUESTEDの本文はスレッドにも会話欄にも出ないので、レビュー本文も見る
@@ -31,6 +34,36 @@ STATE_QUERY='query($owner:String!,$name:String!,$number:Int!){viewer{login} repo
 MY_REVIEW='.data.viewer.login as $me | [.data.repository.pullRequest.reviews.nodes[] | select(.author.login == $me
   and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or (.state == "COMMENTED" and .body != "")))
   | {state, commit: .commit.oid}] | last'
+
+pr_status() {
+  gh pr view "$2" --repo "$1" --json isDraft,reviewDecision,mergeStateStatus,statusCheckRollup,latestReviews,reviewRequests,comments |
+    jq -c '{draft: .isDraft, decision: .reviewDecision, merge: .mergeStateStatus,
+      checks: ([.statusCheckRollup[] | if (.conclusion // "") != "" then .conclusion else (.state // .status) end]
+        | group_by(.) | map({key: .[0], value: length}) | from_entries),
+      reviewers: ([.latestReviews[] | {(.author.login): .state}] | add),
+      pending: [.reviewRequests[] | .login // .name], comments: (.comments | length)}'
+}
+
+# gh pr viewのfilesには追加と変更の区別が無いので、GraphQLのchangeTypeを使う
+pr_size() {
+  pr_graphql "$1" "$2" 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){additions deletions files(first:100){nodes{path changeType additions deletions}}}}}' |
+    jq -c '.data.repository.pullRequest | {additions, deletions,
+      added: [.files.nodes[] | select(.changeType == "ADDED") | .path],
+      modified: [.files.nodes[] | select(.changeType != "ADDED") | {path, lines: (.additions + .deletions)}]}'
+}
+
+# 返信は自分の最後の発言(レビューか会話欄)より後のものだけ数える。resolve済みのスレッドも含める
+rereview() {
+  pr_graphql "$1" "$2" 'query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){url author{login} headRefOid latestReviews(first:50){nodes{author{login} commit{oid}}} reviews(last:50){nodes{author{login} submittedAt}} reviewThreads(first:100){nodes{path first:comments(first:1){nodes{author{login}}} last:comments(last:1){nodes{author{login} createdAt}}}} comments(last:50){nodes{author{login} createdAt}}}}}' |
+    jq -c '.data.viewer.login as $me | .data.repository.pullRequest | .author.login as $author
+      | ([.reviews.nodes[] | select(.author.login == $me) | .submittedAt]
+         + [.comments.nodes[] | select(.author.login == $me) | .createdAt] | max) as $myLast
+      | {pr: .url,
+         newCommits: (([.latestReviews.nodes[] | select(.author.login == $me) | .commit.oid] | first) != .headRefOid),
+         repliedThreads: [.reviewThreads.nodes[] | select(.first.nodes[0].author.login == $me
+           and .last.nodes[0].author.login != $me and .last.nodes[0].createdAt > $myLast) | .path],
+         authorComments: ([.comments.nodes[] | select(.author.login == $author and .createdAt > $myLast)] | length)}'
+}
 
 review_state() {
   pr_graphql "$1" "$2" "$STATE_QUERY" | jq -c "($MY_REVIEW) as \$mine"' | .data.repository.pullRequest
@@ -122,7 +155,7 @@ merge_gate() {
 }
 
 case "$cmd" in
-  review-state | new-comments | since-review | merge-gate)
+  pr-status | pr-size | rereview | review-state | new-comments | since-review | merge-gate)
     if [ $# -ne 3 ] || ! [[ "$2" =~ ^[^/]+/[^/]+$ && "$3" =~ ^[0-9]+$ ]]; then
       echo "usage: pr-scope.sh $cmd <owner/repo> <number>" >&2
       exit 2

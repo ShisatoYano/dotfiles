@@ -7,7 +7,6 @@ exit code 0 with empty stdout lets the command through.
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """
-import glob
 import json
 import os
 import subprocess
@@ -159,23 +158,24 @@ SKILL_PATHS = [
         "pass",
         "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh since-review o/r 1",
     ),
+    (
+        "per-PR reads through pr-scope.sh: pr-status",
+        "pass",
+        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh pr-status o/r 1",
+    ),
+    (
+        "per-PR reads through pr-scope.sh: pr-size",
+        "pass",
+        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh pr-size o/r 1",
+    ),
+    (
+        "per-PR reads through pr-scope.sh: rereview",
+        "pass",
+        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh rereview o/r 1",
+    ),
     ("GET with a pipe inside --jq", "pass", "gh api repos/o/r/pulls/1/comments --jq '.[] | .body'"),
     ("GET with a glob-like query string", "pass", "gh api repos/o/r/issues?state=open --jq '.[].number'"),
 ]
-
-
-def skill_graphql_reads() -> list[str]:
-    """The GraphQL read commands written in the skills, with placeholders filled in."""
-    commands = []
-    for path in glob.glob(os.path.join(CLAUDE_DIR, "skills", "*", "SKILL.md")):
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line.startswith("gh api graphql"):
-                    for placeholder, value in (("<owner>", "o"), ("<repo>", "r"), ("<number>", "1")):
-                        line = line.replace(placeholder, value)
-                    commands.append(line)
-    return commands
 
 
 def run_hook(command: str) -> tuple[str, str]:
@@ -219,14 +219,6 @@ class BlockPrWriteActionsTest(unittest.TestCase):
                 verdict = run_hook(command)[0]
                 self.assertLess(time.monotonic() - start, 3.0)
                 self.assertEqual(verdict, expected)
-
-    def test_skill_graphql_reads_pass(self):
-        commands = skill_graphql_reads()
-        # Fewer than the two known reads (pr-task-planning) means the extraction broke, not that all pass.
-        self.assertGreaterEqual(len(commands), 2)
-        for command in commands:
-            with self.subTest(command[:80]):
-                self.assertEqual(run_hook(command), ("pass", ""))
 
 
 if __name__ == "__main__":
