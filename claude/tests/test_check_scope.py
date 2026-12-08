@@ -292,6 +292,31 @@ class CheckScopeTest(unittest.TestCase):
         _, out = self.run_script("--base", base, "src/**")
         self.assertEqual(out["d"], [])
 
+    def test_moved_or_reindented_base_lines_are_not_candidates(self):
+        # Why: a rename or reindent re-adds the base's lines, which are not this branch's leftovers.
+        self.commit("src/app.py", "def f():\n    # TODO: old\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "mv", "src/app.py", "src/moved.py")
+        self.commit("src/moved.py", "def f():\n        # TODO: old\n")
+        _, out = self.run_script("--base", base, "src/**")
+        self.assertEqual(out["d"], [])
+
+    def test_odd_paths_and_bytes_do_not_break_the_report(self):
+        # Why: a non-UTF-8 line crashed with exit 1 (read as an (a) failure), and [ab] was read as a glob.
+        self.commit("src/app.py", "x = 1\nconsole.log(1)\n")
+        self.commit("src/[ab].py", "y\n")
+        write(self.repo, "src/latin.c", "")
+        with open(os.path.join(self.repo, "src/latin.c"), "wb") as f:
+            f.write(b"/* caf\xe9 */\n")
+        code, out = self.run_script("--base", "main", "src/**")
+        self.assertEqual((code, out["d"]), (0, ["src/app.py:2 console.log(1)"]))
+
+    def test_untracked_leftover_is_found_from_a_subdirectory(self):
+        # Why: ls-files lists paths relative to the cwd, status from the root, so they did not match.
+        write(self.repo, "src/trial.py", "breakpoint()\n")
+        r = subprocess.run([sys.executable, SCRIPT, "--base", "main", "**"], cwd=os.path.join(self.repo, "src"), capture_output=True, text=True)
+        self.assertEqual(sections(r.stdout)["d"], ["src/trial.py:1 breakpoint()"])
+
     def test_unknown_base_is_an_error(self):
         code, _ = self.run_script("--base", "no-such-ref", "**")
         self.assertEqual(code, 2)

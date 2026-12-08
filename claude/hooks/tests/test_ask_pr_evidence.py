@@ -23,6 +23,12 @@ ASKED = [
     ("prose-only body file", "gh pr create --title t --body-file body.md"),
     ("a marker without a reason", "gh pr create --title t --body '<!-- no-figure: -->'"),
     ("hidden behind a wrapper and a chain", "git push -u origin feat && env gh pr create --title t --body x"),
+    ("the pr new alias", "gh pr new --title t --body x"),
+    ("--repo before pr and before create", "gh -R o/r pr create --title t --body x; gh pr --repo o/r create --title t --body x"),
+    ("an image only in the title", "gh pr create --title '![a](b)' --body x"),
+    ("an image only in a shell comment", "gh pr create --title t --body x # ![a](b)"),
+    ("only the second PR has an image", "gh pr create --title t --body x; gh pr create --title u --body '![a](b)'"),
+    ("the body file after cd is prose only", "cd sub && gh pr create -t t -F figure.md"),
 ]
 
 # (why, command)
@@ -30,6 +36,8 @@ PASSED = [
     ("an image in the body", "gh pr create --title t --body '![plot](https://example.com/a.png)'"),
     ("an img tag in a heredoc body", HEREDOC.format(body='<img src="https://example.com/a.png">')),
     ("an image in the body file", "gh pr create --title t -F figure.md"),
+    ("an image in a body file attached to -F", "gh pr create --title t -Ffigure.md"),
+    ("help, not a PR", "gh pr create --help"),
     ("a stated reason for no figure", HEREDOC.format(body="<!-- no-figure: docs only -->")),
     ("pr create only inside a commit message", "git commit -m 'gh pr create later'"),
     ("other gh pr commands", "gh pr view 1"),
@@ -43,6 +51,9 @@ class AskPrEvidenceTest(unittest.TestCase):
         for name, text in [("body.md", "## Verification\ntests pass\n"), ("figure.md", "![plot](https://example.com/a.png)\n")]:
             with open(os.path.join(self.home, name), "w") as f:
                 f.write(text)
+        os.makedirs(os.path.join(self.home, "sub"))
+        with open(os.path.join(self.home, "sub", "figure.md"), "w") as f:
+            f.write("tests pass\n")
 
     def tearDown(self):
         self._tmp.cleanup()

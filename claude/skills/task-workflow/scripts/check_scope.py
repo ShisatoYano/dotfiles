@@ -79,7 +79,7 @@ class GitError(Exception):
 
 
 def git(repo: str, *args: str) -> str:
-    r = subprocess.run(["git", "-c", "core.quotePath=false", "-C", repo, *args], capture_output=True, text=True)
+    r = subprocess.run(["git", "-c", "core.quotePath=false", "-C", repo, *args], capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {r.stderr.strip()}")
     return r.stdout
@@ -185,8 +185,27 @@ def added_lines(diff: str):
             new += 1
 
 
-def debug_trace_candidates(path: str, lines) -> list[str]:
-    return [f"{path}:{n} {text.strip()}" for n, text in lines if DEBUG_TRACE.search(text)]
+def removed_texts(diff: str) -> set[str]:
+    """Stripped text of every line a -U0 diff of many files removes."""
+    found = set()
+    in_hunk = False
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif HUNK.match(line):
+            in_hunk = True
+        elif in_hunk and line.startswith("-"):
+            found.add(line[1:].strip())
+    return found
+
+
+def debug_trace_candidates(path: str, lines, removed: set[str]) -> list[str]:
+    # A line the branch removed elsewhere was moved or reindented, so it is the base's, not this branch's.
+    return [f"{path}:{n} {text.strip()}" for n, text in lines if DEBUG_TRACE.search(text) and text.strip() not in removed]
+
+
+def literal(path: str) -> str:
+    return f":(literal){path}"
 
 
 def main(argv: list[str]) -> int:
@@ -208,28 +227,32 @@ def main(argv: list[str]) -> int:
             diff_args.append(args.head)
         # (c) is about existing tests, so files the branch adds (committed, staged or untracked) are left out.
         added = set(git(args.repo, *diff_args, "--name-only", "-z", "--diff-filter=A").split("\0")[:-1])
-        untracked = set(git(args.repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0")[:-1]) if on_head else set()
+        # --full-name and :/ so the paths match status --porcelain's when run from a subdirectory.
+        untracked = set(git(args.repo, "ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/").split("\0")[:-1]) if on_head else set()
         added |= untracked
         scope = [scope_regex(g) for g in args.globs]
         test_files = sorted(p for p in set(changed) | set(uncommitted) if TEST_PATH.search(p) and p not in added)
         candidates = []
         for path in test_files:
-            candidates += test_change_candidates(path, git(args.repo, *diff_args, "-U0", "--", path))
+            candidates += test_change_candidates(path, git(args.repo, *diff_args, "-U0", "--", literal(path)))
             # Multi-line expectations slip past the patterns, so every shrunk test file in scope gets read.
-            numstat = git(args.repo, *diff_args, "--numstat", "-z", "--", path).split("\t")
+            numstat = git(args.repo, *diff_args, "--numstat", "-z", "--", literal(path)).split("\t")
             deleted = int(numstat[1]) if len(numstat) > 1 and numstat[1].isdigit() else 0
             if deleted and not outside([path], scope):
                 candidates.append(f"modified existing test file: {path} (-{deleted} lines)")
         traces = []
+        top = git(args.repo, "rev-parse", "--show-toplevel").strip()
+        removed = removed_texts(git(args.repo, *diff_args, "-U0"))
         for path in sorted(set(changed) | set(uncommitted)):
             if path in untracked:
                 try:
-                    with open(f"{args.repo}/{path}", encoding="utf-8") as f:
-                        traces += debug_trace_candidates(path, enumerate(f.read().splitlines(), 1))
-                except (OSError, UnicodeDecodeError):
-                    pass  # a directory (submodule), binary or vanished file has no lines to scan
+                    with open(f"{top}/{path}", encoding="utf-8", errors="replace") as f:
+                        traces += debug_trace_candidates(path, enumerate(f.read().splitlines(), 1), removed)
+                except OSError:
+                    pass  # a directory (submodule) or vanished file has no lines to scan
             else:
-                traces += debug_trace_candidates(path, added_lines(git(args.repo, *diff_args, "-U0", "--", path)))
+                diff = git(args.repo, *diff_args, "-U0", "--", literal(path))
+                traces += debug_trace_candidates(path, added_lines(diff), removed)
     except GitError as e:
         print(e, file=sys.stderr)
         return 2
