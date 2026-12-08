@@ -10,13 +10,11 @@ no notice. Requiring approval per call keeps the user aware of every switch.
 Commands are read the way bash runs them (shell_commands.runnable_commands),
 and -b/-B/--orphan count in every spelling git accepts (-qb, -bnew, --orphan=x).
 
-Allows without a prompt when every command in the call is one of these and
-git-ops-journal.py records it for report-git-ops.py: `git switch -c <name>
-<start>` (or `git checkout -b`) with the start point origin's default branch
-or a branch created this session and the name new locally and on origin, and
-`git switch <branch>` (or checkout) back to a branch created this session or
-the one the session started on, with no uncommitted changes to tracked files.
-`git fetch` may sit beside them. Anything else asks.
+Allows without a prompt, when tracked files have no uncommitted changes and
+the call is nothing else (git_ops_state.only_git): `git switch -c <name>
+<start>` (or `checkout -b`) from origin's default branch or a session branch
+to a name new locally and on origin, and switching to a session branch or the
+start branch.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the permission prompt appears even in auto mode. Running past
@@ -148,6 +146,8 @@ def safe_branch_op(sub: str, args: list[str], where: str, session: str | None) -
     if not root or create_flags is None:
         return False
     words = [a for a in args if a not in ("-q", "--quiet", "--no-track")]
+    if state.git(root, "status", "--porcelain", "--untracked-files=no") != "":
+        return False
     mine = state.session_branches(session, root)
     if words and words[0] in create_flags:
         if len(words) != 3 or any(w.startswith("-") for w in words[1:]):
@@ -162,11 +162,7 @@ def safe_branch_op(sub: str, args: list[str], where: str, session: str | None) -
     if len(words) != 1 or words[0].startswith("-"):
         return False
     name = words[0]
-    return (
-        name in mine | {state.start_branch(session, root)}
-        and is_commit(f"refs/heads/{name}", root)
-        and state.git(root, "status", "--porcelain", "--untracked-files=no") == ""
-    )
+    return name in mine | {state.start_branch(session, root)} and is_commit(f"refs/heads/{name}", root)
 
 
 def find_branch_switch(command: str, cwd: str) -> str | None:

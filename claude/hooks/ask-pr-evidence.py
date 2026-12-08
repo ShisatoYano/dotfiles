@@ -15,9 +15,9 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
 UI) is not seen; --web, --fill and a body built from $(...) ask.
 
-A call that is nothing but `gh pr create` with evidence, without -R/--repo
-or --web, whose head (--head, else the current branch) was created this
-session (journaled by git-ops-journal.py) is allowed without a prompt.
+A lone, literal `gh pr create` with evidence, without -R/--repo/-w/--web in
+any spelling, from a session branch (--head, else the current one) is allowed
+without a prompt.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the prompt appears even in auto mode. An unexpected error asks
@@ -119,16 +119,16 @@ def creates_without_evidence(command: str, cwd: str) -> str | None:
 def safe_pr_create(command: str, cwd: str, session: str | None) -> bool:
     import git_ops_state as state
 
-    commands = shell_commands.runnable_commands(command)
+    commands = state.plain_segments(command)
     root = state.repo_root(cwd)
     if not commands or not root:
         return False
     mine = state.session_branches(session, root)
     current = state.git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
     for tokens in commands:
-        if not is_pr_create(tokens) or not has_evidence(command, tokens, cwd):
+        if tokens[0] != "gh" or not is_pr_create(tokens) or not has_evidence(command, tokens, cwd):
             return False
-        if any(t in ("-R", "--repo", "-w", "--web") or t.startswith("--repo=") for t in tokens):
+        if any(t.startswith(("-R", "--repo", "-w", "--web")) for t in tokens):
             return False
         heads = flag_values(tokens, "-H", "--head") or [current]
         if any(not h or h not in mine for h in heads):

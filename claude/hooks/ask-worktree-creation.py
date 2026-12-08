@@ -8,10 +8,10 @@ initiative during implementation work without the user asking for isolation,
 and leaving them behind afterwards. Commands are read the way bash runs them
 (shell_commands.runnable_commands), so env, subshells and sh -c don't hide one.
 
-EnterWorktree, and a call that is nothing but `git worktree add <path>
-<commit-ish>` (and `git fetch`) with the path under
-git_ops_state.WORKTREE_ROOTS, are allowed without a prompt; the Stop hooks
-still remind about cleanup and report the worktree.
+EnterWorktree, and a lone `git worktree add [--detach] <path> <commit-ish>`
+(git_ops_state.only_git) with the path under git_ops_state.WORKTREE_ROOTS,
+are allowed without a prompt. A worktree from EnterWorktree is neither
+recorded for the cleanup reminder nor journaled; ExitWorktree removes it.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the permission prompt appears even in auto mode. Paths passed to
@@ -97,20 +97,11 @@ def find_worktree_adds(command: str, cwd: str) -> list[tuple[str, str]]:
     return found
 
 
-def names_start_point(args: list[str]) -> bool:
-    """Whether `worktree add` args give a commit-ish after the path."""
-    positional, i = [], 1
-    while i < len(args):
-        tok = args[i]
-        if tok == "--":
-            positional += args[i + 1 :]
-            break
-        if tok.startswith("-"):
-            i += 2 if ("=" not in tok and tok in ADD_OPTS_WITH_ARG) else 1
-            continue
-        positional.append(tok)
-        i += 1
-    return len(positional) == 2
+def detached_add_with_commitish(args: list[str]) -> bool:
+    """-b/-B/-f would create, reset or force a branch, so only --detach and -q pass."""
+    opts = [a for a in args[1:] if a.startswith("-")]
+    positional = [a for a in args[1:] if not a.startswith("-")]
+    return all(o in ("--detach", "-q", "--quiet") for o in opts) and len(positional) == 2 and positional[0].startswith(("/", "~/"))
 
 
 def safe_worktree_adds(command: str, cwd: str, found: list[tuple[str, str]]) -> bool:
@@ -119,7 +110,7 @@ def safe_worktree_adds(command: str, cwd: str, found: list[tuple[str, str]]) -> 
     in_roots = all(p and any(os.path.realpath(p).startswith(r + os.sep) for r in state.WORKTREE_ROOTS) for _, p in found)
     return in_roots and state.only_git(
         command, cwd,
-        lambda sub, args, where: state.is_fetch(sub, args, where) or (sub == "worktree" and args[:1] == ["add"] and names_start_point(args)),
+        lambda sub, args, where: state.is_fetch(sub, args, where) or (sub == "worktree" and args[:1] == ["add"] and detached_add_with_commitish(args)),
     )
 
 

@@ -19,12 +19,11 @@ so this reads the commands bash would run (shell_commands.runnable_commands:
 subshells, braces, if/while, &, prefixes such as env or timeout, sh -c and
 $(...) included) and inspects each command's words directly.
 
-A push that would ask is allowed without a prompt when every command in the
-call is `git push` (or `git fetch`), each push names only branches created
-this session (journaled by git-ops-journal.py) with the same name on both
-sides, and every commit it would send, i.e. not yet on any ref of that remote,
-carries Claude's Co-Authored-By trailer, so a user's own commits never go out
-unasked. Flags other than -u/--set-upstream/-q/--quiet ask.
+A push that would ask is allowed without a prompt when the call is nothing
+else (git_ops_state.only_git), names its remote and branches (push.default
+can't redirect it), pushes only session branches to the same name with
+-u/-q at most, and every commit not yet on the remote carries Claude's
+Co-Authored-By, so the user's own commits never go out unasked.
 
 Exit 2 blocks the tool call and feeds stderr back to the model; printing
 permissionDecision "ask" on stdout prompts the user even in auto mode (Claude
@@ -197,13 +196,13 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
 
 
 def only_claude_commits(root: str, branch: str, remote: str) -> bool:
-    out = git_out(
+    out = state.git(
         root, "log", "--format=%H%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x1e)%x1d",
         f"refs/heads/{branch}", "--not", f"--remotes={remote}",
     )
-    records = [r.strip() for r in out.split("\x1d") if r.strip()]
-    if not out and git_out(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}") == "":
+    if out is None:  # git failed or timed out: unknown commits must not go out unasked
         return False
+    records = [r.strip() for r in out.split("\x1d") if r.strip()]
     return all(state.CLAUDE_TRAILER in r.partition("\x1f")[2] for r in records)
 
 
@@ -216,14 +215,14 @@ def safe_push(args: list[str], where: str, session: str | None) -> bool:
         else:
             positional.append(a)
     root = state.repo_root(where)
-    if not root:
+    if not root or len(positional) < 2:
         return False
     current = git_out(root, "symbolic-ref", "--short", "-q", "HEAD")
-    remote = positional[0] if positional else state.push_remote(root, current or None)
+    remote = positional[0]
     if remote not in git_out(root, "remote").split():
         return False
     mine = state.session_branches(session, root)
-    for spec in positional[1:] or [current]:
+    for spec in positional[1:]:
         src, _, dst = spec.partition(":")
         src, dst = (strip_heads(current if x == "HEAD" else x) for x in (src, dst or src))
         if not src or src != dst or src not in mine or not only_claude_commits(root, src, remote):

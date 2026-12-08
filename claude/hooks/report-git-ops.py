@@ -49,7 +49,10 @@ def describe(e: dict) -> str:
         undo = f"{g} switch {back_to(e.get('from_branch'), e.get('from_head'))} && {delete}" if e.get("checked_out") else delete
         return f"ブランチ作成 {e['branch']}({short(e['head'])}、作成時のブランチ: {e.get('from_branch') or 'detached'}) / 取り消し: `{undo}`"
     if op == "switch":
-        return f"切替 {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / 取り消し: `{g} switch {back_to(e.get('from'), e.get('from_head'))}`"
+        times = f"({e['count']}回)" if e.get("count", 1) > 1 else ""
+        if e.get("from") and e.get("from") == e.get("to"):
+            return f"切替{times} 最後は元の {e['from']} に戻っています(取り消し不要)"
+        return f"切替{times} {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / 取り消し: `{g} switch {back_to(e.get('from'), e.get('from_head'))}`"
     if op == "push":
         ref = f"{e['remote']}:{e['branch']}"
         if not e.get("verified"):
@@ -66,6 +69,20 @@ def describe(e: dict) -> str:
     if op == "pr_create":
         return f"PR作成 {e['url']} / 取り消し: `gh pr close {e['url']}`(本文の修正は `gh pr edit {e['url']} --body-file <file>`)"
     return json.dumps(e, ensure_ascii=False)
+
+
+def merge_switches(entries: list[dict]) -> list[dict]:
+    """One switch per repository: where the first switch left from, where the last one went."""
+    merged, first = [], {}
+    for e in entries:
+        if e["op"] != "switch":
+            merged.append(e)
+        elif e.get("repo") not in first:
+            first[e.get("repo")] = dict(e, count=1)
+            merged.append(first[e.get("repo")])
+        else:
+            first[e.get("repo")].update(to=e.get("to"), count=first[e.get("repo")]["count"] + 1)
+    return merged
 
 
 def status_lines(entries: list[dict], start: dict) -> list[str]:
@@ -94,7 +111,7 @@ def main() -> int:
         if not new:
             return 0
         by_repo = {}
-        for e in new:
+        for e in merge_switches(new):
             by_repo.setdefault(e.get("repo") or "(リポジトリの外)", []).append(f"- {describe(e)}")
         entries = "\n".join(f"[{repo}]\n" + "\n".join(lines) for repo, lines in by_repo.items())
         status = "\n".join(status_lines(new, meta.get("start", {}))) or "- (確かめるリポジトリなし)"

@@ -22,7 +22,6 @@ SESSION = "s1"
 
 
 class JournalCase(unittest.TestCase):
-    """A temporary repository with a bare remote, and Bash calls run between the journal hooks."""
 
     def setUp(self):
         self.home = tempfile.mkdtemp()
@@ -145,6 +144,15 @@ class GitOpsJournalTest(JournalCase):
         git(self.repo, "switch", "-q", "--detach")
         self.run_bash_between_hooks("git switch -qc feat/d")
         self.assertIn(f"switch --detach {head}", self.stop().stderr)
+
+    def test_switches_in_a_turn_report_as_one_line(self):
+        git(self.repo, "branch", "other")
+        self.run_bash_between_hooks("git switch -q other")
+        self.run_bash_between_hooks("git switch -q main")
+        self.run_bash_between_hooks("git switch -q other")
+        report = self.stop().stderr
+        self.assertEqual(report.count("- 切替"), 1)
+        self.assertIn("切替(3回) main → other", report)
 
     def test_each_change_reported_once(self):
         self.run_bash_between_hooks("git switch -qc feat/w")

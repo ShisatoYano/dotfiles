@@ -23,13 +23,13 @@ PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体�
 
 ## 確認なしで進める操作
 
-次の操作は、コマンド全体がその操作(と`git fetch`)だけでできているとき、hookが確認なしで通す。ほかのコマンドとつなぐと確認になる。行った操作は`git-ops-journal.py`が記録し、`report-git-ops.py`がターンの終わりに取り消し方とともに報告させるので、その一覧を最後の報告に載せる。
+次の操作は、コマンド全体がその操作(と`git fetch [<remote>]`、絶対パスか`~/`で始まる`cd`)を`&&`でつないだだけのとき、hookが確認なしで通す。ほかのコマンド、環境変数の前置、`git -c`などの前置オプション、リダイレクト、変数展開が混ざると確認になる。行った操作は`git-ops-journal.py`が記録し、`report-git-ops.py`がターンの終わりに取り消し方とともに報告させるので、その一覧を最後の報告に載せる。
 
-- ブランチの作成: `git switch -c <name> origin/<本流>`(起点を明示する。積むPRなら起点はこのセッションで作った親のブランチ)。同じ名前のブランチがローカルにもリモートにも無いこと
+- ブランチの作成: `git switch -c <name> origin/<本流>`(起点を明示する。積むPRなら起点はこのセッションで作った親のブランチ)。同じ名前のブランチがローカルにもリモートにも無く、追跡しているファイルに未コミットの変更が無いこと
 - ブランチの切替: このセッションで作ったブランチか、セッション開始時のブランチへ。追跡しているファイルに未コミットの変更が無いこと
-- push: このセッションで作ったブランチを同じ名前でpushし、送るコミットがすべて`Co-Authored-By: Claude`付きであること。持ち越したブランチ、自分のPRへの指摘の修正(feedback-fix)のpushは確認になる
+- push: リモートとブランチを明示し(`-u origin <branch>`)、このセッションで作ったブランチを同じ名前でpushし、送るコミットがすべて`Co-Authored-By: Claude`付きであること。持ち越したブランチ、自分のPRへの指摘の修正(feedback-fix)のpushは確認になる
 - PR作成: このセッションで作ったブランチがheadで、本文に証拠があること。PRはreadyで作る
-- worktreeの作成: `~/.cache/claude-code/worktrees/`か`pr-worktrees/`の下に、起点を明示して作る。`EnterWorktree`も確認なし
+- worktreeの作成: `git worktree add [--detach] <絶対パス> <commit-ish>`で`~/.cache/claude-code/worktrees/`か`pr-worktrees/`の下に作る。`EnterWorktree`も確認なし(こちらは記録・報告の対象外で、片付けは`ExitWorktree`で行う)
 
 - 承認プロンプトはhookが出すものであり、会話上の承認の代わりにはならない。確認なしの条件に当たらないpush・PR作成は、内容を提示して承認を得たうえで実行する
 - 実装方針の承認やNotion書き込みの承認は、「実際にユーザーに提示したか」をhookでは検証できない性質のため、hook化せずSkillの手順として守る
