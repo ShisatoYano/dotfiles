@@ -15,6 +15,10 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
 UI) is not seen; --web, --fill and a body built from $(...) ask.
 
+A call that is nothing but `gh pr create` with evidence, without -R/--repo
+or --web, whose head (--head, else the current branch) was created this
+session (journaled by git-ops-journal.py) is allowed without a prompt.
+
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the prompt appears even in auto mode. An unexpected error asks
 when the command mentions `pr create`, and passes otherwise, so a bug in this
@@ -34,6 +38,8 @@ GUIDANCE = (
 )
 
 UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、PR作成として承認を求めます。 (error: {error})"
+
+ALLOW_REASON = "このセッションで作ったブランチからの、証拠付きのPR作成のため、確認なしで実行します(ターンの終わりに報告されます)。"
 
 
 def ask(reason: str) -> None:
@@ -110,6 +116,26 @@ def creates_without_evidence(command: str, cwd: str) -> str | None:
     return None
 
 
+def safe_pr_create(command: str, cwd: str, session: str | None) -> bool:
+    import git_ops_state as state
+
+    commands = shell_commands.runnable_commands(command)
+    root = state.repo_root(cwd)
+    if not commands or not root:
+        return False
+    mine = state.session_branches(session, root)
+    current = state.git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    for tokens in commands:
+        if not is_pr_create(tokens) or not has_evidence(command, tokens, cwd):
+            return False
+        if any(t in ("-R", "--repo", "-w", "--web") or t.startswith("--repo=") for t in tokens):
+            return False
+        heads = flag_values(tokens, "-H", "--head") or [current]
+        if any(not h or h not in mine for h in heads):
+            return False
+    return True
+
+
 def main() -> int:
     global shell_commands
     command = ""
@@ -123,9 +149,12 @@ def main() -> int:
         # Imported here so that a missing or broken module asks below instead of passing.
         import shell_commands
         shell_commands.start_clock()
-        reason = creates_without_evidence(command, data.get("cwd") or os.getcwd())
+        cwd = data.get("cwd") or os.getcwd()
+        reason = creates_without_evidence(command, cwd)
         if reason:
             ask(GUIDANCE.format(reason=reason))
+        elif safe_pr_create(command, cwd, data.get("session_id")):
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": ALLOW_REASON}}))
     except Exception as e:
         if re.search(r"\bpr\b.*\b(?:create|new)\b", command, re.S):
             ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))

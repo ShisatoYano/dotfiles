@@ -15,6 +15,12 @@ PENDING_DIR = os.path.join(STATE_DIR, "pending")
 PENDING_MAX_AGE = 24 * 3600
 GIT_TIMEOUT = 2.0
 LS_REMOTE_TIMEOUT = 15.0
+CLAUDE_TRAILER = "noreply@anthropic.com"
+WORKTREE_ROOTS = tuple(
+    os.path.realpath(os.path.expanduser(p)) for p in ("~/.cache/claude-code/worktrees", "~/.cache/claude-code/pr-worktrees")
+)
+# git global options that take the next word as their value
+GIT_OPTS_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"}
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
@@ -118,6 +124,65 @@ def push_changes(root: str, remote: str, before: dict | None, after: dict | None
     for e in entries:
         e["repo"] = root
     return entries
+
+
+def git_subcommand(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
+    """(subcommand, its arguments, directory it runs in) of a git command."""
+    if not tokens or tokens[0] != "git":
+        return None
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if not tok.startswith("-"):
+            return tok, tokens[i + 1 :], cwd
+        if tok == "-C" and i + 1 < len(tokens):
+            cwd = os.path.join(cwd, os.path.expanduser(tokens[i + 1]))
+        i += 2 if tok in GIT_OPTS_WITH_ARG else 1
+    return None
+
+
+def only_git(command: str, cwd: str, ok) -> bool:
+    """Whether every command bash may run is git, with ok(subcommand, args, dir) holding, or a plain cd.
+
+    A hook's allow covers the whole Bash call, so one other command chained in must not ride along."""
+    import shell_commands
+
+    commands = shell_commands.runnable_commands(command)
+    ran_git = False
+    for tokens in commands:
+        if len(tokens) == 2 and tokens[0] == "cd":
+            cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
+            continue
+        parsed = git_subcommand(tokens, cwd)
+        if not parsed or not ok(*parsed):
+            return False
+        ran_git = True
+    return ran_git
+
+
+def is_fetch(sub: str, args: list[str], where: str) -> bool:
+    return sub == "fetch"
+
+
+def session_branches(session: str | None, root: str) -> set[str]:
+    """Branches git-ops-journal.py saw this session create in root."""
+    if not session:
+        return set()
+    return {e["branch"] for e in read_journal(session) if e.get("op") == "create_branch" and e.get("repo") == root}
+
+
+def start_branch(session: str | None, root: str) -> str | None:
+    if not session:
+        return None
+    return load_json(meta_path(session), {}).get("start", {}).get(root, {}).get("branch")
+
+
+def default_remote_branch(root: str) -> str | None:
+    return git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+
+
+def allow(reason: str) -> None:
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": reason}}))
 
 
 def _safe(name: str) -> str:

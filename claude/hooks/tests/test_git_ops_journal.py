@@ -21,7 +21,9 @@ REPORT = hook_path("report-git-ops.py", "REPORT_GIT_OPS_UNDER_TEST")
 SESSION = "s1"
 
 
-class GitOpsJournalTest(unittest.TestCase):
+class JournalCase(unittest.TestCase):
+    """A temporary repository with a bare remote, and Bash calls run between the journal hooks."""
+
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.repo = make_repo(os.path.join(self.home, "my repo"))
@@ -74,6 +76,8 @@ class GitOpsJournalTest(unittest.TestCase):
         git(other, "push", "-q", "origin", f"HEAD:{branch}")
         return git(other, "rev-parse", "HEAD")
 
+
+class GitOpsJournalTest(JournalCase):
     def test_undo_restores_remote_after_push(self):
         before = git(self.repo, "rev-parse", "HEAD")
         self.run_bash_between_hooks("echo y > f2 && git add f2 && git commit -qm two && git push -q origin main")

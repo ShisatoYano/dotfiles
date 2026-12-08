@@ -10,7 +10,7 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 ## 前提
 
 - コードを書く作業は`~/.claude/CLAUDE.md`の「コーディング」節、原因調査は同「デバッグ・バグ調査」節、一次情報が要る判断は同「フィードバック」節に従う
-- 方針の確定・Notionへの書き込み・Issueへのコメントや起票・push・PR作成は、内容を提示して承認を得てから行う(`~/dotfiles/claude/rules/write-approval.md`)
+- 方針の確定・Notionへの書き込み・Issueへのコメントや起票は、内容を提示して承認を得てから行う。このセッションで作ったブランチのpush・PR作成は承認を待たず、行った後に報告する(`~/dotfiles/claude/rules/write-approval.md`)
 - 対象リポジトリの外からは`cd <path> && git ...`ではなく`git -C <path> ...`を使う(`cd`を挟むとhookが実行されうるとしてツールの確認が挟まるため)
 - 司令塔として起動されたセッション(`~/dotfiles/claude/roles/lead.md`の指示がある)なら「分業時」、それ以外は「単独時」の手順を行う。分業時、司令塔は作業ツリーのファイルを書き換えない
 
@@ -46,7 +46,7 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 
 ## 委譲
 
-1. 成果物がリポジトリの変更なら、作業用ブランチを既存の命名規則で作るか、既存のもの(持ち越し・Issueにつながったブランチ・調査から戻った場合)に切り替える。分業時は司令塔が先に作る(実装役の`git switch -c`は既存hookの承認待ちで止まるため)。PRを分けるならPRごとに作る(積むPRは親PRのブランチから)
+1. 成果物がリポジトリの変更なら、作業用ブランチを既存の命名規則で`git switch -c <name> origin/<本流>`と起点を明示して作るか(省くと古いブランチから切ってしまうため。hookも省いた形は確認で止める)、既存のもの(持ち越し・Issueにつながったブランチ・調査から戻った場合)に切り替える。分業時は司令塔が先に作る(実装役には記録が無く、作ったブランチがセッションの記録に載らないため)。PRを分けるならPRごとに作る(積むPRは親PRのブランチから)
 2. 分業時: 作業指示書を`references/lead-delegation.md`の書式と送り方で実装役に送る
 3. 分業時: 実装役が返す理解の合否と途中の相談に、`references/lead-delegation.md`の「理解確認と相談」で応じる
 4. 分業時: 報告は`references/lead-delegation.md`の「報告の受け方」で受け、判定を付けてユーザーに伝える
@@ -79,6 +79,6 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 
 種類の「成果物の出し方」に従う。
 
-1. PRで出す場合: `references/pr-submission.md`の手順で、下書きの承認・push・PR作成・CIの確認まで行う
+1. PRで出す場合: `references/pr-submission.md`の手順で、push・PR作成・報告・CIの確認まで行う
 2. レポートで出す場合: 結論・根拠・確かめられなかった点をまとめる。図表を含むならArtifactにし、結論と判断を求める点はターミナルに残す(`~/.claude/CLAUDE.md`の「応答スタイル」)。残すファイルは承認した置き場所に置いたことを示す。続けて「タスクの記録」の2の「完了」を行う
 3. ファイルで出す場合(発表資料など): 置き場所と書き出したファイルのパスを示す。承認時に非公開と決めたものは公開リポジトリにコミットしない。公開してよいもの(`decks/public/`など)をリポジトリに入れる場合は1のPRで出す。続けて「タスクの記録」の2の「完了」を行う

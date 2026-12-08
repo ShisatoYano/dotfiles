@@ -10,15 +10,15 @@
 | ルール | 出典 | 強制しているもの | 区分 |
 | --- | --- | --- | --- |
 | PRの状態を変える`gh`操作をしない(レビュー送信・返信を除く) | rules/write-approval.md | `hooks/block-pr-write-actions.py`(`gh pr` の close・edit・ready・reopen などは止めない) | 一部 |
-| default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは確認 | rules/write-approval.md | `hooks/block-git-push.py`(dotfilesではdefault branchへのpushも確認) | 一部 |
-| ブランチの作成・切替は確認してから | rules/write-approval.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
-| worktreeの作成は確認してから | rules/write-approval.md | `hooks/ask-worktree-creation.py` | 強制済み |
+| default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは、このセッションで作ったブランチへのClaudeのコミットだけなら確認なし、ほかは確認 | rules/write-approval.md | `hooks/block-git-push.py` `hooks/tests/test_auto_git_ops.py`(dotfilesではdefault branchへのpushも確認。Co-Authored-Byの有無で作者を見るので、トレイラーを付けたユーザーのコミットは区別できない) | 一部 |
+| ブランチの作成は起点を明示して行い、切替はこのセッションで作ったブランチか開始時のブランチへ。ほかは確認 | rules/write-approval.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
+| worktreeは決めた置き場所に起点を明示して作る。ほかは確認 | rules/write-approval.md | `hooks/ask-worktree-creation.py` | 強制済み |
 | Bashで行ったgit操作(ブランチの作成・切替、push、PR作成、worktree作成)を記録し、ターンの終わりに取り消し方とともに報告する | なし(明文のルールは無い) | `hooks/git-ops-journal.py` `hooks/report-git-ops.py` `hooks/tests/test_git_ops_journal.py`(ユーザーが`!`で実行した操作、gh api・Web画面、スクリプト内のgit、同じコマンドの`cd`の後のリポジトリ、`run_in_background`のBashは記録しない。リモートに問い合わせられないときのpushは、push前のSHAを確かめていない印を付けるだけ。報告を応答に載せたかは確かめない) | 一部 |
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
 | 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
 | 試行の名残・デバッグ出力をPRに残さない | skills/task-execution skills/task-workflow | `skills/task-workflow/scripts/check_scope.py`の(d)(breakpoint・console.log・TODOなどの候補を出すだけ。print・パラメータの変更・外れた仮説のガードは独立レビューの差分の棚卸し頼み) | 一部 |
-| PR本文に変更の効果を示す図か、図なしの理由を載せる | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
+| PR本文に変更の効果を示す図か、図なしの理由を載せる。このセッションで作ったブランチからの証拠付きのPR作成は確認なし | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
 | PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `skills/pr-task-planning/scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
 | トークン消費の集計(`token_usage.py`)が重複行を数えず、スキルへの帰属を誤らない | なし(明文のルールは無い) | `scripts/token_usage.py` `tests/test_token_usage.py` | 強制済み |
 | この表がhook・テストの増減に追従する | rules/enforcement-map.md | `tests/test_enforcement_map.py` | 強制済み |

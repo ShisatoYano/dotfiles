@@ -55,9 +55,9 @@ class AskWorktreeCreationTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
 
-    def test_enter_worktree_tool_asks(self):
+    def test_enter_worktree_tool_is_allowed(self):
         payload = {"tool_name": "EnterWorktree", "tool_input": {}}
-        self.assertEqual(run_hook(HOOK, payload, self.home), "ask")
+        self.assertEqual(run_hook(HOOK, payload, self.home), "allow")
 
     def test_other_commands_pass(self):
         for why, command in PASSED:

@@ -22,8 +22,6 @@ from typing import NamedTuple
 import git_ops_state as state
 
 
-# git global options that take the next word as their value
-GIT_OPTS_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"}
 # git push options that take the next word as their value
 PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 
@@ -33,19 +31,6 @@ class Scan(NamedTuple):
     pushes: list[tuple[str, str | None]]  # (directory, remote named on the command line)
     opens_pr: bool
     runs_git: bool
-
-
-def git_subcommand(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
-    """(subcommand, its arguments, directory it runs in) of a git command."""
-    i = 1
-    while i < len(tokens):
-        tok = tokens[i]
-        if not tok.startswith("-"):
-            return tok, tokens[i + 1 :], cwd
-        if tok == "-C" and i + 1 < len(tokens):
-            cwd = os.path.join(cwd, os.path.expanduser(tokens[i + 1]))
-        i += 2 if tok in GIT_OPTS_WITH_ARG else 1
-    return None
 
 
 def push_remote_arg(args: list[str]) -> str | None:
@@ -74,7 +59,7 @@ def scan_command(command: str, cwd: str) -> Scan:
         if name == "gh":
             opens_pr = opens_pr or tokens[1:3] == ["pr", "create"]
             continue
-        parsed = git_subcommand(tokens, cwd)
+        parsed = state.git_subcommand(tokens, cwd)
         if not parsed:
             continue
         sub, args, where = parsed

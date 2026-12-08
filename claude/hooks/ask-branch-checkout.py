@@ -10,6 +10,14 @@ no notice. Requiring approval per call keeps the user aware of every switch.
 Commands are read the way bash runs them (shell_commands.runnable_commands),
 and -b/-B/--orphan count in every spelling git accepts (-qb, -bnew, --orphan=x).
 
+Allows without a prompt when every command in the call is one of these and
+git-ops-journal.py records it for report-git-ops.py: `git switch -c <name>
+<start>` (or `git checkout -b`) with the start point origin's default branch
+or a branch created this session and the name new locally and on origin, and
+`git switch <branch>` (or checkout) back to a branch created this session or
+the one the session started on, with no uncommitted changes to tracked files.
+`git fetch` may sit beside them. Anything else asks.
+
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the permission prompt appears even in auto mode. Running past
 shell_commands.MAX_DEPTH or TIME_LIMIT asks too, and so does an unexpected
@@ -25,8 +33,11 @@ import sys
 GUIDANCE = (
     "ブランチの作成・切替(git checkout/switch, gh pr checkout)にはユーザーの承認が必要です。 "
     "(matched: {reason})\n"
-    "既存ブランチへ切り替えた場合は、作業後に元のブランチへ戻してください。"
+    "既存ブランチへ切り替えた場合は、作業後に元のブランチへ戻してください。\n"
+    "起点を明示した `git switch -c <name> origin/<本流>` を単独で実行すると、確認なしで進みます。"
 )
+
+ALLOW_REASON = "セッションの記録と照らして安全なブランチ操作のため、確認なしで実行します(ターンの終わりに報告されます)。"
 
 UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして承認を求めます。 (error: {error})"
 
@@ -118,6 +129,46 @@ def switch_reason(tokens: list[str], cwd: str) -> str | None:
     return "git checkout <ref>"
 
 
+def remote_has_branch(root: str, name: str) -> bool | None:
+    try:
+        r = subprocess.run(
+            ["git", "-C", root, "ls-remote", "--exit-code", "--heads", "origin", name],
+            capture_output=True, timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {0: True, 2: False}.get(r.returncode)
+
+
+def safe_branch_op(sub: str, args: list[str], where: str, session: str | None) -> bool:
+    if state.is_fetch(sub, args, where):
+        return True
+    root = state.repo_root(where)
+    create_flags = {"switch": {"-c", "--create"}, "checkout": {"-b"}}.get(sub)
+    if not root or create_flags is None:
+        return False
+    words = [a for a in args if a not in ("-q", "--quiet", "--no-track")]
+    mine = state.session_branches(session, root)
+    if words and words[0] in create_flags:
+        if len(words) != 3 or any(w.startswith("-") for w in words[1:]):
+            return False
+        name, start = words[1], words[2]
+        return (
+            (start == state.default_remote_branch(root) or start in mine)
+            and is_commit(start, root)
+            and not is_commit(f"refs/heads/{name}", root)
+            and remote_has_branch(root, name) is False
+        )
+    if len(words) != 1 or words[0].startswith("-"):
+        return False
+    name = words[0]
+    return (
+        name in mine | {state.start_branch(session, root)}
+        and is_commit(f"refs/heads/{name}", root)
+        and state.git(root, "status", "--porcelain", "--untracked-files=no") == ""
+    )
+
+
 def find_branch_switch(command: str, cwd: str) -> str | None:
     for tokens in shell_commands.runnable_commands(command):
         segment = " ".join(tokens)
@@ -143,7 +194,7 @@ def ask(reason: str) -> None:
 
 
 def main() -> int:
-    global shell_commands
+    global shell_commands, state
     command = ""
     try:
         data = json.load(sys.stdin)
@@ -155,9 +206,15 @@ def main() -> int:
         # Imported here so that a missing or broken module fails closed below, not open.
         import shell_commands
         shell_commands.start_clock()
-        reason = find_branch_switch(command, data.get("cwd") or os.getcwd())
+        cwd = data.get("cwd") or os.getcwd()
+        reason = find_branch_switch(command, cwd)
         if reason:
-            ask(GUIDANCE.format(reason=reason))
+            import git_ops_state as state
+            session = data.get("session_id")
+            if state.only_git(command, cwd, lambda sub, args, where: safe_branch_op(sub, args, where, session)):
+                state.allow(ALLOW_REASON)
+            else:
+                ask(GUIDANCE.format(reason=reason))
     except Exception as e:
         # A bug must not stop every Bash call, only ones that may run git; past the
         # depth or time limit, unread text may run git under any spelling.
