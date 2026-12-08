@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Stop hook that makes Claude report the git changes git-ops-journal.py
+journaled since the last report, each with the command that undoes it, and
+checks them against each repository's current branch and remote-tracking refs.
+
+Root cause this guards against: once branch switches, pushes and PR creation
+run without per-call approval, the user no longer sees each one; a wrong base,
+a push of the wrong commits or a repository left on another branch would go
+unnoticed. Reporting at the end of every turn that changed something keeps
+each change in front of the user while it is still cheap to undo.
+
+The reported count is saved before blocking so the re-run Stop hook can't
+loop; the report is built first, so an error leaves the entries unreported. Exit 2 blocks the stop and feeds stderr back to the model (Claude Code
+Stop hook contract). Any unexpected error fails open (exit 0).
+"""
+import json
+import os
+import shlex
+import sys
+
+import git_ops_state as state
+
+GUIDANCE = (
+    "このターンに次の git 操作を行いました。最後の報告に、この一覧(取り消し方を含む)と「今の状態」をそのまま載せてください。\n"
+    "取り消すかどうかはユーザーが決めます。force push・リモートブランチの削除・ブランチの削除はhookで止まるので、"
+    "ユーザーに `!<コマンド>` で実行してもらいます。\n\n"
+    "{entries}\n\n今の状態:\n{status}"
+)
+
+
+def short(sha: str | None) -> str:
+    return sha[:8] if sha else "(なし)"
+
+
+def q(word: str) -> str:
+    return shlex.quote(word)
+
+
+def back_to(branch: str | None, head: str | None) -> str:
+    """switch arguments returning to a branch, or to the commit when it was detached."""
+    return q(branch) if branch else f"--detach {head}" if head else "<元のブランチ>"
+
+
+def describe(e: dict) -> str:
+    repo, op = e.get("repo"), e["op"]
+    g = f"git -C {q(repo)}" if repo else "git"
+    if op == "create_branch":
+        delete = f"{g} branch -D {q(e['branch'])}"
+        undo = f"{g} switch {back_to(e.get('from_branch'), e.get('from_head'))} && {delete}" if e.get("checked_out") else delete
+        return f"ブランチ作成 {e['branch']}({short(e['head'])}、作成時のブランチ: {e.get('from_branch') or 'detached'}) / 取り消し: `{undo}`"
+    if op == "switch":
+        return f"切替 {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / 取り消し: `{g} switch {back_to(e.get('from'), e.get('from_head'))}`"
+    if op == "push":
+        ref = f"{e['remote']}:{e['branch']}"
+        if not e.get("verified"):
+            return (
+                f"push {ref} → {short(e['after'])} / リモートに問い合わせられず、push前のSHA({short(e.get('before'))}は最後のfetch時点の値)を確かめられていません。"
+                f"取り消すなら `{g} ls-remote {q(e['remote'])}` でリモートを確かめてから戻し方を決めてください"
+            )
+        if e.get("before"):
+            undo = f"{g} push --force-with-lease={q(e['branch'] + ':' + e['after'])} {q(e['remote'])} {q(e['before'] + ':refs/heads/' + e['branch'])}"
+            return f"push {ref} {short(e['before'])} → {short(e['after'])} / 取り消し: `{undo}`"
+        return f"push {ref}(新規、{short(e['after'])}) / 取り消し: `{g} push {q(e['remote'])} --delete {q(e['branch'])}`"
+    if op == "worktree_add":
+        return f"worktree作成 {e['path']} / 取り消し: `{g} worktree remove {q(e['path'])}`"
+    if op == "pr_create":
+        return f"PR作成 {e['url']} / 取り消し: `gh pr close {e['url']}`(本文の修正は `gh pr edit {e['url']} --body-file <file>`)"
+    return json.dumps(e, ensure_ascii=False)
+
+
+def status_lines(entries: list[dict], start: dict) -> list[str]:
+    lines = []
+    for repo in dict.fromkeys(e.get("repo") for e in entries):
+        if not repo or not os.path.isdir(repo):
+            continue
+        now = state.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+        first = start.get(repo, {})
+        if now == first.get("branch") and (now or state.git(repo, "rev-parse", "HEAD") == first.get("head")):
+            lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時と同じ)")
+        else:
+            back = back_to(first.get("branch"), first.get("head"))
+            lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は {first.get('branch') or 'detached'}。戻すなら `git -C {q(repo)} switch {back}`)")
+    return lines
+
+
+def main() -> int:
+    try:
+        session = json.load(sys.stdin).get("session_id")
+        if not session:
+            return 0
+        journal = state.read_journal(session)
+        meta = state.load_json(state.meta_path(session), {})
+        new = journal[meta.get("reported", 0) :]
+        if not new:
+            return 0
+        by_repo = {}
+        for e in new:
+            by_repo.setdefault(e.get("repo") or "(リポジトリの外)", []).append(f"- {describe(e)}")
+        entries = "\n".join(f"[{repo}]\n" + "\n".join(lines) for repo, lines in by_repo.items())
+        status = "\n".join(status_lines(new, meta.get("start", {}))) or "- (確かめるリポジトリなし)"
+        meta["reported"] = len(journal)
+        state.save_json(state.meta_path(session), meta)
+    except Exception:
+        return 0
+    print(GUIDANCE.format(entries=entries, status=status), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

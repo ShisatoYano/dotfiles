@@ -1,0 +1,186 @@
+"""Tests for git-ops-journal.py (pre/post around a Bash call) and
+report-git-ops.py (Stop): what gets journaled, that the reported undo command
+really restores the remote, and that each change is reported once.
+
+Run from the repository root:
+    python3 -m unittest discover -s claude/hooks/tests -v
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from hook_runner import git, hook_path, make_repo, run_hook_process
+
+JOURNAL = hook_path("git-ops-journal.py", "GIT_OPS_JOURNAL_UNDER_TEST")
+REPORT = hook_path("report-git-ops.py", "REPORT_GIT_OPS_UNDER_TEST")
+SESSION = "s1"
+
+
+class GitOpsJournalTest(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.repo = make_repo(os.path.join(self.home, "my repo"))
+        self.calls = 0
+
+    def tearDown(self):
+        shutil.rmtree(self.home)
+
+    def run_bash_between_hooks(self, command: str, cwd: str | None = None) -> subprocess.CompletedProcess:
+        cwd = cwd or self.repo
+        self.calls += 1
+        payload = {"session_id": SESSION, "tool_use_id": f"t{self.calls}", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}
+        pre = run_hook_process_args(JOURNAL, "pre", payload, self.home)
+        self.assertEqual((pre.returncode, pre.stdout), (0, ""))
+        env = dict(os.environ, HOME=self.home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
+        r = subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True, env=env)
+        payload["tool_response"] = {"stdout": r.stdout, "stderr": r.stderr}
+        post = run_hook_process_args(JOURNAL, "post", payload, self.home)
+        self.assertEqual((post.returncode, post.stdout), (0, ""))
+        return r
+
+    def journal(self) -> list[dict]:
+        path = os.path.join(self.home, ".local/state/claude-code/git-ops", f"{SESSION}.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path) as f:
+            return [json.loads(line) for line in f]
+
+    def stop(self) -> subprocess.CompletedProcess:
+        return run_hook_process(REPORT, {"session_id": SESSION}, self.home)
+
+    def undo_command(self, report: str, op: str) -> str:
+        line = next(l for l in report.splitlines() if l.startswith(f"- {op}"))
+        m = re.search(r"取り消し: `([^`]*)`", line)
+        assert m, line
+        return m.group(1)
+
+    def remote_sha(self, branch: str) -> str:
+        return git(self.repo + ".git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}") if branch_exists(self.repo + ".git", branch) else ""
+
+    def colleague_pushes(self, branch: str = "main") -> str:
+        other = os.path.join(self.home, "other")
+        if not os.path.isdir(other):
+            git(self.home, "clone", "-q", "-b", "main", self.repo + ".git", other)
+        with open(os.path.join(other, "o"), "a") as f:
+            f.write("o\n")
+        git(other, "add", "o")
+        git(other, "commit", "-qm", "other")
+        git(other, "push", "-q", "origin", f"HEAD:{branch}")
+        return git(other, "rev-parse", "HEAD")
+
+    def test_undo_restores_remote_after_push(self):
+        before = git(self.repo, "rev-parse", "HEAD")
+        self.run_bash_between_hooks("echo y > f2 && git add f2 && git commit -qm two && git push -q origin main")
+        self.assertNotEqual(self.remote_sha("main"), before)
+        [entry] = [e for e in self.journal() if e["op"] == "push"]
+        self.assertEqual(entry["before"], before)
+
+        report = self.stop().stderr
+        self.run_bash_between_hooks(self.undo_command(report, "push"))
+        self.assertEqual(self.remote_sha("main"), before)
+
+    def test_undo_deletes_new_remote_branch(self):
+        self.run_bash_between_hooks("git switch -qc feat/x && git push -q -u origin feat/x")
+        self.assertTrue(self.remote_sha("feat/x"))
+        report = self.stop().stderr
+        self.assertIn("--delete feat/x", report)
+        self.run_bash_between_hooks(self.undo_command(report, "push"))
+        self.assertEqual(self.remote_sha("feat/x"), "")
+
+    def test_rejected_push_is_not_journaled(self):
+        self.colleague_pushes()
+        r = self.run_bash_between_hooks("echo y > f2 && git add f2 && git commit -qm two && git push -q origin main")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual([e for e in self.journal() if e["op"] == "push"], [])
+
+    def test_undo_after_pull_and_push_keeps_colleague_commit(self):
+        theirs = self.colleague_pushes()
+        self.run_bash_between_hooks("echo y > f2 && git add f2 && git commit -qm two && git pull -q --rebase origin main && git push -q origin main")
+        self.run_bash_between_hooks(self.undo_command(self.stop().stderr, "push"))
+        self.assertEqual(self.remote_sha("main"), theirs)
+
+    def test_stash_push_with_pull_is_not_a_push(self):
+        git(self.repo, "branch", "-q", "-u", "origin/main")
+        self.colleague_pushes()
+        with open(os.path.join(self.repo, "file.txt"), "a") as f:
+            f.write("dirty\n")
+        self.run_bash_between_hooks("git stash push -q && git pull -q --rebase && git stash pop -q")
+        self.assertEqual([e for e in self.journal() if e["op"] == "push"], [])
+
+    def test_unfetched_remote_branch_is_not_new(self):
+        theirs = self.colleague_pushes("feat")
+        self.run_bash_between_hooks("git switch -qc feat && git pull -q origin feat && echo a > a && git add a && git commit -qm a && git push -q origin feat")
+        report = self.stop().stderr
+        self.assertNotIn("--delete", report)
+        self.run_bash_between_hooks(self.undo_command(report, "push"))
+        self.assertEqual(self.remote_sha("feat"), theirs)
+
+    def test_fetch_alongside_push_is_not_a_push(self):
+        other = os.path.join(self.home, "other")
+        git(self.home, "clone", "-q", "-b", "main", self.repo + ".git", other)
+        git(other, "switch", "-qc", "theirs")
+        git(other, "push", "-q", "origin", "theirs")
+        self.run_bash_between_hooks("git fetch -q origin && git switch -qc feat/y && git push -q origin feat/y")
+        self.assertEqual([e["branch"] for e in self.journal() if e["op"] == "push"], ["feat/y"])
+
+    def test_create_branch_reports_start_branch(self):
+        self.run_bash_between_hooks("git switch -qc feat/z")
+        self.assertEqual([e["op"] for e in self.journal()], ["create_branch"])
+        report = self.stop().stderr
+        self.assertIn("セッション開始時は main", report)
+        self.assertIn(f"git -C '{os.path.realpath(self.repo)}' switch main", report)
+
+    def test_detached_start_returns_by_sha(self):
+        head = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "switch", "-q", "--detach")
+        self.run_bash_between_hooks("git switch -qc feat/d")
+        self.assertIn(f"switch --detach {head}", self.stop().stderr)
+
+    def test_each_change_reported_once(self):
+        self.run_bash_between_hooks("git switch -qc feat/w")
+        self.assertEqual(self.stop().returncode, 2)
+        self.assertEqual(self.stop().returncode, 0)
+        self.run_bash_between_hooks("git status")
+        self.assertEqual(self.stop().returncode, 0)
+
+    def test_pr_from_outside_a_repo_is_reported(self):
+        bindir = os.path.join(self.home, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w") as f:
+            f.write("#!/bin/sh\necho https://github.com/o/r/pull/7\n")
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        outside = os.path.join(self.home, "outside")
+        os.makedirs(outside)
+        self.run_bash_between_hooks("git switch -qc feat/pr")
+        self.run_bash_between_hooks(f"PATH={bindir}:$PATH; gh pr create --fill", cwd=outside)
+        report = self.stop().stderr
+        self.assertIn("ブランチ作成 feat/pr", report)
+        self.assertIn("gh pr close https://github.com/o/r/pull/7", report)
+
+    def test_fails_open(self):
+        for args in (["pre"], ["post"], ["bogus"]):
+            r = subprocess.run([sys.executable, JOURNAL, *args], input="not json", capture_output=True, text=True,
+                               env=dict(os.environ, HOME=self.home), timeout=30)
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.run_bash_between_hooks("ls")
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".local/state/claude-code/git-ops/pending/s1-t1.json")))
+        self.assertEqual(self.stop().returncode, 0)
+
+
+def run_hook_process_args(hook: str, mode: str, payload: dict, home: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, hook, mode], input=json.dumps(payload), capture_output=True, text=True,
+                          timeout=30, env=dict(os.environ, HOME=home))
+
+
+def branch_exists(bare: str, branch: str) -> bool:
+    return subprocess.run(["git", "-C", bare, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True).returncode == 0
+
+
+if __name__ == "__main__":
+    unittest.main()

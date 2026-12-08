@@ -13,6 +13,7 @@
 | default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは確認 | rules/write-approval.md | `hooks/block-git-push.py`(dotfilesではdefault branchへのpushも確認) | 一部 |
 | ブランチの作成・切替は確認してから | rules/write-approval.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
 | worktreeの作成は確認してから | rules/write-approval.md | `hooks/ask-worktree-creation.py` | 強制済み |
+| Bashで行ったgit操作(ブランチの作成・切替、push、PR作成、worktree作成)を記録し、ターンの終わりに取り消し方とともに報告する | なし(明文のルールは無い) | `hooks/git-ops-journal.py` `hooks/report-git-ops.py` `hooks/tests/test_git_ops_journal.py`(ユーザーが`!`で実行した操作、gh api・Web画面、スクリプト内のgit、同じコマンドの`cd`の後のリポジトリ、`run_in_background`のBashは記録しない。リモートに問い合わせられないときのpushは、push前のSHAを確かめていない印を付けるだけ。報告を応答に載せたかは確かめない) | 一部 |
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
 | 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
