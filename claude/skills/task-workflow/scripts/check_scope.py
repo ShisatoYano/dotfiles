@@ -205,7 +205,8 @@ def debug_trace_candidates(path: str, lines, removed: set[str]) -> list[str]:
 
 
 def literal(path: str) -> str:
-    return f":(literal){path}"
+    """A root-relative path as a pathspec, matched as is: git reads one relative to -C's dir and as a glob."""
+    return f":(top,literal){path}"
 
 
 def main(argv: list[str]) -> int:

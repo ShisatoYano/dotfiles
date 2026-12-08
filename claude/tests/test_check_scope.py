@@ -311,11 +311,12 @@ class CheckScopeTest(unittest.TestCase):
         code, out = self.run_script("--base", "main", "src/**")
         self.assertEqual((code, out["d"]), (0, ["src/app.py:2 console.log(1)"]))
 
-    def test_untracked_leftover_is_found_from_a_subdirectory(self):
-        # Why: ls-files lists paths relative to the cwd, status from the root, so they did not match.
+    def test_leftovers_are_found_from_a_subdirectory(self):
+        # Why: git reads paths relative to the cwd, but the script lists them from the root.
+        self.commit("src/app.py", "x = 1\nbreakpoint()\n")
         write(self.repo, "src/trial.py", "breakpoint()\n")
         r = subprocess.run([sys.executable, SCRIPT, "--base", "main", "**"], cwd=os.path.join(self.repo, "src"), capture_output=True, text=True)
-        self.assertEqual(sections(r.stdout)["d"], ["src/trial.py:1 breakpoint()"])
+        self.assertEqual(sections(r.stdout)["d"], ["src/app.py:2 breakpoint()", "src/trial.py:1 breakpoint()"])
 
     def test_unknown_base_is_an_error(self):
         code, _ = self.run_script("--base", "no-such-ref", "**")

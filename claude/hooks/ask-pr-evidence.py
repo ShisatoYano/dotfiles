@@ -85,11 +85,14 @@ def flag_values(tokens: list[str], short: str, long: str) -> list[str]:
 def has_evidence(command: str, tokens: list[str], cwd: str) -> bool:
     texts = flag_values(tokens, "-b", "--body")
     for path in flag_values(tokens, "-F", "--body-file"):
-        if path == "-":
+        if path in ("-", "/dev/stdin"):
             texts.append(command)  # the heredoc is not among the words
             continue
+        path = os.path.join(cwd, os.path.expanduser(path))
+        if not os.path.isfile(path):
+            continue  # a FIFO or device would block the hook; it counts as a body without evidence
         try:
-            with open(os.path.join(cwd, os.path.expanduser(path)), encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 texts.append(f.read())
         except (OSError, UnicodeDecodeError):
             pass  # an unreadable body counts as one without evidence
