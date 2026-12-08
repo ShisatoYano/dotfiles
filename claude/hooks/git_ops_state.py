@@ -1,4 +1,5 @@
-"""State shared by git-ops-journal.py and report-git-ops.py.
+"""State and checks shared by git-ops-journal.py, report-git-ops.py and the
+hooks that allow git operations without a prompt.
 
 Changes are diffed from repository snapshots taken before and after a Bash
 call, not parsed from the command, so a failed push or a refused switch leaves
@@ -7,14 +8,22 @@ no entry.
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
+from typing import NamedTuple
 
 STATE_DIR = os.path.expanduser("~/.local/state/claude-code/git-ops")
 PENDING_DIR = os.path.join(STATE_DIR, "pending")
 PENDING_MAX_AGE = 24 * 3600
 GIT_TIMEOUT = 2.0
 LS_REMOTE_TIMEOUT = 15.0
+CLAUDE_TRAILER = "noreply@anthropic.com"
+WORKTREE_ROOTS = tuple(
+    os.path.realpath(os.path.expanduser(p)) for p in ("~/.cache/claude-code/worktrees", "~/.cache/claude-code/pr-worktrees")
+)
+SHELL_OPERATOR = re.compile(r"^[();<>|&]+$")
+GIT_GLOBAL_OPTS_TAKING_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"}
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
@@ -118,6 +127,124 @@ def push_changes(root: str, remote: str, before: dict | None, after: dict | None
     for e in entries:
         e["repo"] = root
     return entries
+
+
+class GitCall(NamedTuple):
+    sub: str
+    args: list[str]
+    cwd: str
+
+
+def git_subcommand(tokens: list[str], cwd: str) -> GitCall | None:
+    if not tokens or tokens[0] != "git":
+        return None
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if not tok.startswith("-"):
+            return GitCall(tok, tokens[i + 1 :], cwd)
+        if tok == "-C" and i + 1 < len(tokens):
+            cwd = os.path.join(cwd, os.path.expanduser(tokens[i + 1]))
+        i += 2 if tok in GIT_GLOBAL_OPTS_TAKING_VALUE else 1
+    return None
+
+
+def literal_only(command: str) -> bool:
+    """No expansion, glob, comment or line break bash would act on, and no "~" kept literal by quotes."""
+    quote = ""
+    for ch in command:
+        if quote == "'":
+            if ch == "'":
+                quote = ""
+            elif ch == "~":
+                return False
+        elif quote == '"':
+            if ch == '"':
+                quote = ""
+            elif ch in "$`\\!~":
+                return False
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "$`\\#\n!*?[]{}":
+            return False
+    return not quote
+
+
+def plain_segments(command: str) -> list[list[str]] | None:
+    """The simple commands of command when it is nothing but literal words joined by &&."""
+    if not literal_only(command):
+        return None
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    try:
+        words = list(lexer)
+    except ValueError:
+        return None
+    segments = [[]]
+    for w in words:
+        if w == "&&":
+            segments.append([])
+        elif SHELL_OPERATOR.match(w):
+            return None
+        else:
+            segments[-1].append(w)
+    return segments if all(segments) else None
+
+
+def only_git(command: str, cwd: str, ok) -> bool:
+    """Whether command is plain `git -C <dir>... <sub>` calls passing ok(sub, args, dir), with plain cds between.
+
+    A hook's allow covers the whole Bash call, so nothing else may ride along: no other command, prefix,
+    redirection or git option that changes what runs (-c, --git-dir, ...)."""
+    segments = plain_segments(command)
+    if segments is None:
+        return False
+    ran_git = False
+    for seg in segments:
+        if seg[0] == "cd" and len(seg) == 2 and seg[1].startswith(("/", "~/")):
+            # bash's cd is logical ("link/.." stays put); relative paths are refused because CDPATH may redirect them.
+            cwd = os.path.normpath(os.path.expanduser(seg[1]))
+            continue
+        if seg[0] != "git":
+            return False
+        where, i = cwd, 1
+        while i < len(seg) and seg[i].startswith("-"):
+            if seg[i] != "-C" or i + 1 >= len(seg):
+                return False
+            where = os.path.join(where, os.path.expanduser(seg[i + 1]))
+            i += 2
+        if i >= len(seg) or not ok(seg[i], seg[i + 1 :], where):
+            return False
+        ran_git = True
+    return ran_git
+
+
+def is_fetch(sub: str, args: list[str], where: str) -> bool:
+    """`git fetch [-q] [<remote>]`: options such as --upload-pack run commands, refspecs move local branches."""
+    if sub != "fetch":
+        return False
+    names = [a for a in args if a not in ("-q", "--quiet")]
+    return len(names) <= 1 and all(n in (git(where, "remote") or "").split() for n in names)
+
+
+def session_branches(session: str | None, root: str) -> set[str]:
+    if not session:
+        return set()
+    return {e["branch"] for e in read_journal(session) if e.get("op") == "create_branch" and e.get("repo") == root}
+
+
+def start_branch(session: str | None, root: str) -> str | None:
+    if not session:
+        return None
+    return load_json(meta_path(session), {}).get("start", {}).get(root, {}).get("branch")
+
+
+def default_remote_branch(root: str) -> str | None:
+    return git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+
+
+def allow(reason: str) -> None:
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": reason}}))
 
 
 def _safe(name: str) -> str:

@@ -19,6 +19,12 @@ so this reads the commands bash would run (shell_commands.runnable_commands:
 subshells, braces, if/while, &, prefixes such as env or timeout, sh -c and
 $(...) included) and inspects each command's words directly.
 
+A push that would ask is allowed without a prompt when the call is nothing
+else (git_ops_state.only_git), names its remote and branches (push.default
+can't redirect it), pushes only session branches to the same name with
+-u/-q at most, and every commit not yet on the remote carries Claude's
+Co-Authored-By, so the user's own commits never go out unasked.
+
 Exit 2 blocks the tool call and feeds stderr back to the model; printing
 permissionDecision "ask" on stdout prompts the user even in auto mode (Claude
 Code PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or
@@ -40,7 +46,14 @@ BLOCK_GUIDANCE = (
     "push は cd とつながず `git -C <path> push ...` で実行してください。"
 )
 
-ASK_GUIDANCE = "git push にはユーザーの承認が必要です。 (matched: {reason})"
+ASK_GUIDANCE = (
+    "git push にはユーザーの承認が必要です。 (matched: {reason})\n"
+    "このセッションで作ったブランチを `git push -u origin <branch>` で単独でpushし、送るコミットがすべてClaudeのCo-Authored-By付きなら、確認なしで進みます。"
+)
+
+ALLOW_REASON = "このセッションで作ったブランチへの、Claudeのコミットだけのpushのため、確認なしで実行します(ターンの終わりに報告されます)。"
+
+ALLOWED_PUSH_FLAGS = {"-u", "--set-upstream", "-q", "--quiet"}
 
 UNPARSED_GUIDANCE = (
     "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして止めました。 (error: {error})\n"
@@ -182,6 +195,41 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
     return "ask", f"push to {', '.join(sorted(dests))}"
 
 
+def only_claude_commits(root: str, branch: str, remote: str) -> bool:
+    out = state.git(
+        root, "log", "--format=%H%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x1e)%x1d",
+        f"refs/heads/{branch}", "--not", f"--remotes={remote}",
+    )
+    if out is None:  # git failed or timed out: unknown commits must not go out unasked
+        return False
+    records = [r.strip() for r in out.split("\x1d") if r.strip()]
+    return all(state.CLAUDE_TRAILER in r.partition("\x1f")[2] for r in records)
+
+
+def safe_push(args: list[str], where: str, session: str | None) -> bool:
+    positional = []
+    for a in args:
+        if a.startswith("-"):
+            if a not in ALLOWED_PUSH_FLAGS:
+                return False
+        else:
+            positional.append(a)
+    root = state.repo_root(where)
+    if not root or len(positional) < 2:
+        return False
+    current = git_out(root, "symbolic-ref", "--short", "-q", "HEAD")
+    remote = positional[0]
+    if remote not in git_out(root, "remote").split():
+        return False
+    mine = state.session_branches(session, root)
+    for spec in positional[1:]:
+        src, _, dst = spec.partition(":")
+        src, dst = (strip_heads(current if x == "HEAD" else x) for x in (src, dst or src))
+        if not src or src != dst or src not in mine or not only_claude_commits(root, src, remote):
+            return False
+    return True
+
+
 def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
     """Return the strictest verdict over all `git push` commands bash may run, if any."""
     result = None
@@ -203,7 +251,7 @@ def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
 
 
 def main() -> int:
-    global shell_commands
+    global shell_commands, state
     command = ""
     try:
         data = json.load(sys.stdin)
@@ -215,13 +263,21 @@ def main() -> int:
         # Imported here so that a missing or broken module fails closed below, not open.
         import shell_commands
         shell_commands.start_clock()
-        verdict = find_git_push(command, data.get("cwd") or os.getcwd())
+        cwd = data.get("cwd") or os.getcwd()
+        verdict = find_git_push(command, cwd)
         if not verdict:
             return 0
         decision, reason = verdict
         if decision == "block":
             print(BLOCK_GUIDANCE.format(reason=reason), file=sys.stderr)
             return 2
+        import git_ops_state as state
+        session = data.get("session_id")
+        if state.only_git(
+            command, cwd, lambda sub, args, where: state.is_fetch(sub, args, where) or (sub == "push" and safe_push(args, where, session))
+        ):
+            state.allow(ALLOW_REASON)
+            return 0
         print(
             json.dumps(
                 {

@@ -21,7 +21,8 @@ REPORT = hook_path("report-git-ops.py", "REPORT_GIT_OPS_UNDER_TEST")
 SESSION = "s1"
 
 
-class GitOpsJournalTest(unittest.TestCase):
+class JournalCase(unittest.TestCase):
+
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.repo = make_repo(os.path.join(self.home, "my repo"))
@@ -74,6 +75,8 @@ class GitOpsJournalTest(unittest.TestCase):
         git(other, "push", "-q", "origin", f"HEAD:{branch}")
         return git(other, "rev-parse", "HEAD")
 
+
+class GitOpsJournalTest(JournalCase):
     def test_undo_restores_remote_after_push(self):
         before = git(self.repo, "rev-parse", "HEAD")
         self.run_bash_between_hooks("echo y > f2 && git add f2 && git commit -qm two && git push -q origin main")
@@ -141,6 +144,15 @@ class GitOpsJournalTest(unittest.TestCase):
         git(self.repo, "switch", "-q", "--detach")
         self.run_bash_between_hooks("git switch -qc feat/d")
         self.assertIn(f"switch --detach {head}", self.stop().stderr)
+
+    def test_switches_in_a_turn_report_as_one_line(self):
+        git(self.repo, "branch", "other")
+        self.run_bash_between_hooks("git switch -q other")
+        self.run_bash_between_hooks("git switch -q main")
+        self.run_bash_between_hooks("git switch -q other")
+        report = self.stop().stderr
+        self.assertEqual(report.count("- 切替"), 1)
+        self.assertIn("切替(3回) main → other", report)
 
     def test_each_change_reported_once(self):
         self.run_bash_between_hooks("git switch -qc feat/w")
