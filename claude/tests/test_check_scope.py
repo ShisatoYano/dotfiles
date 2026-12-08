@@ -276,6 +276,22 @@ class CheckScopeTest(unittest.TestCase):
         self.assertTrue(any(c.startswith(path + ":") and "test_two" in c for c in out["c"]), out["c"])
         self.assertTrue(all("\t" not in c for c in out["c"]), out["c"])
 
+    def test_debugging_leftovers_are_candidates_not_a_failure(self):
+        # Why: a trial edit left inside the scope passes (a)-(c); (d) is the only place it shows.
+        self.commit("src/app.py", "x = 2\nbreakpoint()\n# TODO: drop\n")
+        write(self.repo, "src/trial.js", "console.log(x);\n")
+        code, out = self.run_script("--base", "main", "src/**")
+        self.assertEqual(code, 0)
+        self.assertEqual(out["d"], ["src/app.py:2 breakpoint()", "src/app.py:3 # TODO: drop", "src/trial.js:1 console.log(x);"])
+
+    def test_plain_print_and_lines_already_in_the_base_are_not_candidates(self):
+        # Why: scripts print on purpose, and a leftover the base already has is not this branch's.
+        self.commit("src/app.py", "# TODO: old\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit("src/app.py", "# TODO: old\nprint(x)\n")
+        _, out = self.run_script("--base", base, "src/**")
+        self.assertEqual(out["d"], [])
+
     def test_unknown_base_is_an_error(self):
         code, _ = self.run_script("--base", "no-such-ref", "**")
         self.assertEqual(code, 2)

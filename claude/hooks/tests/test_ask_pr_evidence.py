@@ -1,0 +1,62 @@
+"""Tests for ask-pr-evidence.py.
+
+Expected verdicts come from the hook's docstring and task-workflow's
+pr-submission.md, not from its code.
+
+Run from the repository root:
+    python3 -m unittest discover -s claude/hooks/tests -v
+"""
+import os
+import tempfile
+import unittest
+
+from hook_runner import bash, hook_path, run_hook
+
+HOOK = hook_path("ask-pr-evidence.py", "ASK_PR_EVIDENCE_HOOK")
+
+HEREDOC = "gh pr create --title t --body-file - <<'EOF'\n## Verification\n{body}\nEOF"
+
+# PR creations whose body shows no figure and no reason. (why, command)
+ASKED = [
+    ("prose-only body", "gh pr create --title t --body 'tests pass'"),
+    ("prose-only heredoc body", HEREDOC.format(body="tests pass")),
+    ("prose-only body file", "gh pr create --title t --body-file body.md"),
+    ("a marker without a reason", "gh pr create --title t --body '<!-- no-figure: -->'"),
+    ("hidden behind a wrapper and a chain", "git push -u origin feat && env gh pr create --title t --body x"),
+]
+
+# (why, command)
+PASSED = [
+    ("an image in the body", "gh pr create --title t --body '![plot](https://example.com/a.png)'"),
+    ("an img tag in a heredoc body", HEREDOC.format(body='<img src="https://example.com/a.png">')),
+    ("an image in the body file", "gh pr create --title t -F figure.md"),
+    ("a stated reason for no figure", HEREDOC.format(body="<!-- no-figure: docs only -->")),
+    ("pr create only inside a commit message", "git commit -m 'gh pr create later'"),
+    ("other gh pr commands", "gh pr view 1"),
+]
+
+
+class AskPrEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = self._tmp.name
+        for name, text in [("body.md", "## Verification\ntests pass\n"), ("figure.md", "![plot](https://example.com/a.png)\n")]:
+            with open(os.path.join(self.home, name), "w") as f:
+                f.write(text)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_pr_without_evidence_asks(self):
+        for why, command in ASKED:
+            with self.subTest(why):
+                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
+
+    def test_pr_with_evidence_or_no_pr_passes(self):
+        for why, command in PASSED:
+            with self.subTest(why):
+                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "pass")
+
+
+if __name__ == "__main__":
+    unittest.main()

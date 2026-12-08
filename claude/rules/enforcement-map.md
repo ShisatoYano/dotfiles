@@ -16,6 +16,8 @@
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
 | 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
+| 試行の名残・デバッグ出力をPRに残さない | skills/task-execution skills/task-workflow | `skills/task-workflow/scripts/check_scope.py`の(d)(breakpoint・console.log・TODOなどの候補を出すだけ。print・パラメータの変更・外れた仮説のガードは独立レビューの差分の棚卸し頼み) | 一部 |
+| PR本文に変更の効果を示す図か、図なしの理由を載せる | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
 | PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `skills/pr-task-planning/scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
 | トークン消費の集計(`token_usage.py`)が重複行を数えず、スキルへの帰属を誤らない | なし(明文のルールは無い) | `scripts/token_usage.py` `tests/test_token_usage.py` | 強制済み |
 | この表がhook・テストの増減に追従する | rules/enforcement-map.md | `tests/test_enforcement_map.py` | 強制済み |

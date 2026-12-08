@@ -52,6 +52,10 @@
           {
             "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/block-discard-changes.py"
+          },
+          {
+            "type": "command",
+            "command": "python3 ~/dotfiles/claude/hooks/ask-pr-evidence.py"
           }
         ]
       },

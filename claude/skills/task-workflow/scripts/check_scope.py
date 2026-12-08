@@ -9,6 +9,9 @@ added skips, changed expectations, and every existing test file in the
 scope that lost lines. (c) is a language-agnostic heuristic that lists
 candidates to check, not a verdict. It misses tests disabled by added lines
 alone, such as Rust's #[ignore] or an early return.
+(d) lists added lines that look like debugging leftovers (breakpoints,
+console.log, std::cout, dbg!, TODO/FIXME/XXX). Also candidates, not a
+verdict: plain print() is left out because scripts print on purpose.
 
 Exits 1 when (a) is not empty, 2 when git fails, 0 otherwise.
 
@@ -57,6 +60,17 @@ SKIP = re.compile(
     r"|\bt\.Skip(?:Now|f)?\s*\("
 )
 EXPECTATION = re.compile(r"\bassert|\bexpect|\bEXPECT_|\bASSERT_|\bshould\b|\bverify\s*\(", re.IGNORECASE)
+# Plain print/printf are left out: scripts and CLIs print on purpose, so they would bury the rest.
+DEBUG_TRACE = re.compile(
+    r"\bbreakpoint\s*\(\s*\)"
+    r"|\b(?:i?pdb|pudb)\.set_trace\s*\("
+    r"|^\s*import\s+(?:i?pdb|pudb)\b"
+    r"|^\s*debugger\s*;?\s*$"
+    r"|\bconsole\.(?:log|debug|trace)\s*\("
+    r"|\bstd::(?:cout|cerr)\b"
+    r"|\bdbg!\s*\("
+    r"|\b(?:TODO|FIXME|XXX)\b"
+)
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -158,6 +172,23 @@ def test_change_candidates(path: str, diff: str) -> list[str]:
     return found
 
 
+def added_lines(diff: str):
+    """(line number, text) of each line a -U0 diff adds."""
+    new = 0
+    in_hunk = False
+    for line in diff.splitlines():
+        if m := HUNK.match(line):
+            in_hunk = True
+            new = int(m.group(2))
+        elif in_hunk and line.startswith("+"):
+            yield new, line[1:]
+            new += 1
+
+
+def debug_trace_candidates(path: str, lines) -> list[str]:
+    return [f"{path}:{n} {text.strip()}" for n, text in lines if DEBUG_TRACE.search(text)]
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Check a branch's changes against the scope of a work order.")
     parser.add_argument("--base", required=True, help="ref the branch started from")
@@ -177,7 +208,8 @@ def main(argv: list[str]) -> int:
             diff_args.append(args.head)
         # (c) is about existing tests, so files the branch adds (committed, staged or untracked) are left out.
         added = set(git(args.repo, *diff_args, "--name-only", "-z", "--diff-filter=A").split("\0")[:-1])
-        added |= set(git(args.repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0")[:-1]) if on_head else set()
+        untracked = set(git(args.repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0")[:-1]) if on_head else set()
+        added |= untracked
         scope = [scope_regex(g) for g in args.globs]
         test_files = sorted(p for p in set(changed) | set(uncommitted) if TEST_PATH.search(p) and p not in added)
         candidates = []
@@ -188,6 +220,16 @@ def main(argv: list[str]) -> int:
             deleted = int(numstat[1]) if len(numstat) > 1 and numstat[1].isdigit() else 0
             if deleted and not outside([path], scope):
                 candidates.append(f"modified existing test file: {path} (-{deleted} lines)")
+        traces = []
+        for path in sorted(set(changed) | set(uncommitted)):
+            if path in untracked:
+                try:
+                    with open(f"{args.repo}/{path}", encoding="utf-8") as f:
+                        traces += debug_trace_candidates(path, enumerate(f.read().splitlines(), 1))
+                except (OSError, UnicodeDecodeError):
+                    pass  # a directory (submodule), binary or vanished file has no lines to scan
+            else:
+                traces += debug_trace_candidates(path, added_lines(git(args.repo, *diff_args, "-U0", "--", path)))
     except GitError as e:
         print(e, file=sys.stderr)
         return 2
@@ -203,6 +245,8 @@ def main(argv: list[str]) -> int:
         print(f"(b) skipped: --head is {args.head}, not HEAD, so the working tree is not checked")
     print(f"(c) test changes to check ({len(candidates)}):")
     print("".join(f"  {c}\n" for c in candidates), end="")
+    print(f"(d) added lines that look like debugging leftovers ({len(traces)}):")
+    print("".join(f"  {t}\n" for t in traces), end="")
     return 1 if out_committed else 0
 
 
