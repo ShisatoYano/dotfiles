@@ -276,6 +276,48 @@ class CheckScopeTest(unittest.TestCase):
         self.assertTrue(any(c.startswith(path + ":") and "test_two" in c for c in out["c"]), out["c"])
         self.assertTrue(all("\t" not in c for c in out["c"]), out["c"])
 
+    def test_debugging_leftovers_are_candidates_not_a_failure(self):
+        # Why: a trial edit left inside the scope passes (a)-(c); (d) is the only place it shows.
+        self.commit("src/app.py", "x = 2\nbreakpoint()\n# TODO: drop\n")
+        write(self.repo, "src/trial.js", "console.log(x);\n")
+        code, out = self.run_script("--base", "main", "src/**")
+        self.assertEqual(code, 0)
+        self.assertEqual(out["d"], ["src/app.py:2 breakpoint()", "src/app.py:3 # TODO: drop", "src/trial.js:1 console.log(x);"])
+
+    def test_plain_print_and_lines_already_in_the_base_are_not_candidates(self):
+        # Why: scripts print on purpose, and a leftover the base already has is not this branch's.
+        self.commit("src/app.py", "# TODO: old\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit("src/app.py", "# TODO: old\nprint(x)\n")
+        _, out = self.run_script("--base", base, "src/**")
+        self.assertEqual(out["d"], [])
+
+    def test_moved_or_reindented_base_lines_are_not_candidates(self):
+        # Why: a rename or reindent re-adds the base's lines, which are not this branch's leftovers.
+        self.commit("src/app.py", "def f():\n    # TODO: old\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "mv", "src/app.py", "src/moved.py")
+        self.commit("src/moved.py", "def f():\n        # TODO: old\n")
+        _, out = self.run_script("--base", base, "src/**")
+        self.assertEqual(out["d"], [])
+
+    def test_odd_paths_and_bytes_do_not_break_the_report(self):
+        # Why: a non-UTF-8 line crashed with exit 1 (read as an (a) failure), and [ab] was read as a glob.
+        self.commit("src/app.py", "x = 1\nconsole.log(1)\n")
+        self.commit("src/[ab].py", "y\n")
+        write(self.repo, "src/latin.c", "")
+        with open(os.path.join(self.repo, "src/latin.c"), "wb") as f:
+            f.write(b"/* caf\xe9 */\n")
+        code, out = self.run_script("--base", "main", "src/**")
+        self.assertEqual((code, out["d"]), (0, ["src/app.py:2 console.log(1)"]))
+
+    def test_leftovers_are_found_from_a_subdirectory(self):
+        # Why: git reads paths relative to the cwd, but the script lists them from the root.
+        self.commit("src/app.py", "x = 1\nbreakpoint()\n")
+        write(self.repo, "src/trial.py", "breakpoint()\n")
+        r = subprocess.run([sys.executable, SCRIPT, "--base", "main", "**"], cwd=os.path.join(self.repo, "src"), capture_output=True, text=True)
+        self.assertEqual(sections(r.stdout)["d"], ["src/app.py:2 breakpoint()", "src/trial.py:1 breakpoint()"])
+
     def test_unknown_base_is_an_error(self):
         code, _ = self.run_script("--base", "no-such-ref", "**")
         self.assertEqual(code, 2)
