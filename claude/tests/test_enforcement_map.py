@@ -18,7 +18,7 @@ COLUMN = "強制しているもの"
 PATH = re.compile(r"[\w./-]+\.(?:py|sh|json|md)")
 
 # Not enforcement on their own: a module the hooks import, and a terminal tab indicator.
-NOT_ENFORCING = {"shell_commands.py", "wezterm-tab-state.sh"}
+NOT_ENFORCING = {"shell_commands.py", "git_ops_state.py", "wezterm-tab-state.sh"}
 
 
 def enforcing_cells(path: str) -> list[str]:
