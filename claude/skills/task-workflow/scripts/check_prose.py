@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find the mechanical patterns of claude/rules/writing-style.md in Markdown, HTML or plain text.
+"""Find the mechanical patterns of claude/guides/writing-style.md in Markdown, HTML or plain text.
 
 Reports one line per hit as `path:line: rule: text`. Code (fenced and indented
 blocks, inline code, and <pre>, <code>, <script> and <style> elements) and the

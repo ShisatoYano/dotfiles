@@ -1,6 +1,6 @@
 """Tests that a blocked command's message tells how to get around the block.
 
-rules/write-approval.md no longer lists these workarounds; the hooks' messages
+guides/write-approval.md no longer lists these workarounds; the hooks' messages
 carry them, so each one is checked against the message of a command it is for.
 
 Run from the repository root:

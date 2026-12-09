@@ -1,9 +1,9 @@
 """Lint for claude/skills/*/SKILL.md (synced/ is left out).
 
-Checks the parts of rules/skill-authoring.md a script can judge: the
+Checks the parts of guides/skill-authoring.md a script can judge: the
 frontmatter reads as YAML and its name matches the directory, the
-description is English and within MAX_DESCRIPTION characters, rules are referenced by their
-~/dotfiles/claude/rules/ path, the `references/...` and `~/...` paths
+description is English and within MAX_DESCRIPTION characters, guides are referenced by their
+~/dotfiles/claude/guides/ path, the `references/...` and `~/...` paths
 exist, each `skill`の「節名」 points at a heading or numbered step label
 of that skill, a SKILL.md stays within MAX_CHARS, and no skill calls a
 disable-model-invocation skill with the Skill tool.
@@ -31,7 +31,7 @@ HOME_PATHS = [
 
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 KEBAB_CASE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-RULES_PATH = re.compile(r"[^\s`'\"(「]*rules/[\w.-]+\.md")
+GUIDES_PATH = re.compile(r"[^\s`'\"(「]*guides/[\w.-]+\.md")
 SECTION_REF = re.compile(r"`([a-z0-9-]+)`の「([^」]+)」")
 # skill-authoring's way to point at another skill's file: `other`の`references/b.md`
 CROSS_REFERENCE = re.compile(r"`([a-z0-9-]+)`の`(references/[^`\s]+)`")
@@ -143,10 +143,9 @@ def lint(path: str, repo: str) -> list[str]:
                 problems.append(f"{rel}: calls {other} with the Skill tool, but it has disable-model-invocation: true")
                 break
 
-    for m in RULES_PATH.finditer(text):
-        # A leading .claude/rules/ is a project's own rules; ~/.claude/rules/ still counts as a wrong path.
-        if not m.group(0).startswith((".claude/rules/", "~/dotfiles/claude/rules/")):
-            problems.append(f"{rel}: rules referenced as {m.group(0)!r}, not by ~/dotfiles/claude/rules/...")
+    for m in GUIDES_PATH.finditer(text):
+        if not m.group(0).startswith("~/dotfiles/claude/guides/"):
+            problems.append(f"{rel}: guides referenced as {m.group(0)!r}, not by ~/dotfiles/claude/guides/...")
 
     for skill, ref in CROSS_REFERENCE.findall(text):
         other_dir = os.path.join(repo, "claude", "skills", skill)
@@ -188,16 +187,16 @@ class SkillLintTest(unittest.TestCase):
     GOOD = (
         "---\nname: sample\ndescription: Use when asked to test.\n---\n\n"
         "# Sample\n\n## 手順\n\n1. 準備: set up.\n\n"
-        "Follow `~/dotfiles/claude/rules/style.md` and `references/a.md`, then `sample`の「手順」.\n"
+        "Follow `~/dotfiles/claude/guides/style.md` and `references/a.md`, then `sample`の「手順」.\n"
     )
 
     def lint_sample(self, text, name="sample"):
         with tempfile.TemporaryDirectory() as repo:
             skill_dir = os.path.join(repo, "claude", "skills", name)
             os.makedirs(os.path.join(skill_dir, "references"))
-            os.makedirs(os.path.join(repo, "claude", "rules"))
+            os.makedirs(os.path.join(repo, "claude", "guides"))
             open(os.path.join(skill_dir, "references", "a.md"), "w").close()
-            open(os.path.join(repo, "claude", "rules", "style.md"), "w").close()
+            open(os.path.join(repo, "claude", "guides", "style.md"), "w").close()
             other_dir = os.path.join(repo, "claude", "skills", "other")
             os.makedirs(os.path.join(other_dir, "references"))
             open(os.path.join(other_dir, "references", "b.md"), "w").close()
@@ -237,8 +236,8 @@ class SkillLintTest(unittest.TestCase):
         cases = [
             ("name differs from the directory", self.GOOD.replace("name: sample", "name: other"), "frontmatter name"),
             ("Japanese outside quotes and parentheses", self.GOOD.replace("Use when", "テスト時に use when"), "has Japanese"),
-            ("rules by a relative path", self.GOOD + "See `claude/rules/style.md`.\n", "rules referenced"),
-            ("rules under ~/.claude", self.GOOD + "See `~/.claude/rules/write-approval.md`.\n", "rules referenced"),
+            ("guides by a relative path", self.GOOD + "See `claude/guides/style.md`.\n", "guides referenced"),
+            ("guides under ~/.claude", self.GOOD + "See `~/.claude/guides/write-approval.md`.\n", "guides referenced"),
             ("missing references file", self.GOOD + "See `references/missing.md`.\n", "does not exist"),
             ("missing ~/ path", self.GOOD + "See `~/.claude/skills/sample/references/gone.md`.\n", "does not exist"),
             ("name in neither a heading nor a step label", self.GOOD + "Run `sample`の「存在しない節」.\n", "no matching heading"),
@@ -246,7 +245,7 @@ class SkillLintTest(unittest.TestCase):
             ("a heading only inside a code fence", self.GOOD + "Run `other`の「例の見出し」.\n", "no matching heading"),
             ("a file missing from the other skill's references", self.GOOD + "Use `other`の`references/a.md`.\n", "does not exist"),
             ("a references file of a skill that does not exist", self.GOOD + "Use `typo`の`references/b.md`.\n", "names a skill"),
-            ("rules by a bare rules/ path", self.GOOD + "See `rules/style.md`.\n", "rules referenced"),
+            ("guides by a bare guides/ path", self.GOOD + "See `guides/style.md`.\n", "guides referenced"),
             ("a manual-only skill called with the Skill tool", self.GOOD + "Call `manual` with the Skillツール.\n", "disable-model-invocation"),
             # \w matches Japanese, so the name's boundary must hold next to Japanese text too.
             ("a manual-only skill after Japanese text", self.GOOD + "Skillツールでmanualを起動する.\n", "disable-model-invocation"),

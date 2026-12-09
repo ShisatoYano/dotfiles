@@ -1,6 +1,6 @@
 """Tests for block-discard-changes.py.
 
-Expected verdicts come from the hook's docstring and rules/write-approval.md,
+Expected verdicts come from the hook's docstring and guides/write-approval.md,
 not from its code. Commands run against a throwaway repo, since whether
 `git checkout <word>` restores files depends on <word> being a ref.
 

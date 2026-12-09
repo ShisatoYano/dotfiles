@@ -99,7 +99,7 @@
 - 止めるのはユーザーが止めると言ったときだけで、メモを更新してから止める(タスクなら`task-workflow`の「タスクの記録」の1も行う)
 - タスクの完了時と別のタスクに移るときは、メモを更新して`/clear`と`session-pickup`での再開を提案する(文脈が長いほど毎ターンのトークンを使い、上限を早く消費するため)。`daily-task-workflow`で選んだタスクが残っている間は、全件を終えるまで提案しない(残りの一覧はメモから復元できないため)
 - ビルドの前に、正しい場所でビルドするか確認する(ROS 2ワークスペース等。誤ると成果物の位置がずれて手戻りになる)
-- SKILL.mdを書く際は`~/dotfiles/claude/rules/skill-authoring.md`の型に、人が読む成果物(スライド・Artifact・ドキュメント・PR本文・コミットメッセージ等)を書く際は`~/dotfiles/claude/rules/writing-style.md`に従う
+- SKILL.mdを書く際は`~/dotfiles/claude/guides/skill-authoring.md`の型に、人が読む成果物(スライド・Artifact・ドキュメント・PR本文・コミットメッセージ等)を書く際は`~/dotfiles/claude/guides/writing-style.md`に従う
 
 ## 応答スタイル
 

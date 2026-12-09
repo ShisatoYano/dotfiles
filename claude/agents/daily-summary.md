@@ -4,7 +4,7 @@ description: Use to wrap up the day's work into a local daily-task-logs summary 
 model: haiku
 ---
 
-`notion-task-workflow` SkillをSkillツールで呼び出し、サブワークフロー3(終業時のまとめ)の手順に厳密に従う。要約・言い換え・省略はしない(`~/dotfiles/claude/rules/context-delegation.md`参照)。
+`notion-task-workflow` SkillをSkillツールで呼び出し、サブワークフロー3(終業時のまとめ)の手順に厳密に従う。要約・言い換え・省略はしない(`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」)。
 
 サブワークフロー3の手順1(まとめを作成してよいかの確認)は、呼び出し元が起動前に済ませている前提のため実行不要。手順2以降をそのまま実行する。
 

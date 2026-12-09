@@ -13,7 +13,7 @@ Notionの担当タスクとGitHubの自分に割り当てられたIssueを一覧
 
 トリガー例: 「今日のタスク決めて」
 
-1. `task-planning` SkillをAgentツール(`subagent_type: Explore`、`model: haiku`)に委譲実行し、現在担当になっている未完了のNotionタスクとGitHubのIssueを優先度・期限順にソートした全件リストを得る(`~/dotfiles/claude/rules/context-delegation.md`参照)
+1. `task-planning` SkillをAgentツール(`subagent_type: Explore`、`model: haiku`)に委譲実行し、現在担当になっている未完了のNotionタスクとGitHubのIssueを優先度・期限順にソートした全件リストを得る(`guard-the-context-window`参照)
 2. 1の全件リストを、`AskUserQuestion`ツール(`multiSelect: true`)でチェックボックス形式で選んでもらう。1問最大4択・1回の呼び出しで最大4問(=16項目)の制約があるため、候補がそれを超える場合は優先度などで区切って複数回に分けて呼び出す
 3. 選択されたタスクのうちNotionのものについて、Slack投稿用の下書きを作成する(作業スレは業務用なので、GitHubのIssueは載せない。Notionのタスクが無ければ下書きは作らない)。一旦シンプルに、各タスクページのURLをそのまま貼るだけとする(タイトルやリンク記法は付けない)。フォーマットは以下の通り:
    ```

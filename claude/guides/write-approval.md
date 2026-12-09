@@ -1,18 +1,12 @@
 # 書き込み系アクション承認ゲート
 
-外部に影響する書き込み系アクション(Notionページへの書き込み、PRへのレビュー送信・返信、Issueへのコメント・起票)は、内容を先にユーザーへ提示し、明示的な承認を得てから実行する(`~/dotfiles/claude/principles/gate-direction-and-visible-writes.md`)。
-
-方向決め(実装方針の確定、原因を確定して修正に入ること)も同じく承認を得る。
+他人に見える書き込みと方向決めの承認は`~/dotfiles/claude/principles/gate-direction-and-visible-writes.md`、承認された範囲は`~/dotfiles/claude/principles/stay-within-approved-scope.md`に従う。このファイルには、承認を支えるhookの分担と、確認なしで進める操作の条件を書く。
 
 このセッションで作ったブランチのpushと、そのブランチからのPR作成は例外で、承認を待たずに行い、行った後に報告する(`~/dotfiles/claude/principles/never-block-on-the-human.md`。条件は下の「確認なしで進める操作」)。
 
-- **MUST**: 実行前に対象内容(実装方針・影響範囲・テスト方針、Notion追記内容、レビュー・返信の本文など)をそのまま提示する
-- **MUST**: ユーザーの明示的な承認を得るまで実行しない。コンテキスト圧縮直前の自動サマリ等、急ぐ状況でも省かない
-- **MUST NOT**: 承認された範囲を超える変更を無断でしない(`~/dotfiles/claude/principles/stay-within-approved-scope.md`)
-
 ## hookとの役割分担
 
-PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体が実行されないようにする最終防波堤。判定の細部と止まったときの回避方法は、各hookのdocstringとブロック・確認時のメッセージにある。ルール全体とhook・テストの対応は`~/dotfiles/claude/rules/enforcement-map.md`にあり、下の表はそのうち承認ゲートに関わるhookの詳細である。
+PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体が実行されないようにする最終防波堤。判定の細部と止まったときの回避方法は、各hookのdocstringとブロック・確認時のメッセージにある。ルール全体とhook・テストの対応は`~/dotfiles/claude/enforcement-map.md`にあり、下の表はそのうち承認ゲートに関わるhookの詳細である。
 
 | hook | ブロック | 実行ごとに承認プロンプト |
 | --- | --- | --- |
