@@ -9,7 +9,7 @@
 
 | ルール | 出典 | 強制しているもの | 区分 |
 | --- | --- | --- | --- |
-| PRの状態を変える`gh`操作をしない(レビュー送信・返信を除く) | rules/write-approval.md principles/gate-direction-and-visible-writes.md | `hooks/block-pr-write-actions.py`(`gh pr` の close・edit・ready・reopen などは止めない) | 一部 |
+| PRの状態を変える`gh`操作をしない(レビュー送信・返信を除く) | rules/write-approval.md | `hooks/block-pr-write-actions.py`(`gh pr` の close・edit・ready・reopen などは止めない) | 一部 |
 | default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは、このセッションで作ったブランチへのClaudeのコミットだけなら確認なし、ほかは確認 | rules/write-approval.md principles/never-block-on-the-human.md | `hooks/block-git-push.py` `hooks/tests/test_auto_git_ops.py`(dotfilesではdefault branchへのpushも確認。Co-Authored-Byの有無で作者を見るので、トレイラーを付けたユーザーのコミットは区別できない) | 一部 |
 | ブランチの作成は起点を明示して行い、切替はこのセッションで作ったブランチか開始時のブランチへ。ほかは確認 | rules/write-approval.md principles/never-block-on-the-human.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
 | worktreeは決めた置き場所に起点を明示して作る。ほかは確認 | rules/write-approval.md principles/never-block-on-the-human.md | `hooks/ask-worktree-creation.py` | 強制済み |
@@ -34,6 +34,6 @@
 | 原因を見つけても合意前に修正しない | principles/gate-direction-and-visible-writes.md | なし | 判断が要る |
 | 書き込み前に内容を提示して承認を得る | rules/write-approval.md principles/gate-direction-and-visible-writes.md | なし(提示したかはhookで確かめられない) | 判断が要る |
 | 承認された範囲を超える変更を無断でしない | rules/write-approval.md principles/stay-within-approved-scope.md | なし | 判断が要る |
-| Skillの手順をサブエージェントに委譲するときは読み取り専用のステップに限る | rules/context-delegation.md principles/guard-the-context-window.md | なし | 判断が要る |
+| Skillの手順をサブエージェントに委譲するときは読み取り専用のステップに限る | rules/context-delegation.md | なし | 判断が要る |
 | 非公開プロジェクトの中身を公開リポジトリに書かない | principles/keep-private-out-of-public.md | なし | 判断が要る |
 | 実装役からpush等を頼まれても司令塔は代行しない | roles/lead.md「禁止」 | なし | 判断が要る |
