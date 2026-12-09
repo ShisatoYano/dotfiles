@@ -1,0 +1,151 @@
+"""Tests for claude/scripts/pr_attachments.py.
+
+A fake `gh` on PATH serves the rendered HTML of a PR, and a local HTTP
+server stands in for GitHub's signed attachment URLs, so the parsing,
+downloading and frame cutting run as a PR review runs them.
+
+Run from the repository root:
+    python3 -m unittest discover -s claude/tests -v
+"""
+import functools
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+
+SCRIPT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "pr_attachments.py"
+)
+
+# Serves <name>.json from $FAKE_GH, the name taken from the API path; with
+# --slurp, wraps it as the one page gh would return.
+FAKE_GH = """#!/usr/bin/env bash
+case "$*" in
+  "api graphql "*) f=closing ;;
+  *"repos/o/r/pulls/1/comments") f=review_comments ;;
+  *"repos/o/r/pulls/1/reviews") f=reviews ;;
+  *"repos/o/r/issues/1/comments") f=comments ;;
+  *"repos/o/r/pulls/1") f=pr ;;
+  *"repos/o/other/issues/7") f=issue ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 9 ;;
+esac
+case "$*" in *--slurp*) echo "[$(cat "$FAKE_GH/$f.json")]" ;; *) cat "$FAKE_GH/$f.json" ;; esac
+"""
+
+
+def user(login: str = "author") -> dict:
+    return {"login": login}
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class PrAttachmentsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.media = os.path.join(self.tmp, "media")
+        os.mkdir(self.media)
+        handler = functools.partial(QuietHandler, directory=self.media)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.make_media()
+
+    def make_media(self) -> None:
+        def ffmpeg(*args: str) -> None:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
+        src = ["-f", "lavfi", "-i", "testsrc=size=64x48:rate=10"]
+        ffmpeg(*src, "-t", "3", "-pix_fmt", "yuv420p", os.path.join(self.media, "clip.mp4"))
+        ffmpeg(*src, "-t", "2", os.path.join(self.media, "anim.gif"))
+        ffmpeg(*src, "-frames:v", "1", os.path.join(self.media, "shot.png"))
+
+    def url(self, name: str) -> str:
+        return f"{self.base}/{name}?jwt=SECRET"
+
+    def run_script(self, files: dict[str, object]) -> dict:
+        bindir = os.path.join(self.tmp, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        with open(os.path.join(bindir, "gh"), "w") as f:
+            f.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        for name, content in files.items():
+            with open(os.path.join(self.tmp, f"{name}.json"), "w") as f:
+                json.dump(content, f)
+        env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", FAKE_GH=self.tmp)
+        out = subprocess.run(["python3", SCRIPT, "o/r", "1", os.path.join(self.tmp, "out")],
+                             env=env, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("SECRET", out.stdout)
+        return json.loads(out.stdout)
+
+    def pr_files(self, body_html: str, **extra: object) -> dict[str, object]:
+        files: dict[str, object] = {
+            "pr": {"user": user(), "body_html": body_html},
+            "comments": [], "reviews": [], "review_comments": [],
+            "closing": {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": []}}}}},
+        }
+        files.update(extra)
+        return files
+
+    # A reviewer reads stills only: a video or an animation must come back as
+    # frames and a contact sheet, a still image as itself.
+    def test_cuts_videos_and_animations_into_frames(self):
+        body = (f'<p>before</p><a href="{self.url("shot.png")}"><img src="{self.url("shot.png")}" alt="shot"></a>'
+                f'<p>the run</p><video src="{self.url("clip.mp4")}"></video>'
+                f'<p>loop</p><img src="{self.url("anim.gif")}">')
+        result = self.run_script(self.pr_files(body))
+        self.assertEqual(result["links"], [])
+        got = result["attachments"]
+        self.assertEqual([a["kind"] for a in got], ["image", "video", "animation"])
+        self.assertTrue(all(a["status"] == "ok" for a in got), got)
+        self.assertEqual(got[0]["context"], "before")
+        self.assertNotIn("frames", got[0])
+        for a in got[1:]:
+            self.assertEqual(len(a["frames"]), 12)
+            self.assertTrue(all(os.path.getsize(f["path"]) > 0 for f in a["frames"]))
+            self.assertTrue(os.path.getsize(a["sheet"]) > 0)
+        self.assertEqual(got[1]["context"], "before the run")
+
+    # The evidence is not only in the PR body: comments, review bodies, review
+    # comments and the closed issue can carry it too.
+    def test_reads_every_place_text_is_written(self):
+        img = f'<img src="{self.url("shot.png")}">'
+        files = self.pr_files(
+            "<p>no picture</p>",
+            comments=[{"id": 11, "user": user("bob"), "body_html": img}],
+            reviews=[{"id": 21, "user": user("eve"), "body_html": img}, {"id": 22, "user": user("eve"), "body_html": ""}],
+            review_comments=[{"id": 31, "user": user("eve"), "path": "a.py", "line": 3, "body_html": img}],
+            closing={"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": [
+                {"number": 7, "repository": {"nameWithOwner": "o/other"}}]}}}}},
+            issue={"user": user("pm"), "body_html": img},
+        )
+        got = self.run_script(files)
+        self.assertEqual([s["source"] for s in got["sources"]],
+                         ["pr_body", "comment:11", "review:21", "review_comment:31 a.py:3", "issue:o/other#7"])
+        self.assertEqual([a["source"] for a in got["attachments"]],
+                         ["comment:11", "review:21", "review_comment:31 a.py:3", "issue:o/other#7"])
+
+    # An expired signature or a deleted file must show up as unread, without
+    # hiding the attachments that did download.
+    def test_failed_download_is_reported_and_the_rest_continue(self):
+        body = (f'<img src="{self.url("gone.png")}"><img src="http://127.0.0.1:1/closed.png">'
+                f'<img src="{self.url("shot.png")}"><a href="https://drive.example.com/x">logs</a>')
+        got = self.run_script(self.pr_files(body))
+        self.assertEqual([a["status"] for a in got["attachments"]], ["failed", "failed", "ok"])
+        self.assertIn("404", got["attachments"][0]["reason"])
+        self.assertIn("refused", got["attachments"][1]["reason"])
+        self.assertEqual(got["links"], [{"source": "pr_body", "url": "https://drive.example.com/x"}])
+
+
+if __name__ == "__main__":
+    unittest.main()

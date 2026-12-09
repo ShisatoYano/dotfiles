@@ -1,6 +1,6 @@
 # レビューの送信用JSON
 
-`pr-workflow`の「レビュー実施」手順5で、サブエージェントが返したブロックから送信用JSON(送り先は`repos/<owner>/<repo>/pulls/<number>/reviews`)を組み立てるときの対応。
+`pr-workflow`の「レビュー実施」の「送信内容の作成」で、サブエージェントが返したブロックから送信用JSON(送り先は`repos/<owner>/<repo>/pulls/<number>/reviews`)を組み立てるときの対応。
 
 - `commit_id`: ブリーフに渡した`head`(付けないと最新のheadに付き、レビュー後のpushで行がずれ、`since-review`の基準もレビューしていないコミットになるため)
 - `event`: `references/review-criteria.md`の「送信イベント」で決める
