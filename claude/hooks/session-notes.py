@@ -3,7 +3,7 @@
 work note lives, and points back to it after compaction.
 
 The note (~/.local/state/claude-code/session-notes/<session_id>.md) is kept
-current by Claude at each checkpoint (see CLAUDE.md "セッションの進め方"), so
+current by Claude at each checkpoint (see CLAUDE.md "運用"), so
 compaction can be absorbed instead of forcing a hand-off to a new session.
 Claude cannot learn its own session_id any other way, hence the path is
 printed on every start; SessionStart stdout is injected into the context.

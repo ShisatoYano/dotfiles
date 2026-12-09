@@ -9,7 +9,7 @@ description: Use for a task whose purpose is verification only (e.g. final real-
 
 ## 前提
 
-- テストの進め方は、このdotfilesの`~/.claude/CLAUDE.md`の「テスト」節に従う: まずローカルで検証できる範囲を最大化する、テストケースは必要以上に増やさない
+- テストの進め方は、`~/dotfiles/claude/principles/verify-locally-first.md`と`~/dotfiles/claude/principles/laziness-protocol.md`に従う: まずローカルで検証できる範囲を最大化する、テストケースは必要以上に増やさない
 - テストコードのpush・PR作成など状態変更操作は、毎回ユーザーの明示確認を得てから実行する(`~/dotfiles/claude/rules/write-approval.md`参照)
 - 司令塔のセッション(分業時)ではテストの追加など作業ツリーの編集ができないので、それらは`task-workflow`の「委譲」の作業指示書で実装役に頼む
 - 開発タスク(`task-execution`・`task-workflow`)の一部として使われる場合と、独立したタスク(Notion・GitHub Issue・口頭の依頼)として着手する場合とで、後半の扱いが変わる(「完了後」セクション参照)

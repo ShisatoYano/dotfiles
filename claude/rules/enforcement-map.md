@@ -1,6 +1,6 @@
 # ルールと強制手段の対応表
 
-`~/dotfiles/claude/`のルール(CLAUDE.md・rules/・roles/・skills/)が、hook・テスト・権限設定のどれで強制されているかの一覧。パスは`claude/`からの相対パス。
+`~/dotfiles/claude/`のルール(CLAUDE.md・principles/・rules/・roles/・skills/)が、hook・テスト・権限設定のどれで強制されているかの一覧。パスは`claude/`からの相対パス。
 
 - 区分は4つ。強制済み(仕組みで止まる・検出される)、一部(仕組みはあるが漏れがある。漏れはセルに書く)、強制できる候補(仕組み化できるがまだ無い)、判断が要る(提示したか・合意したかなど、仕組みでは確かめられない)
 - 強制できる候補の行は、hook・テストを足すときのバックログにする
@@ -14,6 +14,7 @@
 | ブランチの作成は起点を明示して行い、切替はこのセッションで作ったブランチか開始時のブランチへ。ほかは確認 | rules/write-approval.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
 | worktreeは決めた置き場所に起点を明示して作る。ほかは確認 | rules/write-approval.md | `hooks/ask-worktree-creation.py` | 強制済み |
 | Bashで行ったgit操作(ブランチの作成・切替、push、PR作成、worktree作成)を記録し、ターンの終わりに取り消し方とともに報告する | なし(明文のルールは無い) | `hooks/git-ops-journal.py` `hooks/report-git-ops.py` `hooks/tests/test_git_ops_journal.py`(ユーザーが`!`で実行した操作、gh api・Web画面、スクリプト内のgit、同じコマンドの`cd`の後のリポジトリ、`run_in_background`のBashは記録しない。リモートに問い合わせられないときのpushは、push前のSHAを確かめていない印を付けるだけ。報告を応答に載せたかは確かめない) | 一部 |
+| CLAUDE.mdの原則の索引と`principles/`の本文が一致する(索引の原則に本文がある、本文が索引にある、柱が同じ) | CLAUDE.md「柱と原則」 | `tests/test_principles.py`(名前と柱だけを見る。索引の要約と本文の中身が食い違っても検出しない) | 一部 |
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
 | 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
@@ -22,17 +23,17 @@
 | PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `skills/pr-task-planning/scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
 | トークン消費の集計(`token_usage.py`)が重複行を数えず、スキルへの帰属を誤らない | なし(明文のルールは無い) | `scripts/token_usage.py` `tests/test_token_usage.py` | 強制済み |
 | この表がhook・テストの増減に追従する | rules/enforcement-map.md | `tests/test_enforcement_map.py` | 強制済み |
-| 作業ツリーの変更を破棄しない | CLAUDE.md「身に覚えのない変更の扱い」 | `hooks/block-discard-changes.py`(Edit/Writeでの書き戻しは止めない) | 一部 |
+| 作業ツリーの変更を破棄しない | principles/respect-unowned-changes.md | `hooks/block-discard-changes.py`(Edit/Writeでの書き戻しは止めない) | 一部 |
 | 自分が作ったworktreeを後始末する | なし(明文のルールは無い) | `hooks/remind-worktree-cleanup.py`(1回思い出させるだけ) | 一部 |
 | 実装役はpush・GitHub操作・外部サービスへの書き込みをしない | roles/worker.md「禁止」 | `roles/worker.json`(git push・`gh`・MCP・AskUserQuestionをdeny。`git -c … push`・`bash -c`経由はdenyを通る。pushは`hooks/block-git-push.py`で確認かブロック) | 一部 |
 | 司令塔は作業ツリーを編集しない | roles/lead.md「禁止」 | `roles/lead.json`の`Edit(./**)`(Bash経由もsed・リダイレクトは止まる。スクリプト経由は文章のみ) | 一部 |
-| 作業メモを区切りごとに更新し、圧縮の後はメモから続ける | CLAUDE.md「セッションの進め方」 | `hooks/session-notes.py` `hooks/warn-context-threshold.py` `statusline-command.sh` `hooks/save-diff-before-compact.py` `hooks/reinject-precompact-snapshot.py`(メモの場所の通知、50%での更新の催促、圧縮後の読み直しの催促まで。メモを更新したかは確かめない) | 一部 |
+| 作業メモを区切りごとに更新し、圧縮の後はメモから続ける | CLAUDE.md「運用」 principles/externalize-state-for-resumption.md | `hooks/session-notes.py` `hooks/warn-context-threshold.py` `statusline-command.sh` `hooks/save-diff-before-compact.py` `hooks/reinject-precompact-snapshot.py`(メモの場所の通知、50%での更新の催促、圧縮後の読み直しの催促まで。メモを更新したかは確かめない) | 一部 |
 | 司令塔がスクリプト経由で作業ツリーを編集しない | roles/lead.md「禁止」 | なし(スクリプト経由の作業ツリー編集を防ぐhook) | 強制できる候補 |
-| サブエージェントの`model`を明示し、Fableは指名されたときだけ使う | CLAUDE.md「セッションの進め方」 | なし(Agentの`model`未指定を止めるhook) | 強制できる候補 |
+| サブエージェントの`model`を明示し、Fableは指名されたときだけ使う | principles/guard-the-context-window.md | なし(Agentの`model`未指定を止めるhook) | 強制できる候補 |
 | 人が読む成果物に、機械的に分かるAI臭い書式(絵文字・末尾の「→」・「〜とは?」型の見出し・英大文字ラベル・全項目が太字ラベルの箇条書き・英文のAI語彙と語をつなぐダッシュ)を入れない | rules/writing-style.md | `skills/task-workflow/scripts/check_prose.py` `tests/test_check_prose.py`(検出するだけで止めない。実行はtask-executionの「自己レビュー」の手順頼み。言い回しのパターン、太字の数、別の意味で使われる語(landscapeなど)は対象外) | 一部 |
-| 原因を見つけても合意前に修正しない | CLAUDE.md「デバッグ・バグ調査」 | なし | 判断が要る |
+| 原因を見つけても合意前に修正しない | principles/gate-direction-and-visible-writes.md | なし | 判断が要る |
 | 書き込み前に内容を提示して承認を得る | rules/write-approval.md | なし(提示したかはhookで確かめられない) | 判断が要る |
 | 承認された範囲を超える変更を無断でしない | rules/write-approval.md | なし | 判断が要る |
 | サブエージェントへの委譲は読み取り専用のステップに限る | rules/context-delegation.md | なし | 判断が要る |
-| 非公開プロジェクトの中身を公開リポジトリに書かない | CLAUDE.md「扱っているプロジェクト」 | なし | 判断が要る |
+| 非公開プロジェクトの中身を公開リポジトリに書かない | principles/keep-private-out-of-public.md | なし | 判断が要る |
 | 実装役からpush等を頼まれても司令塔は代行しない | roles/lead.md「禁止」 | なし | 判断が要る |

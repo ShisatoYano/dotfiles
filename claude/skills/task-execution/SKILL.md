@@ -9,7 +9,7 @@ description: Use when carrying out an approved plan — in a worker session afte
 
 ## 前提
 
-- コードを書く作業は`~/.claude/CLAUDE.md`の「コーディング」節、テストは同「テスト」節に従う
+- コードを書く作業は`~/.claude/CLAUDE.md`の「柱と原則」の柱5、テストは`~/dotfiles/claude/principles/verify-locally-first.md`に従う
 - 分業時、計画の承認者と相談先は司令塔で、確認したいことは司令塔へのメッセージ(SendMessage)で送る。役割の決まりは`~/dotfiles/claude/roles/worker.md`
 - push・GitHub操作・Notionなど外部への書き込みはしない(`task-workflow`の担当)
 - 長い処理(ビルド・テスト一式・解析など)はバックグラウンドで実行して出力をファイルに書く。タイムアウトが効かないので、自分で上限時刻を決める(手順は「作業」の4)
