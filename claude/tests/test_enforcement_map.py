@@ -1,4 +1,4 @@
-"""Tests that claude/rules/enforcement-map.md follows the hooks and tests: every
+"""Tests that claude/enforcement-map.md follows the hooks and tests: every
 file its "強制しているもの" column names exists under claude/, and every hook
 script and test module appears in that column outside the leak notes.
 
@@ -13,7 +13,7 @@ import unittest
 from test_skill_lint import REPO
 
 CLAUDE = os.path.join(REPO, "claude")
-MAP = os.path.join(CLAUDE, "rules", "enforcement-map.md")
+MAP = os.path.join(CLAUDE, "enforcement-map.md")
 COLUMN = "強制しているもの"
 PATH = re.compile(r"[\w./-]+\.(?:py|sh|json|md)")
 

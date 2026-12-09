@@ -9,7 +9,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 ## 前提
 
-- **MUST**: レビュー送信(本文なしの`APPROVE`を含む)・返信は、必ず「下書きと送信」を通し、ユーザーの承認後に送る(`APPROVE`はブランチ保護の必須承認を満たし作者がそのままマージできるので、指摘なしでも同じ。`~/dotfiles/claude/rules/write-approval.md`)
+- **MUST**: レビュー送信(本文なしの`APPROVE`を含む)・返信は、必ず「下書きと送信」を通し、ユーザーの承認後に送る(`APPROVE`はブランチ保護の必須承認を満たし作者がそのままマージできるので、指摘なしでも同じ。`~/dotfiles/claude/guides/write-approval.md`)
 - PRへの書き込み(許可されたAPI・マージの形・本文の渡し方・スクラッチパッドが無い環境)は`references/posting.md`に従う
 - `gh`の取得方法(`for`ループ禁止、`--jq`での圧縮)は`pr-task-planning`の「前提」に従う
 - 未解決のレビュースレッドと自分の最新レビュー時点のコミットは`gh pr view`では取れないため、`bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh review-state <owner/repo> <number>`で取得する(以降「レビュー状態クエリ」。`head`・`myReview`・`openThreads`を返す)

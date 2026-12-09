@@ -1,6 +1,6 @@
 # 人が読む成果物のAI臭い表現を避ける
 
-発表スライド、Artifact、Markdownのドキュメント・レポート、PR本文、コミットメッセージなど、人が読む成果物を書くときに従う。ターミナルでの応答、コードコメント(`~/dotfiles/claude/principles/put-information-where-it-belongs.md`)、SKILL.mdとagent定義(`~/dotfiles/claude/rules/skill-authoring.md`)には適用しない。和文の決まり文句は「文章」、英文に特有のものは「英文」に並べる。
+発表スライド、Artifact、Markdownのドキュメント・レポート、PR本文、コミットメッセージなど、人が読む成果物を書くときに従う。ターミナルでの応答、コードコメント(`~/dotfiles/claude/principles/put-information-where-it-belongs.md`)、SKILL.mdとagent定義(`~/dotfiles/claude/guides/skill-authoring.md`)には適用しない。和文の決まり文句は「文章」、英文に特有のものは「英文」に並べる。
 
 ## 原則
 

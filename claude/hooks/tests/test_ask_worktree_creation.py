@@ -1,6 +1,6 @@
 """Tests for ask-worktree-creation.py.
 
-Expected verdicts come from the hook's docstring and rules/write-approval.md,
+Expected verdicts come from the hook's docstring and guides/write-approval.md,
 not from its code. HOME points at a temporary directory so the recorded
 worktree paths stay out of the real ~/.local/state.
 
