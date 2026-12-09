@@ -12,8 +12,8 @@ Notion上の担当タスクページを軸にした業務フロー(作業中の�
 - Notionへのアクセスは公式リモートMCP(`mcp__notion__*`ツール)経由で行う。専用スクリプトは使わない。MCPサーバーが未登録の場合は`claude mcp add --transport http notion https://mcp.notion.com/mcp --scope user`の実行を、登録済みだが未認証の場合は`/mcp`での認証をユーザーに促す。`scripts/setup.sh`には恒久的な登録手順を入れない(連携の利用がまだ固まっていないため)
 - タスクDB(ユーザーが日常的に更新するプロパティは`担当者`・`優先度`・`期限`・`ステータス`。加えて`種類`が`Issue (Fix)`の場合は不具合系タスクを表す)のURL/データソースIDはこのSkillにハードコードせず、手元のファイル`~/.claude/notion-tasks.json`(`{"database": "<DBのURL>", "data_source": "collection://..."}`。dotfilesに入らないので業務のURLを書いてよい)から読む(サブエージェントや別リポジトリのセッションにはauto memoryが渡らないため、メモリには頼らない)。ファイルが無い、または`fetch`で解決できなければ、ユーザーに確認するかNotion検索で探し、内容を示して承認を得てからファイルに書く。プロパティ名や値がここに書いた内容と食い違う場合は、対象データベースをNotion MCPで検索してスキーマ(実際のプロパティ名・型、ステータスの完了に相当する値)を確認し直す。DB側の変更に追従できなくなるのを避けるため
 - 日次まとめの保存にはこのdotfilesの`nb`(ノート管理CLI)のnotebook`daily-task-logs`を使う。書き込みは`references/daily-log-write.md`の手順で行う
-- Notionページへの書き込み(進捗記録・ステータス更新)は、承認を得てから実行する(`~/dotfiles/claude/rules/write-approval.md`参照)。中断の直前など急ぐ場面でも、この承認ステップを省略しない
-- 進捗は履歴として追記せず、常に最新状態の1セクションに置き換える。古い記述まで読むと次のセッションの作業精度が落ちるため。書き方は`references/progress-record-format.md`に従う(旧内容はNotionのページ履歴から戻せる)
+- Notionページへの書き込み(進捗記録・ステータス更新)は、承認を得てから実行する(`~/dotfiles/claude/rules/write-approval.md`参照)
+- 進捗は`~/dotfiles/claude/principles/externalize-state-for-resumption.md`に従い最新状態の1セクションに置き換える。書き方は`references/progress-record-format.md`に従う(旧内容はNotionのページ履歴から戻せる)
 
 ## サブワークフロー1: 進捗記録
 
