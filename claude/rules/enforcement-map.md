@@ -10,9 +10,9 @@
 | ルール | 出典 | 強制しているもの | 区分 |
 | --- | --- | --- | --- |
 | PRの状態を変える`gh`操作をしない(レビュー送信・返信を除く) | rules/write-approval.md | `hooks/block-pr-write-actions.py`(`gh pr` の close・edit・ready・reopen などは止めない) | 一部 |
-| default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは、このセッションで作ったブランチへのClaudeのコミットだけなら確認なし、ほかは確認 | rules/write-approval.md | `hooks/block-git-push.py` `hooks/tests/test_auto_git_ops.py`(dotfilesではdefault branchへのpushも確認。Co-Authored-Byの有無で作者を見るので、トレイラーを付けたユーザーのコミットは区別できない) | 一部 |
-| ブランチの作成は起点を明示して行い、切替はこのセッションで作ったブランチか開始時のブランチへ。ほかは確認 | rules/write-approval.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
-| worktreeは決めた置き場所に起点を明示して作る。ほかは確認 | rules/write-approval.md | `hooks/ask-worktree-creation.py` | 強制済み |
+| default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは、このセッションで作ったブランチへのClaudeのコミットだけなら確認なし、ほかは確認 | rules/write-approval.md principles/never-block-on-the-human.md | `hooks/block-git-push.py` `hooks/tests/test_auto_git_ops.py`(dotfilesではdefault branchへのpushも確認。Co-Authored-Byの有無で作者を見るので、トレイラーを付けたユーザーのコミットは区別できない) | 一部 |
+| ブランチの作成は起点を明示して行い、切替はこのセッションで作ったブランチか開始時のブランチへ。ほかは確認 | rules/write-approval.md principles/never-block-on-the-human.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
+| worktreeは決めた置き場所に起点を明示して作る。ほかは確認 | rules/write-approval.md principles/never-block-on-the-human.md | `hooks/ask-worktree-creation.py` | 強制済み |
 | Bashで行ったgit操作(ブランチの作成・切替、push、PR作成、worktree作成)を記録し、ターンの終わりに取り消し方とともに報告する | なし(明文のルールは無い) | `hooks/git-ops-journal.py` `hooks/report-git-ops.py` `hooks/tests/test_git_ops_journal.py`(ユーザーが`!`で実行した操作、gh api・Web画面、スクリプト内のgit、同じコマンドの`cd`の後のリポジトリ、`run_in_background`のBashは記録しない。リモートに問い合わせられないときのpushは、push前のSHAを確かめていない印を付けるだけ。報告を応答に載せたかは確かめない) | 一部 |
 | CLAUDE.mdの原則の索引と`principles/`の本文が一致する(索引の原則に本文がある、本文が索引にある、柱が同じ) | CLAUDE.md「柱と原則」 | `tests/test_principles.py`(名前と柱だけを見る。索引の要約と本文の中身が食い違っても検出しない) | 一部 |
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
@@ -32,8 +32,8 @@
 | サブエージェントの`model`を明示し、Fableは指名されたときだけ使う | principles/guard-the-context-window.md | なし(Agentの`model`未指定を止めるhook) | 強制できる候補 |
 | 人が読む成果物に、機械的に分かるAI臭い書式(絵文字・末尾の「→」・「〜とは?」型の見出し・英大文字ラベル・全項目が太字ラベルの箇条書き・英文のAI語彙と語をつなぐダッシュ)を入れない | rules/writing-style.md | `skills/task-workflow/scripts/check_prose.py` `tests/test_check_prose.py`(検出するだけで止めない。実行はtask-executionの「自己レビュー」の手順頼み。言い回しのパターン、太字の数、別の意味で使われる語(landscapeなど)は対象外) | 一部 |
 | 原因を見つけても合意前に修正しない | principles/gate-direction-and-visible-writes.md | なし | 判断が要る |
-| 書き込み前に内容を提示して承認を得る | rules/write-approval.md | なし(提示したかはhookで確かめられない) | 判断が要る |
-| 承認された範囲を超える変更を無断でしない | rules/write-approval.md | なし | 判断が要る |
-| サブエージェントへの委譲は読み取り専用のステップに限る | rules/context-delegation.md | なし | 判断が要る |
+| 書き込み前に内容を提示して承認を得る | rules/write-approval.md principles/gate-direction-and-visible-writes.md | なし(提示したかはhookで確かめられない) | 判断が要る |
+| 承認された範囲を超える変更を無断でしない | rules/write-approval.md principles/stay-within-approved-scope.md | なし | 判断が要る |
+| Skillの手順をサブエージェントに委譲するときは読み取り専用のステップに限る | rules/context-delegation.md | なし | 判断が要る |
 | 非公開プロジェクトの中身を公開リポジトリに書かない | principles/keep-private-out-of-public.md | なし | 判断が要る |
 | 実装役からpush等を頼まれても司令塔は代行しない | roles/lead.md「禁止」 | なし | 判断が要る |
