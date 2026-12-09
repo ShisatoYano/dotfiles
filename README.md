@@ -21,6 +21,7 @@ git clone git@github.com:あなたのユーザー名/dotfiles.git ~/dotfiles
 - jq、Claude Codeのstatusline(モデル名/コンテキスト使用率/利用制限%とリセットまでの残り時間/ディレクトリ名/gitブランチを表示)
 - Claude Codeのskills(`claude/skills/` を `~/.claude/skills` にリンク。日々の定型作業をSkill化して蓄積していく)
 - Claude CodeのCLAUDE.md(`claude/CLAUDE.md` を `~/.claude/CLAUDE.md` にリンク。全プロジェクト共通の指示)
+- `claude/` のどこに何を置くかは [claude/README.md](claude/README.md) にまとめている
 - pipx, buku(CLIブックマーク管理)、tabctl(ブラウザタブ操作)
 - Slidev(Markdownで書く発表資料。`~/slides`にワークスペースを用意し、PDF/PPTX/PNG書き出し用のChromiumまで入れる)
 - ログイン時の自動起動(WezTerm、Chrome、xhost-docker)
