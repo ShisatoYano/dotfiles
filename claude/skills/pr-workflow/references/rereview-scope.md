@@ -1,6 +1,6 @@
 # 再レビューで読む範囲
 
-`pr-workflow`の「レビュー後のフォロー」で、`bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh since-review <owner/repo> <number>`の`status`から、サブエージェントに読ませる範囲を決める。どの場合も、自分のスレッド・会話欄への作成者の返信を優先して確認させる。
+`pr-workflow`の「レビュー後のフォロー」で、`bash ~/dotfiles/claude/scripts/pr-scope.sh since-review <owner/repo> <number>`の`status`から、サブエージェントに読ませる範囲を決める。どの場合も、自分のスレッド・会話欄への作成者の返信を優先して確認させる。
 
 - `same`: 変更内容が前回と同じ(rebaseだけを含む)。コードは見直さず返信を確認させる
 - `ahead`: `gh api -H 'Accept: application/vnd.github.diff' repos/<owner>/<repo>/compare/<reviewed>...<head>`の差分に限定する

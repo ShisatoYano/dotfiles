@@ -1,4 +1,4 @@
-"""Tests for the per-PR subcommands of claude/skills/pr-task-planning/scripts/pr-scope.sh.
+"""Tests for the per-PR subcommands of claude/scripts/pr-scope.sh.
 
 A fake `gh` on PATH serves canned GitHub responses, so the jq filters and
 the since-review decision run as pr-watch and pr-workflow run them.
@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "skills", "pr-task-planning", "scripts", "pr-scope.sh"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "pr-scope.sh"
 )
 
 # Serves graphql.json, view.json, pr.diff, compare.json and base.diff from $FAKE_GH; a missing file fails like a 404.

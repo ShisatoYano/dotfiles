@@ -156,22 +156,22 @@ SKILL_PATHS = [
     (
         "per-PR reads through pr-scope.sh",
         "pass",
-        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh since-review o/r 1",
+        "bash ~/dotfiles/claude/scripts/pr-scope.sh since-review o/r 1",
     ),
     (
         "per-PR reads through pr-scope.sh: pr-status",
         "pass",
-        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh pr-status o/r 1",
+        "bash ~/dotfiles/claude/scripts/pr-scope.sh pr-status o/r 1",
     ),
     (
         "per-PR reads through pr-scope.sh: pr-size",
         "pass",
-        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh pr-size o/r 1",
+        "bash ~/dotfiles/claude/scripts/pr-scope.sh pr-size o/r 1",
     ),
     (
         "per-PR reads through pr-scope.sh: rereview",
         "pass",
-        "bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh rereview o/r 1",
+        "bash ~/dotfiles/claude/scripts/pr-scope.sh rereview o/r 1",
     ),
     ("GET with a pipe inside --jq", "pass", "gh api repos/o/r/pulls/1/comments --jq '.[] | .body'"),
     ("GET with a glob-like query string", "pass", "gh api repos/o/r/issues?state=open --jq '.[].number'"),

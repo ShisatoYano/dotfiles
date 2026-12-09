@@ -1,4 +1,4 @@
-"""Tests for claude/skills/task-workflow/scripts/check_scope.py.
+"""Tests for claude/scripts/check_scope.py.
 
 Each case builds a throwaway repo with a base commit and a branch, then runs
 the script as task-workflow does and reads its sections (a), (b) and (c).
@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "skills", "task-workflow", "scripts", "check_scope.py"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "check_scope.py"
 )
 
 BASE_TEST = """import unittest

@@ -13,7 +13,7 @@ description: Use only when the user explicitly runs `/pr-watch` (or a `/loop` ti
 - **MUST**: レビュー送信(本文なしの`APPROVE`を含む)・スレッドや会話欄への返信は、巡回の中では送らない。`pr-workflow`の「下書きと送信」の下書きを作って5の一覧に載せるまでを行い、ユーザーが承認したものだけを「承認後の送信」で送る
 - 無人で回るため`AskUserQuestion`は使わない。判断が要るものは通知し、ユーザーがこのセッションで応答するのを待つ
 - `/loop`は7日で自動失効し、セッション終了でも止まる。止まったら`/pr-watch`を打ち直せば再開する
-- 以下の`pr-scope.sh`は`bash ~/.claude/skills/pr-task-planning/scripts/pr-scope.sh`を指す
+- 以下の`pr-scope.sh`は`bash ~/dotfiles/claude/scripts/pr-scope.sh`を指す
 
 ## 1巡の処理(watch-pass)
 
