@@ -11,7 +11,7 @@ disable-model-invocation: true
 ## 前提
 
 - このSkillの中で行うのは読み取りと提示だけ。ファイルの編集、Notion・GitHubへの書き込みはしない
-- 拾った教訓はdotfiles(公開リポジトリ)のスキル・ルールに書かれうるので、非公開プロジェクトの固有名・構成は提示の前に除く(`~/.claude/CLAUDE.md`の「扱っているプロジェクト」)
+- 拾った教訓はdotfiles(公開リポジトリ)のスキル・ルールに書かれうるので、非公開プロジェクトの固有名・構成は提示の前に除く(`~/.claude/CLAUDE.md`の「扱っているプロジェクト」と`~/dotfiles/claude/principles/keep-private-out-of-public.md`)
 
 ## 教訓の洗い出し
 
