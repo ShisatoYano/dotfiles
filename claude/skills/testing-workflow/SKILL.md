@@ -28,6 +28,7 @@ description: Use for a task whose purpose is verification only (e.g. final real-
 5. 期待結果が数値的なpass/failで判定しづらい場合(システムの挙動を可視化して良し悪しを判断する必要があるなど)、判断基準をできる限り定量指標(追従誤差・収束時間・逸脱量など)に落とし込めないか検討する
 6. 評価の条件(何を真値・ベースラインとするか、どのデータ区間を比較から外すか)は、Claudeが自分で決めずに案を出してユーザーに確認する(現場の事情やハードのスペックはコードからは読めないため)
 7. 5で定量化しきれず可視化による判断が残る場合、判断に注目すべきデータ(誤差・軌跡・状態量など)を洗い出し、それを可視化する手段が対象プロジェクトに既存でないか確認する(可視化スクリプト・rviz設定・ロギングツール等)。既存の手段で可視化できない場合は、可視化方法を検討してユーザーに提案する
+8. `~/dotfiles/claude/principles/state-test-intent-first.md`の項目を、確かめたいことごとに1行にした表(テストの意図の表)にして、確認の方針に含める。各行の証拠は`~/dotfiles/claude/principles/no-evidence-no-done.md`に従う(PRで変更の効果を示す図・前後比較は`~/.claude/skills/task-workflow/references/pr-submission.md`の「載せる証拠の決め方」)
 
 ## ローカルテストフロー(ユニット/シミュレーション結合)
 

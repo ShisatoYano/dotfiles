@@ -4,14 +4,14 @@
 
 ## 実装(機能追加・改善)
 
-- 調査で確かめること: 実装対象がまたがるリポジトリ・モジュール、流用できる既存の実装や類似パターン
+- 調査で確かめること: 実装対象がまたがるリポジトリ・モジュール、流用できる既存の実装や類似パターン、設計思想(`~/dotfiles/claude/principles/read-the-design-intent.md`)、手本にするコードとその参照元(`~/dotfiles/claude/principles/imitate-only-live-code.md`)
 - 完了条件の形: テストのコマンドと期待結果(期待動作の確認と非デグレ)。方針で挙げたリスクと観測点ごとに決める
-- 受け入れ検証の観点: `~/.claude/skills/pr-workflow/references/review-criteria.md`の必須観点と、Mustか確かめられなかった前提かを分ける基準(投稿用の書式の決まりは使わない)。ただし「テスト追加の提案は出力しない」は使わず、承認したリスクを確かめるテストが無い・欠けている場合はMustとして返す。加えて、既存テストの削除・skip・期待値の変更が理由なく入っていないか、`prove-it-works`と`test-behavior-not-implementation`に反するテストで完了条件を満たしていないか
+- 受け入れ検証の観点: `~/.claude/skills/pr-workflow/references/review-criteria.md`の必須観点と、Mustか確かめられなかった前提かを分ける基準(投稿用の書式の決まりは使わない)。ただし「テスト追加の提案は出力しない」は使わず、承認したリスクを確かめるテストが無い・欠けている場合はMustとして返す。加えて、既存テストの削除・skip・期待値の変更が理由なく入っていないか、`prove-it-works`と`test-behavior-not-implementation`に反するテストで完了条件を満たしていないか、設計思想から外れる箇所に理由が書かれているか(`~/dotfiles/claude/principles/read-the-design-intent.md`)、手本が今使われている経路か(`~/dotfiles/claude/principles/imitate-only-live-code.md`)
 - 成果物の出し方: PR
 
 ## 不具合
 
-- 調査で確かめること: `task-workflow`の「調査」の「不具合」の手順(本体に書いてある)
+- 調査で確かめること: `task-workflow`の「調査」の「不具合」の手順(本体に書いてある)。修正の方針には実装と同じく設計思想と手本の参照元を添える
 - 完了条件の形: 現象を再現したのと同じ面で再現手順を再実行して現象が出ないこと(`prove-it-works`)と、非デグレのテスト。面が実機なら、`task-execution`では手元で届く最も近い面(実機の記録データの該当区間の再生など)で確かめてその面の判定として報告し、実機での判定は`task-workflow`の「受け入れ検証」の6で行う
 - 受け入れ検証の観点: 実装と同じ。加えて、修正が裏付けた原因に対して必要最小限か
 - 成果物の出し方: PR

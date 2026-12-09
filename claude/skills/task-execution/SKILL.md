@@ -64,6 +64,7 @@ description: Use when carrying out an approved plan — in a worker session afte
 成果物: (コミット、またはファイルのパス)
 完了条件の結果: (コマンド・結果・ログのパス)
 既存テストの変更: (削除・skip・期待値の変更の箇所と理由。無ければ「なし」)
+設計思想と手本: (外れた箇所と理由、手本にしたコードと参照元。`read-the-design-intent`・`imitate-only-live-code`。コードを変えないなら省く)
 試して外した変更: (「作業」の5の記録。無ければ「なし」)
 次にやること(予告と、次の報告の見込み時刻):
 気になる点: (範囲外の課題もここに書く)
