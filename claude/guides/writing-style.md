@@ -56,5 +56,5 @@
 
 ## 書き終えたら
 
-- `python3 ~/.claude/skills/task-workflow/scripts/check_prose.py <ファイル>`で機械的に分かるもの(絵文字・見出しやリンク末尾の「→」・「〜とは?」型の見出し・英大文字ラベル・全項目が太字ラベルの箇条書き・英文のAI語彙のうち別の意味で使われにくい語・語をつなぐダッシュ)を検出して直す。コミットメッセージは`git log -1 --format=%B | python3 ~/.claude/skills/task-workflow/scripts/check_prose.py -`で確かめる
+- `python3 ~/dotfiles/claude/scripts/check_prose.py <ファイル>`で機械的に分かるもの(絵文字・見出しやリンク末尾の「→」・「〜とは?」型の見出し・英大文字ラベル・全項目が太字ラベルの箇条書き・英文のAI語彙のうち別の意味で使われにくい語・語をつなぐダッシュ)を検出して直す。コミットメッセージは`git log -1 --format=%B | python3 ~/dotfiles/claude/scripts/check_prose.py -`で確かめる
 - 通読して上のパターンに当たる箇所を直してから提示する

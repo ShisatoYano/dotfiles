@@ -4,7 +4,7 @@
 
 ## 範囲の照合
 
-`python3 ~/.claude/skills/task-workflow/scripts/check_scope.py --repo <リポジトリ> --base <ベース> <範囲のglob>...`を実行する。範囲は、分業時は指示書の「範囲」、単独時は承認した方針の範囲にする。出力は次のように照合する(どれも実装役の申告だけでは確かめられないため)。
+`python3 ~/dotfiles/claude/scripts/check_scope.py --repo <リポジトリ> --base <ベース> <範囲のglob>...`を実行する。範囲は、分業時は指示書の「範囲」、単独時は承認した方針の範囲にする。出力は次のように照合する(どれも実装役の申告だけでは確かめられないため)。
 
 - (a)範囲外のコミット済みの変更: 1件でもあれば不合格(終了コードが非0になる)
 - (b)範囲外の未コミット・未追跡のファイル: 実装役(単独時は自分)が加えたものかを確かめる。そうなら不合格、そうでなければ`~/dotfiles/claude/principles/respect-unowned-changes.md`に従う

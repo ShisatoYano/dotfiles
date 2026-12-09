@@ -1,8 +1,8 @@
 local wezterm = require("wezterm")
 local M = {}
 
--- claude/skills/pr-task-planning/scripts/pr-scope.sh の出力と、pr-watchの巡回時刻(heartbeat)を読んで右端に出す
-local SCRIPT = wezterm.home_dir .. "/.claude/skills/pr-task-planning/scripts/pr-scope.sh"
+-- claude/scripts/pr-scope.sh の出力と、pr-watchの巡回時刻(heartbeat)を読んで右端に出す
+local SCRIPT = wezterm.home_dir .. "/dotfiles/claude/scripts/pr-scope.sh"
 local STATE_DIR = (os.getenv("XDG_STATE_HOME") or (wezterm.home_dir .. "/.local/state")) .. "/claude-code/pr-watch/"
 local CACHE_DIR = STATE_DIR .. "wezterm/"
 

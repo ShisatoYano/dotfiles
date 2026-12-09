@@ -18,12 +18,12 @@
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | guides/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | `claude/`の置き場所が地図の表と一致し、SKILL.md以外の文書に書いたパスが実在し、`references/`のファイルがどこかから参照される | README.md「置き場所」 | `tests/test_layout.py`(置き場所の有無と、スキルの中のフォルダの種類だけを見る。ファイルが定義どおりの置き場所にあるかは検出しない。参照元として読むのは`.md`だけで、名前が`references/<名前>`を含めば参照とみなす) | 一部 |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
-| 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
-| テストを通すために既存テストの期待値・skip・削除を変えない | principles/state-test-intent-first.md | `skills/task-workflow/scripts/check_scope.py`の(c)(候補を出すだけ。シナリオ設定など、テストファイル以外にある合格基準の変更は見ない) | 一部 |
+| 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
+| テストを通すために既存テストの期待値・skip・削除を変えない | principles/state-test-intent-first.md | `scripts/check_scope.py`の(c)(候補を出すだけ。シナリオ設定など、テストファイル以外にある合格基準の変更は見ない) | 一部 |
 | 方針に設計思想と手本の参照元を添え、テストの意図の表を作る | principles/read-the-design-intent.md principles/imitate-only-live-code.md principles/state-test-intent-first.md | なし(提示したか、手本が生きた経路かは仕組みでは確かめられない) | 判断が要る |
-| 試行の名残・デバッグ出力をPRに残さない | skills/task-execution skills/task-workflow | `skills/task-workflow/scripts/check_scope.py`の(d)(breakpoint・console.log・TODOなどの候補を出すだけ。print・パラメータの変更・外れた仮説のガードは独立レビューの差分の棚卸し頼み) | 一部 |
+| 試行の名残・デバッグ出力をPRに残さない | skills/task-execution skills/task-workflow | `scripts/check_scope.py`の(d)(breakpoint・console.log・TODOなどの候補を出すだけ。print・パラメータの変更・外れた仮説のガードは独立レビューの差分の棚卸し頼み) | 一部 |
 | PR本文に変更の効果を示す図か、図なしの理由を載せる。このセッションで作ったブランチからの証拠付きのPR作成は確認なし | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
-| PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `skills/pr-task-planning/scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
+| PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
 | トークン消費の集計(`token_usage.py`)が重複行を数えず、スキルへの帰属を誤らない | なし(明文のルールは無い) | `scripts/token_usage.py` `tests/test_token_usage.py` | 強制済み |
 | この表がhook・テストの増減に追従する | enforcement-map.md | `tests/test_enforcement_map.py` | 強制済み |
 | 作業ツリーの変更を破棄しない | principles/respect-unowned-changes.md | `hooks/block-discard-changes.py`(Edit/Writeでの書き戻しは止めない) | 一部 |
@@ -33,7 +33,7 @@
 | 作業メモを区切りごとに更新し、圧縮の後はメモから続ける | CLAUDE.md「運用」 principles/externalize-state-for-resumption.md | `hooks/session-notes.py` `hooks/warn-context-threshold.py` `statusline-command.sh` `hooks/save-diff-before-compact.py` `hooks/reinject-precompact-snapshot.py`(メモの場所の通知、50%での更新の催促、圧縮後の読み直しの催促まで。メモを更新したかは確かめない) | 一部 |
 | 司令塔がスクリプト経由で作業ツリーを編集しない | roles/lead.md「禁止」 | なし(スクリプト経由の作業ツリー編集を防ぐhook) | 強制できる候補 |
 | サブエージェントの`model`を明示し、Fableは指名されたときだけ使う | principles/guard-the-context-window.md | なし(Agentの`model`未指定を止めるhook) | 強制できる候補 |
-| 人が読む成果物に、機械的に分かるAI臭い書式(絵文字・末尾の「→」・「〜とは?」型の見出し・英大文字ラベル・全項目が太字ラベルの箇条書き・英文のAI語彙と語をつなぐダッシュ)を入れない | guides/writing-style.md | `skills/task-workflow/scripts/check_prose.py` `tests/test_check_prose.py`(検出するだけで止めない。実行はtask-executionの「自己レビュー」の手順頼み。言い回しのパターン、太字の数、別の意味で使われる語(landscapeなど)は対象外) | 一部 |
+| 人が読む成果物に、機械的に分かるAI臭い書式(絵文字・末尾の「→」・「〜とは?」型の見出し・英大文字ラベル・全項目が太字ラベルの箇条書き・英文のAI語彙と語をつなぐダッシュ)を入れない | guides/writing-style.md | `scripts/check_prose.py` `tests/test_check_prose.py`(検出するだけで止めない。実行はtask-executionの「自己レビュー」の手順頼み。言い回しのパターン、太字の数、別の意味で使われる語(landscapeなど)は対象外) | 一部 |
 | 原因を見つけても合意前に修正しない | principles/gate-direction-and-visible-writes.md | なし | 判断が要る |
 | 書き込み前に内容を提示して承認を得る | principles/gate-direction-and-visible-writes.md | なし(提示したかはhookで確かめられない) | 判断が要る |
 | 承認された範囲を超える変更を無断でしない | principles/stay-within-approved-scope.md | なし | 判断が要る |

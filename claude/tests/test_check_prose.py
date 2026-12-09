@@ -1,4 +1,4 @@
-"""Tests for claude/skills/task-workflow/scripts/check_prose.py.
+"""Tests for claude/scripts/check_prose.py.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -9,7 +9,7 @@ import sys
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "skills", "task-workflow", "scripts", "check_prose.py"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "check_prose.py"
 )
 sys.path.insert(0, os.path.dirname(SCRIPT))
 from check_prose import check  # noqa: E402
