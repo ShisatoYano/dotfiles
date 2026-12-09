@@ -34,6 +34,6 @@
 - 報告不要なもの・報告してほしいもの: レビューと同じ
 - 上限: 入力の数か時間
 - モデル: 呼び出し元と同じ(入力を考える判断が要るため。Fableの扱いは`~/dotfiles/claude/principles/guard-the-context-window.md`)
-- 狙う対象は承認したリスク(`~/dotfiles/claude/principles/risk-driven-verification.md`)にする。変異テストのような網羅的な探索は、リスクがテストの強さそのものにある場合だけにする
+- 狙う対象は承認したリスク(`~/dotfiles/claude/principles/risk-driven-verification.md`)にする。加えて、テストの意図の表の成功の姿が緩い行を狙う(`~/dotfiles/claude/principles/state-test-intent-first.md`)。変異テストのような網羅的な探索は、リスクがテストの強さそのものにある場合だけにする
 
 返ってきたテストコードは、分業時は実装役に足させて実行させる。

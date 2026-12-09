@@ -18,6 +18,8 @@
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | rules/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
 | 受け入れ検証で範囲外の変更を通さない | skills/task-workflow | `skills/task-workflow/scripts/check_scope.py` `tests/test_check_scope.py` | 強制済み |
+| テストを通すために既存テストの期待値・skip・削除を変えない | principles/state-test-intent-first.md | `skills/task-workflow/scripts/check_scope.py`の(c)(候補を出すだけ。シナリオ設定など、テストファイル以外にある合格基準の変更は見ない) | 一部 |
+| 方針に設計思想と手本の参照元を添え、テストの意図の表を作る | principles/read-the-design-intent.md principles/imitate-only-live-code.md principles/state-test-intent-first.md | なし(提示したか、手本が生きた経路かは仕組みでは確かめられない) | 判断が要る |
 | 試行の名残・デバッグ出力をPRに残さない | skills/task-execution skills/task-workflow | `skills/task-workflow/scripts/check_scope.py`の(d)(breakpoint・console.log・TODOなどの候補を出すだけ。print・パラメータの変更・外れた仮説のガードは独立レビューの差分の棚卸し頼み) | 一部 |
 | PR本文に変更の効果を示す図か、図なしの理由を載せる。このセッションで作ったブランチからの証拠付きのPR作成は確認なし | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
 | PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `skills/pr-task-planning/scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
