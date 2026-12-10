@@ -1,10 +1,10 @@
 # 人が読む成果物のAI臭い表現を避ける
 
-発表スライド、Artifact、Markdownのドキュメント・レポート、PR本文、コミットメッセージなど、人が読む成果物を書くときに従う。ターミナルでの応答、コードコメント(`~/dotfiles/claude/principles/put-information-where-it-belongs.md`)、SKILL.mdとagent定義(`~/dotfiles/claude/guides/skill-authoring.md`)には適用しない。和文の決まり文句は「文章」、英文に特有のものは「英文」に並べる。
+発表スライド、Artifact、Markdownのドキュメント・レポート、PR本文、コミットメッセージなど、人が読む成果物を書くときに従う。ターミナルでの応答、コードコメント(`put-information-where-it-belongs`)、SKILL.mdとagent定義(`~/dotfiles/claude/guides/skill-authoring.md`)には適用しない。和文の決まり文句は「文章」、英文に特有のものは「英文」に並べる。
 
-## 原則
+## 考え方
 
-- AI臭さは、指定されなかった部分に入るツール・モデルの初期値から生まれる。フォント・配色・構成・語り口は`~/dotfiles/claude/principles/match-existing-conventions.md`の順(既存資料にはアドオン・テンプレート・過去の資料を含む)で決め、最後にこのファイルに従う。初期値に任せない
+- AI臭さは、指定されなかった部分に入るツール・モデルの初期値から生まれる。フォント・配色・構成・語り口は`match-existing-conventions`の順(既存資料にはアドオン・テンプレート・過去の資料を含む)で決め、最後にこのファイルに従う。初期値に任せない
 - 図や写真は本物(実測データ・実際の画面・撮影した写真)を使い、生成画像は使わない
 - 下の禁止パターンが禁じるのは飾りとしての使用。内容上必要な比較や、実際にその数だけある列挙は使ってよい
 
@@ -24,7 +24,7 @@
 - 「大幅に」「かなり」などの程度の副詞。数値で書く
 - 「それ」「これ」「この」で前の文全体を指すこと。何を指すかを書く
 - 比喩の名詞(「土台」「エコシステム」「レバー」)。指している具体物の名前で書く
-- 1つの文書に、手順と解説を混ぜること(`~/dotfiles/claude/principles/put-information-where-it-belongs.md`)。分けてリンクでつなぐ
+- 手順と解説の混在(`put-information-where-it-belongs`に反する)。分けてリンクでつなぐ
 
 ## 英文
 
