@@ -1,6 +1,6 @@
 ---
 name: task-workflow
-description: Use when starting work on a task — a Notion task, a GitHub issue or an ad-hoc request — of any kind (implementation, bug fix, docs, data analysis, research, environment setup, slides). Carrying out the approved plan is `task-execution`; verification-only tasks use `testing-workflow`.
+description: Use when starting work on a task — a Notion task, a GitHub issue or an ad-hoc request — of any kind (implementation, bug fix, verification only, docs, data analysis, research, environment setup, slides). Carrying out the approved plan is `task-execution`; the test procedures are `testing-workflow`.
 ---
 
 # Task Workflow
@@ -39,7 +39,7 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 
 1. 方針を立てる。判断を伴う大きな作業では案を比べて(`exhaust-the-design-space`)`AskUserQuestion`で選んでもらう。不具合の修正は原因に対して必要最小限にする。順序に決まりがある作業は、進め方(段階と、段階ごとに確かめること)も決める
 2. 影響範囲を`trace-the-blast-radius`に従って確かめる(コピーは別のパッケージやリポジトリ(シミュレーターなど)も含める)
-3. 確認の方針を立てる。コードや設定を変える作業とデータ解析は、`testing-workflow`の「テスト対象・期待結果の確認」で、どの範囲(ユニット/シミュレーション/実機)で何を確かめるかを決める(移行の検証軸・評価の条件・可視化の手段を含む)。評価の条件のユーザーへの確認は、実装役には行えないのでここで済ませる
+3. 確認の方針を立てる。コードや設定を変える作業・データ解析・検証は、`testing-workflow`の「テスト対象・期待結果の確認」で、どの範囲(ユニット/シミュレーション/実機)で何を確かめるかを決める(移行の検証軸・評価の条件・可視化の手段を含む)。評価の条件のユーザーへの確認は、実装役には行えないのでここで済ませる
 4. コードや設定を変える作業では、リスクと観測点と層を`risk-driven-verification`と`test-behavior-not-implementation`に従って決める
 5. 完了条件を、種類の「完了条件の形」に沿って実行して確かめられる形(コマンドと期待結果、または手順と基準)で、4のリスクごとに決める。中断条件(どの前提が崩れたら、または何回試して解消しなければ手を止めて報告するか)も決める(無いと場当たり的な作業を重ねるため)。完了条件ごとに確かめるのに要る実行(コマンド・設定・範囲)を書き、進め方・制約と両立するかを6の前に照合する。両立しなければ完了条件か進め方を直す(実装役がどちらかを優先するしかなくなるため)
 6. (不具合なら原因と、)方針・進め方・影響範囲・確認の方針・リスクと観測点・完了/中断条件・対応しないもの(既知の限界。受け入れ検証の4で直さない指摘を仕分ける基準)・成果物の出し方と置き場所(残すファイルの場所、発表資料の公開/非公開の区分を含む)をユーザーに提示し、承認を得る。コードを変える作業では、方針に設計思想と手本の参照元を添える(`references/task-kinds.md`)。PRで出すなら、PRテンプレート(探し方は`references/pr-submission.md`の2)と貢献ガイド(`CONTRIBUTING.md`など)から必須事項(画像・ログの添付、Issueへのリンクの書き方など)を確かめて作成が要るものを成果物に含め、`references/pr-split.md`でPRの分け方(1つか、分けるなら単位・順序・依存関係)を、同`pr-submission.md`の「載せる証拠の決め方」でPRに載せる証拠を決めて提示に含める
@@ -72,7 +72,7 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 2. `notion`・`github`の場合: 作業内容・確認の結果を整理し、出どころの「進捗の記録」で記録する。出どころの「完了」を行う時点は成果物の出し方で変わる
    - PRで出す: `github`はPR本文の`Closes #<番号>`でマージ時に閉じる。`notion`は「成果物の提出」の1でCIがGreenになってから行う
    - PRを作らない成果物(レポート・ファイル): 「成果物の提出」の2・3の後で行う
-   - 提出するものが無い(解消済みと分かった不具合、pushの要らない検証だけのタスク): 記録に続けてここで行う
+   - 提出するものが無い(解消済みと分かった不具合): 記録に続けてここで行う
    - `github`でPRを作らない場合、進捗の記録と完了の結果は1つのコメントにまとめてよい
 
 ## 成果物の提出
