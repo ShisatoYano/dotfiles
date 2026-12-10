@@ -9,6 +9,7 @@ Run from the repository root:
 """
 import functools
 import http.server
+import importlib.util
 import json
 import os
 import shutil
@@ -68,6 +69,17 @@ class PrAttachmentsTest(unittest.TestCase):
         ffmpeg(*src, "-t", "3", "-pix_fmt", "yuv420p", os.path.join(self.media, "clip.mp4"))
         ffmpeg(*src, "-t", "2", os.path.join(self.media, "anim.gif"))
         ffmpeg(*src, "-frames:v", "1", os.path.join(self.media, "shot.png"))
+        ffmpeg("-f", "lavfi", "-t", "1", "-i", "testsrc=size=64x48:rate=10", "-f", "lavfi", "-i", "sine=duration=10",
+               "-pix_fmt", "yuv420p", os.path.join(self.media, "short_video.mp4"))
+        os.makedirs(os.path.join(self.media, "user-attachments/assets"))
+        shutil.copy(os.path.join(self.media, "clip.mp4"), os.path.join(self.media, "user-attachments/assets/bare.mp4"))
+        # A private file fetched without a session lands on GitHub's sign-in page.
+        os.makedirs(os.path.join(self.media, "user-attachments/files/1/run.log"))
+        with open(os.path.join(self.media, "user-attachments/files/1/run.log/index.html"), "w") as f:
+            f.write("<html>Sign in to GitHub</html>")
+
+    def run_with(self, body: str) -> dict:
+        return self.run_script(self.pr_files(body))
 
     def url(self, name: str) -> str:
         return f"{self.base}/{name}?jwt=SECRET"
@@ -139,12 +151,47 @@ class PrAttachmentsTest(unittest.TestCase):
     # hiding the attachments that did download.
     def test_failed_download_is_reported_and_the_rest_continue(self):
         body = (f'<img src="{self.url("gone.png")}"><img src="http://127.0.0.1:1/closed.png">'
-                f'<img src="{self.url("shot.png")}"><a href="https://drive.example.com/x">logs</a>')
+                f'<img src="{self.url("shot.png")}"><a href="https://drive.example.com/x">logs</a>'
+                f'<a href="{self.base}/user-attachments/files/1/run.log">run.log</a>')
         got = self.run_script(self.pr_files(body))
-        self.assertEqual([a["status"] for a in got["attachments"]], ["failed", "failed", "ok"])
+        self.assertEqual([a["status"] for a in got["attachments"]], ["failed", "failed", "ok", "failed"])
         self.assertIn("404", got["attachments"][0]["reason"])
         self.assertIn("refused", got["attachments"][1]["reason"])
+        self.assertIn("sign-in", got["attachments"][3]["reason"])
         self.assertEqual(got["links"], [{"source": "pr_body", "url": "https://drive.example.com/x"}])
+
+
+    # GitHub leaves a video URL on a line of its own text as a plain link, and
+    # a link that does not parse must not take the other attachments down.
+    def test_bare_video_link_is_fetched_and_a_broken_link_is_skipped(self):
+        body = (f'<p>Before: <a href="{self.base}/user-attachments/assets/bare.mp4">x</a></p>'
+                '<a href="http://[bad" rel="nofollow">raw</a>')
+        got = self.run_with(body)
+        self.assertEqual([(a["kind"], a["status"], len(a["frames"])) for a in got["attachments"]], [("video", "ok", 12)])
+        self.assertEqual([link["url"] for link in got["links"]], ["http://[bad"])
+
+    # Frames must come from this video: not from a longer audio track, and not
+    # left over from the last run into the same folder.
+    def test_frames_span_the_video_and_a_rerun_replaces_them(self):
+        self.run_with(f'<video src="{self.url("clip.mp4")}"></video>')
+        got = self.run_with(f'<video src="{self.url("short_video.mp4")}"></video>')["attachments"][0]
+        self.assertEqual(got["duration"], 1.0)
+        self.assertEqual(len(got["frames"]), 12)
+        frames = sorted(f for f in os.listdir(os.path.join(self.tmp, "out")) if "-frame" in f)
+        self.assertEqual(frames, [os.path.basename(f["path"]) for f in got["frames"]])
+        self.assertTrue(all(os.path.getmtime(f["path"]) >= os.path.getmtime(got["path"]) for f in got["frames"]))
+
+
+class OldAttachmentLinkTest(unittest.TestCase):
+    # Issues from before 2024 link files under /<owner>/<repo>/files/.
+    def test_pre_2024_file_link_counts_as_an_attachment(self):
+        spec = importlib.util.spec_from_file_location("pr_attachments", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        parser = module.MediaParser()
+        parser.feed('<a href="https://github.com/o/r/files/7926165/dump.zip">dump.zip</a>')
+        self.assertEqual([a["url"] for a in parser.found], ["https://github.com/o/r/files/7926165/dump.zip"])
+        self.assertEqual(parser.links, [])
 
 
 if __name__ == "__main__":

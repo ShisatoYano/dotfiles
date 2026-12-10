@@ -18,6 +18,7 @@ downloads failed: those come back as failed. Exits 2 when gh fails.
 import html.parser
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.parse
@@ -27,12 +28,10 @@ from typing import Any
 FULL = "Accept: application/vnd.github.full+json"
 SHEET_COLS, SHEET_ROWS = 4, 3
 FRAMES = SHEET_COLS * SHEET_ROWS
-ATTACHMENT_HOSTS = (
-    "private-user-images.githubusercontent.com",
-    "user-images.githubusercontent.com",
-    "github.com/user-attachments/",
-    "camo.githubusercontent.com",
-)
+# A link to an uploaded file, a bare video URL GitHub did not embed, or the pre-2024 form of both.
+ATTACHMENT_LINK = re.compile(
+    r"/user-attachments/(assets|files)/|user-images\.githubusercontent\.com/|^https://github\.com/[^/]+/[^/]+/files/\d+/")
+GITHUB_HOST = re.compile(r"^https?://([^/?#]*\.)?(github\.com|githubusercontent\.com)([/?#:]|$)")
 EXTENSIONS = {
     "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
     "image/svg+xml": ".svg", "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm",
@@ -61,7 +60,7 @@ class MediaParser(html.parser.HTMLParser):
         self.found: list[dict] = []
         self.links: list[str] = []
         self.in_video = False
-        self.anchor: str | None = None  # an outside link, until it turns out to wrap an image
+        self.anchor: dict | None = None  # held until </a>, dropped if it turns out to wrap an image
 
     def handle_data(self, data: str) -> None:
         self.text += data
@@ -84,16 +83,18 @@ class MediaParser(html.parser.HTMLParser):
             self.found.append({"kind": "video", "url": src, "alt": "", "context": self.context()})
         elif tag == "a":
             href = a.get("href") or ""
-            if "/user-attachments/files/" in href:
-                self.found.append({"kind": "file", "url": href, "alt": "", "context": self.context()})
-            elif href.startswith("http") and "github.com" not in urllib.parse.urlsplit(href).netloc \
-                    and not any(h in href for h in ATTACHMENT_HOSTS):
-                self.anchor = href
+            if ATTACHMENT_LINK.search(href):
+                self.anchor = {"kind": "file", "url": href, "alt": "", "context": self.context()}
+            elif href.startswith("http") and not GITHUB_HOST.match(href):
+                self.anchor = {"kind": "link", "url": href}
 
     def handle_endtag(self, tag: str) -> None:
         self.text += " "
         if tag == "a" and self.anchor:
-            self.links.append(self.anchor)
+            if self.anchor["kind"] == "link":
+                self.links.append(self.anchor["url"])
+            else:
+                self.found.append(self.anchor)
             self.anchor = None
         elif tag == "video":
             self.in_video = False
@@ -101,7 +102,7 @@ class MediaParser(html.parser.HTMLParser):
 
 def strip_query(url: str) -> str:
     """The signed query is a short-lived credential: keep it out of the output."""
-    return urllib.parse.urlsplit(url)._replace(query="", fragment="").geturl()
+    return re.split(r"[?#]", url, maxsplit=1)[0]
 
 
 def download(url: str, stem: str) -> tuple[str, str]:
@@ -118,23 +119,29 @@ def download(url: str, stem: str) -> tuple[str, str]:
 def probe(path: str) -> tuple[float, int]:
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0",
-         "-show_entries", "stream=nb_read_packets:format=duration", "-of", "json", path],
+         "-show_entries", "stream=nb_read_packets,duration:format=duration", "-of", "json", path],
         capture_output=True, text=True, check=True)
     info = json.loads(out.stdout)
-    duration = float(info.get("format", {}).get("duration") or 0)
-    packets = int((info.get("streams") or [{}])[0].get("nb_read_packets") or 0)
+    stream = (info.get("streams") or [{}])[0]
+    # The container's duration also covers a longer audio track; a GIF has only the container's.
+    duration = float(stream.get("duration") or info.get("format", {}).get("duration") or 0)
+    packets = int(stream.get("nb_read_packets") or 0)
     return duration, packets
 
 
 def cut_frames(path: str, stem: str, duration: float) -> tuple[list[dict], str]:
+    folder, name = os.path.split(stem)
+    for old in os.listdir(folder):  # a rerun into the same folder must not pass off the last run's frames
+        if old.startswith(name + "-frame"):
+            os.remove(os.path.join(folder, old))
     fps = FRAMES / duration
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-vf", f"fps={fps}", "-frames:v", str(FRAMES),
                     f"{stem}-frame%02d.png"], check=True)
     sheet = f"{stem}-sheet.png"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-vf",
                     f"fps={fps},scale=480:-2,tile={SHEET_COLS}x{SHEET_ROWS}", "-frames:v", "1", sheet], check=True)
-    frames = sorted(f for f in os.listdir(os.path.dirname(stem)) if f.startswith(os.path.basename(stem) + "-frame"))
-    return [{"t": round(i / fps, 2), "path": os.path.join(os.path.dirname(stem), f)} for i, f in enumerate(frames)], sheet
+    frames = sorted(f for f in os.listdir(folder) if f.startswith(name + "-frame"))
+    return [{"t": round(i / fps, 2), "path": os.path.join(folder, f)} for i, f in enumerate(frames)], sheet
 
 
 def fetch(item: dict, stem: str) -> dict:
@@ -144,6 +151,10 @@ def fetch(item: dict, stem: str) -> dict:
     except Exception as e:
         return {**out, "status": "failed", "reason": str(e)}
     out["path"] = path
+    if item["kind"] == "file" and ctype == "text/html":
+        return {**out, "status": "failed", "reason": "got an HTML page, likely a sign-in page"}
+    if item["kind"] == "file" and ctype.split("/")[0] in ("image", "video"):
+        out["kind"] = ctype.split("/")[0]
     if ctype.startswith("video/") or ctype == "image/gif":
         try:
             duration, packets = probe(path)
