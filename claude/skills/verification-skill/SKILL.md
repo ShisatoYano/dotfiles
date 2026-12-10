@@ -1,6 +1,6 @@
 ---
 name: verification-skill
-description: Run via `/verification-skill` to create or maintain a project's verification skill (`.claude/skills/verify-*`) that captures how to launch, check, drive, record and tear down a simulation or log-replay check. Running tests is `testing-workflow`; writing the files is `task-workflow`.
+description: Creates or maintains a project's verification skill (`.claude/skills/verify-*`) that captures how to launch, check, drive, record and tear down a simulation or log-replay check. Running tests is `testing-workflow`; writing the files is `task-workflow`.
 disable-model-invocation: true
 ---
 

@@ -5,7 +5,7 @@ description: Use when carrying out an approved plan — in a worker session afte
 
 # Task Execution
 
-承認済みの方針(分業時は司令塔からの作業指示書)に沿って、理解確認・作業・自己レビュー・完了条件の確認・コミット・報告までを行う。分業時は実装役(worker)が使い、単独のセッションでは`task-workflow`の「委譲」から呼ばれる。種類ごとの完了条件の確かめ方と観点は`~/.claude/skills/task-workflow/references/task-kinds.md`に従い、コードのテストは`testing-workflow`の「ローカルテストフロー」を使う。
+承認済みの方針(分業時は司令塔からの作業指示書)に沿って、理解確認・作業・自己レビュー・完了条件の確認・コミット・報告までを行う。分業時は実装役(worker)が使い、単独のセッションでは`task-workflow`の「委譲」から呼ばれる。種類ごとの完了条件の確かめ方と観点は`task-workflow`の`references/task-kinds.md`に従い、コードのテストは`testing-workflow`の「ローカルテストフロー」を使う。
 
 ## 前提
 
@@ -39,7 +39,7 @@ description: Use when carrying out an approved plan — in a worker session afte
 
 ## 自己レビュー
 
-1. 成果物を見直す。コードと設定の差分は次の観点、それ以外は`~/.claude/skills/task-workflow/references/task-kinds.md`の種類の「受け入れ検証の観点」に照らして直す
+1. 成果物を見直す。コードと設定の差分は次の観点、それ以外は`task-workflow`の`references/task-kinds.md`の種類の「受け入れ検証の観点」に照らして直す
    - 意図しない変更(デバッグ用の記述の残存、無関係な差分など)と、作業メモの「試して外した変更」が差分に残っていないか(`revert-failed-experiments`)
    - 過剰な抽象化(`laziness-protocol`)・不要なエラーハンドリング(`boundary-discipline`)、コメント(`put-information-where-it-belongs`)
    - 既存テストを削除・skip・期待値の変更で通していないか。変えた場合、理由を報告の「既存テストの変更」に書く
@@ -51,7 +51,7 @@ description: Use when carrying out an approved plan — in a worker session afte
 ## 完了条件の確認
 
 1. 指示書(単独時は承認した方針)の完了条件と確認の方針を確かめる。コードや設定の変更は`testing-workflow`の「ローカルテストフロー」で行う
-2. 満たせなかったら、`attack-the-premise`に従い「なぜ満たせなかったか」を整理する。分業時は司令塔へ`状態: 相談`で報告し、単独時は`task-workflow`の「委譲」の6に従って「調査」に戻る。判定不能(`~/.claude/skills/testing-workflow/references/evidence-checks.md`の1)はこの「満たせなかった」に含めず、同ファイルの1に従って検証の仕組みを直して取り直す
+2. 満たせなかったら、`attack-the-premise`に従い「なぜ満たせなかったか」を整理する。分業時は司令塔へ`状態: 相談`で報告し、単独時は`task-workflow`の「委譲」の6に従って「調査」に戻る。判定不能(`testing-workflow`の`references/evidence-checks.md`の1)はこの「満たせなかった」に含めず、同ファイルの1に従って検証の仕組みを直して取り直す
 3. 満たせたときだけ、成果物がリポジトリの変更ならリポジトリの規約に合わせたコミットメッセージでコミットする。それ以外の成果物は、指示書の「成果物」の場所に置く(非公開と指定されたものは、公開リポジトリにコミットしない)
 
 ## 報告

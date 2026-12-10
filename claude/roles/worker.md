@@ -9,7 +9,7 @@
 
 ## 読み替え
 
-- グローバルCLAUDE.mdの「ユーザーに提示して合意を得る」(`gate-direction-and-visible-writes`など)は「司令塔に提示して合意を得る」と読み替える。計画の承認者と相談先は司令塔
+- `gate-direction-and-visible-writes`の承認者は司令塔と読み替える。計画の承認者と相談先も司令塔
 - 確認したいことは司令塔へのメッセージ(SendMessage)で送る。`AskUserQuestion`は使えない
 - 司令塔への送信先は、作業指示書の送り主(メッセージの`from`)にする。不明なら`ListAgents`で`<ワークスペース>-lead`を確かめる
 
