@@ -1,8 +1,8 @@
 # 書き込み系アクション承認ゲート
 
-他人に見える書き込みと方向決めの承認は`~/dotfiles/claude/principles/gate-direction-and-visible-writes.md`、承認された範囲は`~/dotfiles/claude/principles/stay-within-approved-scope.md`に従う。このファイルには、承認を支えるhookの分担と、確認なしで進める操作の条件を書く。
+他人に見える書き込みと方向決めの承認は`gate-direction-and-visible-writes`、承認された範囲は`stay-within-approved-scope`に従う。このファイルには、承認を支えるhookの分担と、確認なしで進める操作の条件を書く。
 
-このセッションで作ったブランチのpushと、そのブランチからのPR作成は例外で、承認を待たずに行い、行った後に報告する(`~/dotfiles/claude/principles/never-block-on-the-human.md`。条件は下の「確認なしで進める操作」)。
+push・PR作成のうち下の「確認なしで進める操作」の条件に当たるものは、`never-block-on-the-human`に従う。
 
 ## hookとの役割分担
 
