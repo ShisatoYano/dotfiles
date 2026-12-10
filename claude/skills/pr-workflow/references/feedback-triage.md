@@ -4,9 +4,9 @@
 
 ## 事実確認の委譲
 
-1PRにつき1つの`general-purpose`サブエージェントに、次のブリーフで確かめさせる(コードを読む量が多く、メインのコンテキストに載せないため)。複数PRは1メッセージで並列に起動する(同時3件まで)。
+1PRにつき1つの`general-purpose`サブエージェントに、次のブリーフで確かめさせる(コードを読む量が多く、メインのコンテキストに載せないため)。複数PRは`references/prepare-ahead.md`の「準備」の枠(全体で同時3件、終わるごとに次)で起動する。
 
-- 対象(`<owner/repo>#<number>`)、ローカルクローンのパス(または「なし」)、確かめる指摘(スレッドは`openThreads`の`id`・`path`・`line`、会話欄・レビュー本文はコメントの`id`)
+- 対象(`<owner/repo>#<number>`)、ローカルクローンのパス(または「なし」)、確かめる指摘(スレッドは`new-comments`の`threads`の`id`・`path`・`line`、会話欄・レビュー本文はコメントの`id`)
 - 指摘の本文は、スレッドは`gh api repos/<owner>/<repo>/pulls/<number>/comments`(`id`がスレッドの`id`に当たり、全文と`original_line`がある。レビュー状態クエリの本文は120字で切れ、`originalLine`も無いため)、会話欄・レビュー本文は`gh pr view <number> --repo <owner/repo> --json reviews,comments`で取り、diffは`gh pr diff`で取ること
 - 指摘に画像・動画・ファイルの添付があれば、`python3 ~/dotfiles/claude/scripts/pr_attachments.py <owner/repo> <number> <スクラッチパッド>/pr-attachments/<owner>-<repo>-<number>`で取得して読むこと(動画は`sheet`と`frames`)
 - 各指摘の主張を、コード(diff外の呼び出し元・型を含む)と、可能ならスクラッチパッドでの最小の実行で確かめ、下の基準で区分を決めること
@@ -28,4 +28,4 @@
   人に決めてほしいこと: <直すか・反論するか・どう直すかの選択肢と、それぞれで変わること。回答・反論は「返信の下書きを承認するか」>
 ```
 
-返信の宛先は、スレッドは`openThreads`の`id`で`comments/<id>/replies`、会話欄とレビュー本文の指摘は`issues/<number>/comments`にする。
+返信の宛先は、スレッドは`new-comments`の`threads`の`id`で`comments/<id>/replies`、会話欄とレビュー本文の指摘は`issues/<number>/comments`にする。
