@@ -10,7 +10,7 @@ PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体�
 
 | hook | ブロック | 実行ごとに承認プロンプト |
 | --- | --- | --- |
-| `block-pr-write-actions.py` | PRの状態を変える`gh`操作と、`gh api`での`pulls`・`issues`以下への書き込み(レビュー送信・返信のPOSTを除く) | `--match-head-commit <sha>`付きの`gh pr merge` |
+| `block-pr-write-actions.py` | `gh pr`の`merge`・`review`・`comment`、`gh api`での`pulls`・`issues`以下への書き込み(レビュー送信・返信のPOSTを除く)とGraphQLのmutation、`gh alias`の設定。`gh pr`の`close`・`edit`・`ready`・`reopen`などは止めない | `--match-head-commit <sha>`付きの`gh pr merge` |
 | `block-git-push.py` | default branchへのpush(dotfilesを除く)・force push・リモートブランチ削除・全ブランチをまとめたpush・宛先を決められないpush | 下の確認なしの条件に当たらないpush |
 | `block-discard-changes.py` | 作業ツリーの変更を破棄するgitコマンド | なし |
 | `ask-branch-checkout.py` | なし | 下の確認なしの条件に当たらないブランチの作成・切替 |
