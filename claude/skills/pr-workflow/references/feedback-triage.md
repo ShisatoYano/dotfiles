@@ -4,7 +4,7 @@
 
 ## 事実確認の委譲
 
-1PRにつき1つの`general-purpose`サブエージェントに、次のブリーフで確かめさせる(コードを読む量が多く、メインのコンテキストに載せないため)。複数PRは`references/prepare-ahead.md`の「準備」の枠(全体で同時3件、終わるごとに次)で起動する。
+1PRにつき1つの`general-purpose`サブエージェント(`model`は呼び出し元と同じ。指摘の正否を判断するため)に、次のブリーフで確かめさせる(コードを読む量が多く、メインのコンテキストに載せないため)。複数PRは`references/prepare-ahead.md`の「準備」の枠(全体で同時3件、終わるごとに次)で起動する。
 
 - 対象(`<owner/repo>#<number>`)、ローカルクローンのパス(または「なし」)、確かめる指摘(スレッドは`new-comments`の`threads`の`id`・`path`・`line`、会話欄・レビュー本文はコメントの`id`)
 - 指摘の本文は、スレッドは`gh api repos/<owner>/<repo>/pulls/<number>/comments`(`id`がスレッドの`id`に当たり、全文と`original_line`がある。レビュー状態クエリの本文は120字で切れ、`originalLine`も無いため)、会話欄・レビュー本文は`gh pr view <number> --repo <owner/repo> --json reviews,comments`で取り、diffは`gh pr diff`で取ること

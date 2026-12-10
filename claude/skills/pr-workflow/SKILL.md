@@ -54,7 +54,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 ### 3. レビュー後のフォロー
 
 1. 再レビュー候補は「一覧・深さ判定」で`pr-task-planning`が該当理由付きで出したものを使う(ここで再検索しない)
-2. 再レビュー候補は、`references/rereview-scope.md`で読む範囲を決め、「レビュー実施」と同じ手順で委譲・送信する
+2. 再レビュー候補は、`references/rereview-scope.md`で読む範囲を決め、「レビュー実施」と同じ手順で委譲・送信する。深さは決めないので、モデルは呼び出し元と同じにする(深さの表の「既定」)
 
 ### 4. 確認漏れの再チェック
 
