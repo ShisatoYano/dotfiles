@@ -57,25 +57,6 @@ def ask(reason: str) -> None:
     )
 
 
-def is_pr_create(tokens: list[str]) -> bool:
-    if not tokens or os.path.basename(tokens[0]) != "gh" or "--help" in tokens or "-h" in tokens:
-        return False
-    words = iter(tokens[1:])
-    expected = ["pr", ("create", "new")]
-    for tok in words:
-        if tok in ("-R", "--repo"):
-            next(words, None)  # the repository, which gh accepts before pr or create
-        elif tok.startswith("-"):
-            continue
-        elif tok == expected[0] or (isinstance(expected[0], tuple) and tok in expected[0]):
-            expected.pop(0)
-            if not expected:
-                return True
-        else:
-            return False
-    return False
-
-
 def flag_values(tokens: list[str], short: str, long: str) -> list[str]:
     values = []
     for i, tok in enumerate(tokens):
@@ -111,7 +92,7 @@ def creates_without_evidence(command: str, cwd: str) -> str | None:
         # Follow plain `cd <dir>` so a relative body file resolves like the shell would.
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
-        elif is_pr_create(tokens) and not has_evidence(command, tokens, cwd):
+        elif shell_commands.is_pr_create(tokens) and not has_evidence(command, tokens, cwd):
             return " ".join(tokens)
     return None
 
@@ -126,7 +107,7 @@ def safe_pr_create(command: str, cwd: str, session: str | None) -> bool:
     mine = state.session_branches(session, root)
     current = state.git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
     for tokens in commands:
-        if tokens[0] != "gh" or not is_pr_create(tokens) or not has_evidence(command, tokens, cwd):
+        if tokens[0] != "gh" or not shell_commands.is_pr_create(tokens) or not has_evidence(command, tokens, cwd):
             return False
         if any(t.startswith(("-R", "--repo", "-w", "--web")) for t in tokens):
             return False

@@ -57,7 +57,7 @@ def scan_command(command: str, cwd: str) -> Scan:
             continue
         runs_git = True
         if name == "gh":
-            opens_pr = opens_pr or tokens[1:3] == ["pr", "create"]
+            opens_pr = opens_pr or shell_commands.is_pr_create(tokens)
             continue
         parsed = state.git_subcommand(tokens, cwd)
         if not parsed:
