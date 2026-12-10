@@ -1,8 +1,10 @@
 """Split a bash command line into simple commands the way bash does.
 
-Shared by the PreToolUse hooks. They are started as `python3 <path>`, so this
-file's directory is on sys.path and `import shell_commands` finds it.
+Shared by the PreToolUse hooks and git-ops-journal.py, which also share
+is_pr_create. They are started as `python3 <path>`, so this file's directory
+is on sys.path and `import shell_commands` finds it.
 """
+import os
 import re
 import time
 from typing import NamedTuple
@@ -695,3 +697,22 @@ def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: 
     for text, feeds_text in texts:
         result.extend(runnable_commands(text, depth + 1, seen, feeds_text))
     return result
+
+
+def is_pr_create(tokens: list[str]) -> bool:
+    if not tokens or os.path.basename(tokens[0]) != "gh" or "--help" in tokens or "-h" in tokens:
+        return False
+    words = iter(tokens[1:])
+    expected = ["pr", ("create", "new")]
+    for tok in words:
+        if tok in ("-R", "--repo"):
+            next(words, None)  # the repository, which gh accepts before pr or create
+        elif tok.startswith("-"):
+            continue
+        elif tok == expected[0] or (isinstance(expected[0], tuple) and tok in expected[0]):
+            expected.pop(0)
+            if not expected:
+                return True
+        else:
+            return False
+    return False
