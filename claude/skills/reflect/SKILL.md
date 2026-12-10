@@ -6,12 +6,12 @@ disable-model-invocation: true
 
 # Reflect
 
-会話や作業記録から教訓を拾い、「仕組みへ / 文言へ / 捨てる」に振り分けて、採用する案をユーザーに選んでもらう。`~/dotfiles/claude/principles/encode-lessons-in-structure.md`に従い、hook・テスト・スクリプトで防げないかを先に検討する。採用した案の反映(編集・受け入れ検証・PR)は`task-workflow`に1タスクとして渡し、このSkillの中ではファイルを編集しない。
+会話や作業記録から教訓を拾い、「仕組みへ / 文言へ / 捨てる」に振り分けて、採用する案をユーザーに選んでもらう。`encode-lessons-in-structure`に従い、hook・テスト・スクリプトで防げないかを先に検討する。採用した案の反映(編集・受け入れ検証・PR)は`task-workflow`に1タスクとして渡し、このSkillの中ではファイルを編集しない。
 
 ## 前提
 
 - このSkillの中で行うのは読み取りと提示だけ。ファイルの編集、Notion・GitHubへの書き込みはしない
-- 拾った教訓はdotfiles(公開リポジトリ)のスキル・ルールに書かれうるので、非公開プロジェクトの固有名・構成は提示の前に除く(`~/.claude/CLAUDE.md`の「扱っているプロジェクト」と`~/dotfiles/claude/principles/keep-private-out-of-public.md`)
+- 拾った教訓はdotfiles(公開リポジトリ)のスキル・ルールに書かれうるので、非公開プロジェクトの固有名・構成は提示の前に除く(`~/.claude/CLAUDE.md`の「扱っているプロジェクト」と`keep-private-out-of-public`)
 
 ## 教訓の洗い出し
 

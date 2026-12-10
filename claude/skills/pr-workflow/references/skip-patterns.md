@@ -1,10 +1,10 @@
 # 投稿を見送るパターン
 
-`pr-workflow`のレビューで、Mustとして出しても毎回ユーザーに却下されてきた種類の指摘。レビュー用サブエージェントが`references/review-brief.md`に従って読み、当てはまるMustを【投稿用】から【確かめた事実】の「見送ったもの」に移す。このファイルはdotfiles(公開)にあるので、リポジトリ名・PR番号も含めて`~/dotfiles/claude/principles/keep-private-out-of-public.md`に従い、一般化して書く。
+`pr-workflow`のレビューで、Mustとして出しても毎回ユーザーに却下されてきた種類の指摘。レビュー用サブエージェントが`references/review-brief.md`に従って読み、当てはまるMustを【投稿用】から【確かめた事実】の「見送ったもの」に移す。このファイルはdotfiles(公開)にあるので、リポジトリ名・PR番号も含めて`keep-private-out-of-public`に従い、一般化して書く。
 
 ## 見送らないもの
 
-前例があっても、次の指摘はパターンに当てはめず、Mustのまま出す(`~/dotfiles/claude/principles/weigh-asymmetric-costs.md`)。
+前例があっても、次の指摘はパターンに当てはめず、Mustのまま出す(`weigh-asymmetric-costs`)。
 
 - セキュリティ・権限・認証・秘密情報の扱い
 - データの破損・消失・移行・後方互換

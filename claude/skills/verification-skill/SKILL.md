@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 - このSkillの中で行うのは読み取りと提示、読み取り専用のサブエージェントへの委譲だけ。ファイルの編集・コマンドの実行による検証はしない(司令塔のセッションからも使えるようにするため)
 - 対象リポジトリで開いたセッションから使う。外で呼ばれたら、対象リポジトリのパスを聞く
-- 検証用スキルは対象リポジトリに置かれる。dotfiles(公開リポジトリ)へは`~/dotfiles/claude/principles/keep-private-out-of-public.md`に従う
+- 検証用スキルは対象リポジトリに置かれる。dotfiles(公開リポジトリ)へは`keep-private-out-of-public`に従う
 - 生成する検証用スキルの形は`references/skill-template.md`(SKILL.md)と`references/feature-template.md`(機能1件)に従う
 - 検証用スキルはSkillツールで呼ばず、`.claude/skills/verify-*/SKILL.md`を読んで手順に従う(分業時の実装役も使えるようにするため)
 
@@ -25,7 +25,7 @@ disable-model-invocation: true
    - 操作の手段: シナリオの指定方法、記録データの再生方法(区間の切り出し、レートの指定)
    - 観測できる証拠: トピックの記録、ログ、画像
    - 並走できるか: `ROS_DOMAIN_ID`などで別のインスタンスと分けられるか。分けられないならそう書く
-3. 調べた結果から設計をユーザーに提示し、承認を得る。設計は、`references/skill-template.md`の各節を埋めた案と、機能の一覧の最初の3〜5件(`references/feature-template.md`の項目を埋めたもの)にする。`~/dotfiles/claude/principles/cite-primary-sources.md`に従い事実と推測を分けて書く
+3. 調べた結果から設計をユーザーに提示し、承認を得る。設計は、`references/skill-template.md`の各節を埋めた案と、機能の一覧の最初の3〜5件(`references/feature-template.md`の項目を埋めたもの)にする。`cite-primary-sources`に従い事実と推測を分けて書く
 4. 承認した設計を、対象リポジトリでの`task-workflow`の1タスク(種類は実装)として渡す。完了条件と中断条件には次を入れる(通していない手順は、書いた時点で誤りを含んでいても気付けないため):
    - 完了条件: 生成した検証用スキルのSKILL.mdを読んでその手順どおりに、起動 → 状態確認 → 機能の一覧の1件を操作 → 証拠の保存 → 片付けを1回通し、片付けの後も証拠が残っていること。代わりの環境で通した場合は、本番の環境と違う手順を「未確認」として書き残す
    - 中断条件: 通せない(届かない計算機など)とき。SKILL.mdの冒頭に下書きであることと、通せなかった手順・理由を書いたうえで止めて相談する

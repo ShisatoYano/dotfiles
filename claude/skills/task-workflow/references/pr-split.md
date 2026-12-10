@@ -9,7 +9,7 @@
 
 ## 分ける単位
 
-- `~/dotfiles/claude/principles/sequence-verifiable-units.md`に従う。途中までの移行なら、古い呼び出し側が動き続ける状態で終える
+- `sequence-verifiable-units`に従う。途中までの移行なら、古い呼び出し側が動き続ける状態で終える
 - リファクタ(振る舞いを変えない変更)と振る舞いの変更は別のPRにする
 
 ## 並べる順序
