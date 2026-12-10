@@ -14,7 +14,7 @@ PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体�
 | `block-git-push.py` | default branchへのpush(dotfilesを除く)・force push・リモートブランチ削除・全ブランチをまとめたpush・宛先を決められないpush | 下の確認なしの条件に当たらないpush |
 | `block-discard-changes.py` | 作業ツリーの変更を破棄するgitコマンド | なし |
 | `ask-branch-checkout.py` | なし | 下の確認なしの条件に当たらないブランチの作成・切替 |
-| `ask-worktree-creation.py` | なし | 決めた置き場所の外へのworktreeの作成 |
+| `ask-worktree-creation.py` | なし | 下の確認なしの条件に当たらないworktreeの作成(置き場所の外、`<commit-ish>`の省略、ほかのコマンドとの組み合わせ) |
 | `ask-pr-evidence.py` | なし | 証拠(画像か`no-figure`)の無いPR作成 |
 
 ## 確認なしで進める操作
