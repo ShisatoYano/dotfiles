@@ -64,4 +64,4 @@ flowchart LR
   prw -->|"指摘の修正 (feedback-fix)"| tw
 ```
 
-PRは `task-workflow` の「成果物の提出」で作り、作った後は `pr-workflow`・`pr-watch` が扱う(呼び出しの関係は無い)。`CLAUDE.md` の「運用」からは、止めるときに `notion-task-workflow`、再開するときに `session-pickup` を使う。
+PRは `task-workflow` の「成果物の提出」で作り、作った後の確認・レビュー・マージは `pr-workflow`・`pr-watch` が扱う。`task-workflow` は `pr-workflow` の `references/`(`review-criteria.md`・`feedback-fix.md`)を参照するが、`pr-workflow` を呼び出しはしない。`CLAUDE.md` の「運用」は、作業メモの書式として `notion-task-workflow` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。
