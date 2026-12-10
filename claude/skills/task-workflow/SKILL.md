@@ -9,7 +9,7 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 
 ## 前提
 
-- コードを書く作業は`~/.claude/CLAUDE.md`の「柱と原則」の柱5「読む人の負担を最小にする」と柱6「守らせたいことは仕組みにする」、原因調査は同柱3「決め付けずに根拠で決める」と`gate-direction-and-visible-writes`・`revert-failed-experiments`・`build-the-lever`、一次情報が要る判断は`cite-primary-sources`の原則に従う
+- コードを書く作業は`~/.claude/CLAUDE.md`の「柱と原則」の柱5「読む人の負担を最小にする」と、`boundary-discipline`・`model-the-domain`・`type-system-discipline`・`sequence-verifiable-units`、原因調査は同柱3「決め付けずに根拠で決める」と`gate-direction-and-visible-writes`・`revert-failed-experiments`・`build-the-lever`、一次情報が要る判断は`cite-primary-sources`の原則に従う
 - 方針の確定・Notionへの書き込み・Issueへのコメントや起票は承認を得てから、このセッションで作ったブランチのpush・PR作成は承認を待たずに行う(`~/dotfiles/claude/guides/write-approval.md`)
 - 対象リポジトリの外からは`cd <path> && git ...`ではなく`git -C <path> ...`を使う(`cd`を挟むとhookが実行されうるとしてツールの確認が挟まるため)
 - 司令塔として起動されたセッション(`~/dotfiles/claude/roles/lead.md`の指示がある)なら「分業時」、それ以外は「単独時」の手順を行う。分業時、司令塔は作業ツリーのファイルを書き換えない
