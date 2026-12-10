@@ -33,7 +33,7 @@
 - 指示: 「この実装が誤っていることを示す入力・テストを作って実行し、反証できたもの(入力・手順・実行結果)だけを返す。作業ツリーは書き換えず、scratchpadで実行する。そこで動かせないテストはコードと期待結果を返す」
 - 報告不要なもの・報告してほしいもの: レビューと同じ
 - 上限: 入力の数か時間
-- モデル: 呼び出し元と同じ(入力を考える判断が要るため。Fableの扱いは`~/dotfiles/claude/principles/guard-the-context-window.md`)
+- モデル: 呼び出し元と同じ(入力を考える判断が要るため。Fableの扱いは`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」)
 - 狙う対象は承認したリスク(`~/dotfiles/claude/principles/risk-driven-verification.md`)にする。加えて、テストの意図の表の成功の姿が緩い行を狙う(`~/dotfiles/claude/principles/state-test-intent-first.md`)。変異テストのような網羅的な探索は、リスクがテストの強さそのものにある場合だけにする
 
 返ってきたテストコードは、分業時は実装役に足させて実行させる。

@@ -45,7 +45,7 @@ description: Use when carrying out an approved plan — in a worker session afte
    - 既存テストを削除・skip・期待値の変更で通していないか。変えた場合、理由を報告の「既存テストの変更」に書く
    - 足したテストが`~/dotfiles/claude/principles/prove-it-works.md`と`~/dotfiles/claude/principles/test-behavior-not-implementation.md`に反していないか
    - 既存環境が依存している識別子(ファイルパス・ファイル名・設定キー)を必要もなく変えていないか。変える場合、旧識別子が残って衝突しないか
-2. 差分でコードコメントを追加・変更したら、`comment-review`サブエージェントに対象(リポジトリとベース、またはファイル)だけを渡し、`model`を呼び出し元と同じ(Fableの扱いは`~/dotfiles/claude/principles/guard-the-context-window.md`)にして審査させる(書いた本人は自分のコメントを削りにくいため)。削除案・縮める案は、残す理由を自分で示せない限り受け入れて直す。コードで直せる箇所とテストの案は、承認した範囲に収まるものだけ直し、収まらないものは報告の「気になる点」に書く
+2. 差分でコードコメントを追加・変更したら、`comment-review`サブエージェントに対象(リポジトリとベース、またはファイル)だけを渡し、`model`を呼び出し元と同じ(Fableの扱いは`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」)にして審査させる(書いた本人は自分のコメントを削りにくいため)。削除案・縮める案は、残す理由を自分で示せない限り受け入れて直す。コードで直せる箇所とテストの案は、承認した範囲に収まるものだけ直し、収まらないものは報告の「気になる点」に書く
 3. 人が読む文書(Markdown・HTML・スライド。SKILL.mdとagent定義を除く)を書いたら、`python3 ~/dotfiles/claude/scripts/check_prose.py <ファイル>`を実行し、検出された箇所を`~/dotfiles/claude/guides/writing-style.md`に沿って直す。リポジトリの既存の書式に合わせた結果なら残す
 
 ## 完了条件の確認
