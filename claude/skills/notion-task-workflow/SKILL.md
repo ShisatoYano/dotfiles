@@ -1,6 +1,6 @@
 ---
 name: notion-task-workflow
-description: Use to write to a Notion task page — record progress ("進捗記録して", or when pausing a Notion-tracked task), mark a task complete ("タスク完了"), or write the end-of-day summary to daily-task-logs. Choosing today's tasks is `daily-task-workflow`.
+description: Use to record progress on a Notion task ("進捗記録して", or when pausing it), mark one complete ("タスク完了"), or write the day's summary to daily-task-logs, asked for or when the user says the day is over ("今日の業務はこれで終了です"; ask first). Choosing tasks is `daily-task-workflow`.
 ---
 
 # Notion Task Workflow
