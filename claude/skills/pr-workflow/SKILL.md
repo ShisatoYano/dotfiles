@@ -27,7 +27,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 ## 自分が出したPR
 
 1. 一覧・優先度整理: `pr-task-planning`の「自分が出したPRの一覧・優先度整理」を実行する
-2. レビューコメント対応支援: 対象PRにレビュー状態クエリを実行し、`openThreads`と`gh pr view --json reviews,comments`の指摘をファイル/観点ごとにまとめ、それぞれ指摘の内容と対応方針案を示し、`AskUserQuestion`で方針(直す / 返信のみ / 対応しない)を選んでもらう。「直す」を選ばれた指摘は`references/feedback-fix.md`で直してから返信する。それ以外は選ばれた方針で返信を書き、「下書きと送信」で投稿する(スレッドは`openThreads`の`id`で`comments/<id>/replies`へ、会話欄の指摘は`issues/<number>/comments`へ)。ユーザーが自分で直す場合は返信を「〜で対応します」の形にし、pushされていない修正を「対応しました」と書かない
+2. レビューコメント対応支援: 対象PRにレビュー状態クエリを実行し、`openThreads`と`gh pr view --json reviews,comments`の指摘をファイル/観点ごとにまとめ、指摘に画像・動画・ファイルの添付があれば`python3 ~/dotfiles/claude/scripts/pr_attachments.py <owner/repo> <number> <スクラッチパッド>/pr-attachments/<owner>-<repo>-<number>`で取得して読み(動画は`sheet`と`frames`)、写っているものを指摘の内容に含めたうえで、それぞれ指摘の内容と対応方針案を示し、`AskUserQuestion`で方針(直す / 返信のみ / 対応しない)を選んでもらう。「直す」を選ばれた指摘は`references/feedback-fix.md`で直してから返信する。それ以外は選ばれた方針で返信を書き、「下書きと送信」で投稿する(スレッドは`openThreads`の`id`で`comments/<id>/replies`へ、会話欄の指摘は`issues/<number>/comments`へ)。ユーザーが自分で直す場合は返信を「〜で対応します」の形にし、pushされていない修正を「対応しました」と書かない
 3. マージ可否チェック: `gh pr view --json reviewDecision,statusCheckRollup,mergeStateStatus,latestReviews,comments`とレビュー状態クエリの結果を`references/merge-checklist.md`の観点に照らし、結論(マージ可能 / 要対応: 理由)を提示する
 4. マージ: マージ可能なら、`gh repo view <owner/repo> --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`で許可されている方式を`--merge`→`--squash`→`--rebase`の順に選び、`gh pr merge <number> --repo <owner/repo> <方式> --match-head-commit <レビュー状態クエリのhead>`を実行する。その直前に、`gh repo view --json deleteBranchOnMerge`が有効で`gh pr list --base <headブランチ> --state open`に子PRがあれば、`gh pr edit --base <本流>`で付け替える(消えるブランチをベースにした子は閉じられる。早く付け替えると子が先にマージされうる)。承認はhookが出すダイアログで行うため`AskUserQuestion`は挟まない。`--delete-branch`は付けない
 
@@ -41,12 +41,11 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 対象リポジトリに`pr-review` Skill(`.claude/skills/pr-review`)がある場合はそちらに委譲する。それ以外は対象PRごとに以下を行う。
 
-1. 添付確認: `body`に画像・動画の添付(`https://github.com/user-attachments/assets/...`や`![...](...)`)があれば、Claudeは内容を確認できないため`gh pr view <number> --repo <owner/repo> --web`でブラウザを開き、その旨を伝えて内容の確認を頼む
-2. ローカルクローンの特定: `ghq list -p -e github.com/<owner>/<repo>`で探す(無ければdiffのみでレビューし、未確認に記録させる)
-3. サブエージェントへの委譲: 1PRにつき1つの`general-purpose`サブエージェントでレビューする。モデルは`references/review-criteria.md`の深さの表に従って指定する。複数PRは1メッセージで並列に起動する(同時3件まで)。ブリーフは`references/review-brief.md`の「レビュー」の項目をすべて含め、それ以外の推測・観点・PR本文の言い換えは書かない(「レビュー後のフォロー」の指示は足す)。メインのセッションはdiffを取得しない。「head変化」が返ったら、`head`を取り直して1回だけ委譲し直す(2回目もならレビューに失敗したPRとする)
-4. 反証: Mustがあれば、`references/review-brief.md`の「反証」に従って`general-purpose`サブエージェントに反証させ、結果を反映する
-5. 送信内容の作成: PRごとに1回分の送信内容を作る。メインはここでもdiffを取得せず、`references/review-payload.md`に従って送信用JSONを組み立て、Writeツールでスクラッチパッドの`review-<repo>-<number>.json`に書く(承認の前に必ず行う)
-6. 結果の提示と送信: PRごとに`references/review-display.md`の形で出し、「下書きと送信」で承認を得て送る。REQUEST_CHANGESのPRを先に出す
+1. ローカルクローンの特定: `ghq list -p -e github.com/<owner>/<repo>`で探す(無ければdiffのみでレビューし、未確認に記録させる)
+2. サブエージェントへの委譲: 1PRにつき1つの`general-purpose`サブエージェントでレビューする。モデルは`references/review-criteria.md`の深さの表に従って指定する。複数PRは1メッセージで並列に起動する(同時3件まで)。ブリーフは`references/review-brief.md`の「レビュー」の項目をすべて含め、それ以外の推測・観点・PR本文の言い換えは書かない(「レビュー後のフォロー」の指示は足す)。メインのセッションはdiffを取得しない。「head変化」が返ったら、`head`を取り直して1回だけ委譲し直す(2回目もならレビューに失敗したPRとする)
+3. 反証: Mustがあれば、`references/review-brief.md`の「反証」に従って`general-purpose`サブエージェントに反証させ、結果を反映する
+4. 送信内容の作成: PRごとに1回分の送信内容を作る。メインはここでもdiffを取得せず、`references/review-payload.md`に従って送信用JSONを組み立て、Writeツールでスクラッチパッドの`review-<repo>-<number>.json`に書く(承認の前に必ず行う)
+5. 結果の提示と送信: PRごとに`references/review-display.md`の形で出し、「下書きと送信」で承認を得て送る。REQUEST_CHANGESのPRを先に出す
 
 ### 3. レビュー後のフォロー
 

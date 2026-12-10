@@ -19,7 +19,7 @@ description: Use only when the user explicitly runs `/pr-watch` (or a `/loop` ti
 
 0. 変化の確認: `pr-scope.sh check`を実行する。`unchanged`なら「新着なし」とだけ出し、7(ループ登録)だけ行って終える。`changed`か、スクリプトが失敗したら1へ進む
 1. 一覧取得: `pr-task-planning`の「自分が出したPRの一覧・優先度整理」と「自分にアサインされたレビューの一覧・優先度整理」を、1つの`Explore`サブエージェント(`model: haiku`)に委譲して実行する(`guard-the-context-window`。長時間回すセッションのコンテキストを節約するため)
-2. アサインされたレビュー: 新規依頼は全件、ユーザーの選択を挟まずに`pr-workflow`の「レビュー実施」を行い、再レビュー候補は全件「レビュー後のフォロー」を行う。同「送信内容の作成」で作ったものを下書きにする。`pr-scope.sh since-review <owner/repo> <number>`の`patch`で`draft:<patch>`が通知済みのPRは再レビューしない(承認待ちのまま一覧に残り続けるため。headで比べるとrebaseだけで全体を読み直す)。添付画像・動画はブラウザを開かず、未確認として通知に含める
+2. アサインされたレビュー: 新規依頼は全件、ユーザーの選択を挟まずに`pr-workflow`の「レビュー実施」を行い、再レビュー候補は全件「レビュー後のフォロー」を行う。同「送信内容の作成」で作ったものを下書きにする。`pr-scope.sh since-review <owner/repo> <number>`の`patch`で`draft:<patch>`が通知済みのPRは再レビューしない(承認待ちのまま一覧に残り続けるため。headで比べるとrebaseだけで全体を読み直す)
 3. 自分のPRへの新着コメント: 各PRに`pr-scope.sh new-comments <owner/repo> <number>`を実行し、`threads`(未解決で最後の発言が自分以外)・`comments`(自分の最後の発言より後の会話欄コメント)・`reviews`(自分の最後の発言より後の、本文のあるレビュー)を新着とする。各新着を`references/triage.md`の「新着コメント」で回答・反論・要対応に分け、回答・反論は返信を下書きにし、要対応は通知する
 4. 止まっているPRとマージ可否: 「コンフリクト」「CI失敗中」に分類されたPRは、コンフリクトか`gh pr checks <number> --repo <owner/repo>`で失敗したチェック名とリンクを要対応として通知する(直すpushと再実行はユーザーが行う)。CI失敗は`references/triage.md`の「CI失敗の切り分け」の結果を添える。「全員承認済み」に分類されたPRに`pr-workflow`の「マージ可否チェック」を行い、マージ可能なら通知する
 5. 通知: 2〜4で処理・検出したものがあれば`PushNotification`で件数を知らせ、`references/inbox.md`の形で一覧を書き直して画面に2行だけ出す。`pr-workflow`の`references/approval-audit.md`の監査の時期なら、新着の有無によらず1回だけ画面に1行添える。通知したものは同ファイルの「通知済みの記録」に書き、記録済みのものは再通知しない。何も無ければ通知せず「新着なし」とだけ出す

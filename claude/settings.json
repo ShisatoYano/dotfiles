@@ -5,6 +5,7 @@
       "Bash(gh api -H 'Accept: application/vnd.github.diff' repos/*/compare/*)",
       "Bash(gh api graphql *)",
       "Bash(bash ~/dotfiles/claude/scripts/pr-scope.sh *)",
+      "Bash(python3 ~/dotfiles/claude/scripts/pr_attachments.py *)",
       "Bash(gh api repos/*/pulls/*/comments)",
       "Bash(gh api -X POST repos/*/pulls/*/reviews --input *)",
       "Bash(gh api -X POST repos/*/pulls/*/comments/*/replies -F body=@*)",
