@@ -1,6 +1,6 @@
 ---
 name: notion-task-workflow
-description: Use to write to a Notion task page — record progress ("進捗記録して", or when pausing a Notion-tracked task), mark a task complete ("タスク完了"), or write the end-of-day summary to daily-task-logs. Choosing today's tasks is `daily-task-workflow`.
+description: Use to record progress on a Notion task ("進捗記録して", or when pausing it), mark one complete ("タスク完了"), or write the day's summary to daily-task-logs, asked for or when the user says the day is over ("今日の業務はこれで終了です"; ask first). Choosing tasks is `daily-task-workflow`.
 ---
 
 # Notion Task Workflow
@@ -33,8 +33,6 @@ Notion上の担当タスクページを軸にした業務フロー(作業中の�
 3. まとめの内容・置き換えで消える範囲・ステータス更新後の値をユーザーに提示し、承認を得てから進捗部分の`完了まとめ`への置き換えとステータスプロパティの更新を行う
 
 ## サブワークフロー3: 終業時のまとめ
-
-通常は`daily-summary` agent(`~/dotfiles/claude/agents/daily-summary.md`、model: haiku)経由で以下の手順が実行される。このSkillを直接呼び出す場合の手順は以下の通り。
 
 トリガー例: 「今日のまとめ作って」。加えて、「今日の業務はこれで終了です」等、終業を示唆する発言があった場合も、明示的な依頼がなくてもこのサブワークフローの対象にする(ただし勝手に作り始めず、先に「今日のまとめを作成しましょうか」とユーザーに確認する)
 

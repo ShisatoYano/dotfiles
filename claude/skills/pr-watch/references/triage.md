@@ -8,7 +8,7 @@
 
 ## CI失敗の切り分け
 
-未通知の`blocked:<head>`だけ、`Explore`サブエージェント(`model: haiku`)に切り分けさせ、結果を通知に添える(ログをこのセッションに載せないため)。
+未通知の`blocked:<head>`だけ、`Explore`サブエージェント(`model`は呼び出し元と同じ。PR由来かを判断するため)に切り分けさせ、結果を通知に添える(ログをこのセッションに載せないため)。
 
 - ブリーフは対象PRと失敗したチェックのリンク
 - `gh run view <run-id> --log-failed`の失敗箇所(数行)、このPRの変更ファイルとの関係、ベースブランチの同じワークフローの直近の結果(`gh run list --branch <base> --workflow <name> --limit 3`)から「PR由来 / ベースでも失敗 / 不明(flake疑い)」を返させる
