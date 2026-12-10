@@ -14,8 +14,9 @@ jobs:
       - uses: actions/checkout@v4
 
       # pipで入れない。ランナーのシステムPythonはPEP 668でpipのインストールを拒むことがあり、hookと同じ素のpython3で動かすため
-      - name: Install PyYAML
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      # ffmpegが無いとpr_attachmentsのテストがskipされ、何も確かめないまま通るため
+      - name: Install PyYAML and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml ffmpeg
 
       # setup-pythonは使わない。hookはsettings.jsonから素のpython3で呼ばれるので、同じ処理系で確かめる
       # テストのディレクトリはパッケージにしていないので、-tを付けるとdiscoverが読み込めない
