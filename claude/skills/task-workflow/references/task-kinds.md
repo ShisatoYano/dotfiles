@@ -4,9 +4,9 @@
 
 ## 実装(機能追加・改善)
 
-- 調査で確かめること: 実装対象がまたがるリポジトリ・モジュール、流用できる既存の実装や類似パターン、設計思想(`~/dotfiles/claude/principles/read-the-design-intent.md`)、手本にするコードとその参照元(`~/dotfiles/claude/principles/imitate-only-live-code.md`)
+- 調査で確かめること: 実装対象がまたがるリポジトリ・モジュール、流用できる既存の実装や類似パターン、設計思想(`read-the-design-intent`)、手本にするコードとその参照元(`imitate-only-live-code`)
 - 完了条件の形: テストのコマンドと期待結果(期待動作の確認と非デグレ)。方針で挙げたリスクと観測点ごとに決める
-- 受け入れ検証の観点: `~/.claude/skills/pr-workflow/references/review-criteria.md`の必須観点と、Mustか確かめられなかった前提かを分ける基準(投稿用の書式の決まりは使わない)。ただし「テスト追加の提案は出力しない」は使わず、承認したリスクを確かめるテストが無い・欠けている場合はMustとして返す。加えて、既存テストの削除・skip・期待値の変更が理由なく入っていないか、`prove-it-works`と`test-behavior-not-implementation`に反するテストで完了条件を満たしていないか、設計思想から外れる箇所に理由が書かれているか(`~/dotfiles/claude/principles/read-the-design-intent.md`)、手本が今使われている経路か(`~/dotfiles/claude/principles/imitate-only-live-code.md`)
+- 受け入れ検証の観点: `~/.claude/skills/pr-workflow/references/review-criteria.md`の必須観点と、Mustか確かめられなかった前提かを分ける基準(投稿用の書式の決まりは使わない)。ただし「テスト追加の提案は出力しない」は使わず、承認したリスクを確かめるテストが無い・欠けている場合はMustとして返す。加えて、既存テストの削除・skip・期待値の変更が理由なく入っていないか、`prove-it-works`と`test-behavior-not-implementation`に反するテストで完了条件を満たしていないか、設計思想から外れる箇所に理由が書かれているか(`read-the-design-intent`)、手本が今使われている経路か(`imitate-only-live-code`)
 - 成果物の出し方: PR
 
 ## 不具合

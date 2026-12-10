@@ -17,5 +17,5 @@ Notionページでは`## 現状 (<YYYY-MM-DD> 時点)`(タスク完了時は`## 
 ## 残す・落とすの基準
 
 - 落とす: 日付ごとの経緯、後で訂正・撤回された記述、すでに完了したToDo、結論に影響しない中間の数値
-- 残す: `~/dotfiles/claude/principles/externalize-state-for-resumption.md`が残すとするものと、環境の注意点
-- 進捗以外の内容(`説明`など、ユーザーが書いたセクション)は`~/dotfiles/claude/principles/respect-unowned-changes.md`に従う
+- 残す: `externalize-state-for-resumption`が残すとするものと、環境の注意点
+- 進捗以外の内容(`説明`など、ユーザーが書いたセクション)は`respect-unowned-changes`に従う

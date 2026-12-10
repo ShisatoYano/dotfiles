@@ -1,6 +1,6 @@
 # 自分のPRへの指摘の仕分け
 
-`pr-workflow`の「レビューコメント対応支援」と`pr-watch`の「1巡の処理」の3で、自分のPRへの指摘を、人に方針を聞く前に事実として確かめて仕分ける。人には直すか・反論するかの判断だけを渡す(`~/dotfiles/claude/principles/spend-human-attention-on-judgment.md`)。
+`pr-workflow`の「レビューコメント対応支援」と`pr-watch`の「1巡の処理」の3で、自分のPRへの指摘を、人に方針を聞く前に事実として確かめて仕分ける。人には直すか・反論するかの判断だけを渡す(`spend-human-attention-on-judgment`)。
 
 ## 事実確認の委譲
 

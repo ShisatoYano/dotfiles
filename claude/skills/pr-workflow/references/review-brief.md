@@ -1,6 +1,6 @@
 # レビューと反証のブリーフ
 
-`pr-workflow`の「レビュー実施」で、サブエージェントに渡すブリーフの項目。ここに無い推測・観点・PR本文の言い換えはブリーフに書かない(`~/dotfiles/claude/principles/independent-verification.md`)。
+`pr-workflow`の「レビュー実施」で、サブエージェントに渡すブリーフの項目。ここに無い推測・観点・PR本文の言い換えはブリーフに書かない(`independent-verification`)。
 
 ## レビュー
 
