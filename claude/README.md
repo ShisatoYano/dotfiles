@@ -30,11 +30,11 @@ roles/ と agents/ はどちらも役割を書くが、roles/ は人が起動し
 | 参照する側 | 参照してよいもの | 書き方 | しないこと |
 | --- | --- | --- | --- |
 | `CLAUDE.md` | 原則、guides、スキル、スキルの `references/` | 原則とスキルは名前、guides と `references/` は絶対パス | 原則の本文の言い換え(索引の1行要約を除く) |
-| `principles/` | 他の原則。他の層は本文冒頭の「- 手順:」の1行だけ | 原則とスキルは名前、guides は絶対パス。手順の側に原則の例外を書いたときも、この行で手順を指す | 本文の中で guides・スキル・hook・`enforcement-map.md` を指すこと、操作の具体を書くこと |
-| `guides/` | 原則、他の guides、スキルとその節、hook | 原則は名前、guides は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、hook はファイル名 | 原則の中身(何を・なぜ・理由)の言い換え |
-| `skills/<名前>/SKILL.md`・`references/` | 原則、柱、guides、他のスキルとその節・ファイル、`scripts/` | 原則は名前。柱は「柱5「読む人の負担を最小にする」」のように番号と名前を一緒に書く。他のスキルのファイルは「`<スキル>`の`references/<ファイル>`」 | 原則の中身の言い換え、番号だけで柱を指すこと |
+| `principles/` | 他の原則。他の層は本文冒頭の「- 手順:」の1行だけ(guides、スキルとその節・ファイル、agent 定義、`enforcement-map.md` などの手順の層) | 原則とスキルは名前、guides・agent 定義・`enforcement-map.md` は絶対パス、スキルの節とファイルはスキルの行と同じ。手順の側に原則の例外を書いたときも、この行で手順を指す | 本文の中で guides・スキル・agent 定義・hook・`enforcement-map.md` を指すこと、操作の具体を書くこと |
+| `guides/` | 原則、他の guides、スキルとその節・ファイル、hook、`scripts/`、`enforcement-map.md` | 原則は名前、guides・`scripts/`・`enforcement-map.md`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | 原則の中身(何を・なぜ・理由)の言い換え |
+| `skills/<名前>/SKILL.md`・`references/` | 原則、柱、guides、他のスキルとその節・ファイル、agent、`roles/`、`CLAUDE.md`、`enforcement-map.md`、hook、`scripts/` | 原則と agent は名前。柱は「柱5「読む人の負担を最小にする」」のように番号と名前を一緒に書く。他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」。`roles/`・`CLAUDE.md`・`enforcement-map.md` は絶対パス、hook はファイル名 | 原則の中身の言い換え、番号だけで柱を指すこと |
 | `roles/`・`agents/` | スキルと同じ | スキルと同じ | スキルと同じ |
-| `hooks/` | 原則、guides(docstring と止めたときのメッセージで根拠として) | 原則は名前、guides は絶対パス | 文書の手順を hook の中に書き写すこと |
+| `hooks/` | 原則、guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として) | 原則とスキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える | 文書の手順を hook の中に書き写すこと |
 | `enforcement-map.md` | すべての層(ルールの出典として) | `claude/` からの相対パス | |
 
 - 原則を名前で引くときは名前だけを書き、中身を言い換えて添えない。言い換えた文は、原則を直したときに手順の側で古いまま残る
