@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: Run via `/reflect` to reflect on past work and pick up lessons. Sorts each lesson into a mechanism, a wording change or discard and presents the list for approval; applying the approved items is `task-workflow`.
+description: Reflects on past work and picks up lessons. Sorts each lesson into a mechanism, a wording change or discard and presents the list for approval; applying the approved items is `task-workflow`.
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,7 @@ disable-model-invocation: true
 ## 前提
 
 - このSkillの中で行うのは読み取りと提示だけ。ファイルの編集、Notion・GitHubへの書き込みはしない
-- 拾った教訓はdotfiles(公開リポジトリ)のスキル・ルールに書かれうるので、非公開プロジェクトの固有名・構成は提示の前に除く(`~/.claude/CLAUDE.md`の「扱っているプロジェクト」と`keep-private-out-of-public`)
+- 拾った教訓はdotfiles(公開リポジトリ)のスキル・原則・guidesに書かれうるので、非公開プロジェクトの固有名・構成は提示の前に除く(`~/.claude/CLAUDE.md`の「扱っているプロジェクト」と`keep-private-out-of-public`)
 
 ## 教訓の洗い出し
 
@@ -24,13 +24,13 @@ disable-model-invocation: true
 4. メインスレッドで紐づく節を実際に読み、次の3つに照らす。満たさない基準があるものは落とさず、その基準を理由に添えて5の「捨てる」に回す。既に書いてあるものも、書いてある場所を添えて「捨てる」に回す
    - 半年後も成り立つ(一度きりのもの、SHA・件数など古くなる情報は満たさない)
    - 次の作業の行動を変える
-   - 既存のスキル・ルールの特定の節に紐づく
+   - 既存のスキル・原則・guidesの特定の節に紐づく
 
 ## 振り分けと提示
 
 5. すべての教訓を次の3つに振り分ける。4で「捨てる」に回したもの以外は、仕組みへに当たらないかを先に検討する
    - 仕組みへ: hook・テスト・スクリプトで防げるもの。`~/dotfiles/claude/enforcement-map.md`の「強制できる候補」に足す行の案、またはhook・テストの案
-   - 文言へ: 判断が要るもの。該当するスキル・ルールの節と、変更前後の文
+   - 文言へ: 判断が要るもの。該当するスキル・原則・guidesの節と、変更前後の文
    - 捨てる: 4で基準を満たさなかったもの(満たさない基準を添える)と、既に書いてあるもの(書いてある場所を添える)
 6. 3分類の一覧を`~/.claude/CLAUDE.md`の「応答スタイル」に従って示し(大きい表はArtifact)、採用する案を`AskUserQuestion`の`multiSelect`で選んでもらう
 

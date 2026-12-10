@@ -12,7 +12,7 @@ user-invocable: false
 
 - Notionへのアクセスは公式リモートMCP(`mcp__notion__*`ツール)経由で行う。専用スクリプトは使わない。MCPサーバーが未登録の場合は`claude mcp add --transport http notion https://mcp.notion.com/mcp --scope user`の実行を、登録済みだが未認証の場合は`/mcp`での認証をユーザーに促す
 - タスクDB(担当者・優先度・期限・ステータスのプロパティ。`種類`が`Issue (Fix)`の場合は不具合系タスク)のURL/データソースIDはこのSkillにハードコードせず、手元のファイル`~/.claude/notion-tasks.json`(`{"database": "<DBのURL>", "data_source": "collection://..."}`。dotfilesに入らないので業務のURLを書いてよい)から読む(サブエージェントや別リポジトリのセッションにはauto memoryが渡らないため、メモリには頼らない)。ファイルが無い、または`fetch`で解決できなければ、ユーザーに確認するかNotion検索で探し、内容を示して承認を得てからファイルに書く(Notion検索を使うのはDB自体を探すときだけで、タスク一覧の取得には使わない)
-- GitHubの対象リポジトリは`~/.claude/task-sources.json`で出どころが`github`のものだけ(書式は`~/.claude/skills/task-workflow/references/task-sources.md`の「出どころの決め方」)。ファイルが無い、または`github`が1件も無ければGitHubの手順は飛ばす
+- GitHubの対象リポジトリは`~/.claude/task-sources.json`で出どころが`github`のものだけ(書式は`task-workflow`の`references/task-sources.md`の「出どころの決め方」)。ファイルが無い、または`github`が1件も無ければGitHubの手順は飛ばす
 - `plan`(作業の順番を決めたGitHub Project)があるリポジトリは、計画に沿った最優先の1件と、前日からの持ち越しのIssueだけを候補にする。計画の見直しはユーザーが行うので、Projectは読むだけで書き換えない
 
 ## 手順
