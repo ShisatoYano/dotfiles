@@ -55,7 +55,6 @@ flowchart LR
   tw -->|"単独時の作業"| te
   tw -->|"確認の方針、実機テストフロー"| test["testing-workflow"]
   te -->|"ローカルテストフロー"| test
-  test -->|"検証だけのタスク: 事前準備・記録・提出"| tw
   tw -->|"進捗の記録・完了 (出どころがnotion)"| notion["notion-task-workflow"]
   notion -.->|"daily-task-logs"| tplan
   prw["pr-workflow"] -->|"一覧・優先度"| prtp["pr-task-planning"]
