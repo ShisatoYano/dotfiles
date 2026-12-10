@@ -1,6 +1,7 @@
 """Tests that the layers above and beside the principles name them the way
 claude/README.md's 参照の向き says: by name, not by path, and with names that
-exist. A name one or two letters off a principle is taken for a typo.
+exist. Any kebab-case code span must be a principle, a skill, an agent or one
+of OTHER_NAMES, so a misspelled name or one left behind by a rename fails.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -16,16 +17,12 @@ from test_skill_lint import REPO
 CODE_SPAN = re.compile(r"`([^`]+)`")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+$")
 PRINCIPLE_PATH = re.compile(r"principles/[a-z0-9-]+\.md")
+# kebab-case names that are neither principles, skills nor agents: tools, script subcommands, labels.
+OTHER_NAMES = {
+    "ai-search", "claude-in-chrome", "daily-task-logs", "feedback-triage", "general-purpose", "new-comments",
+    "no-figure", "notion-get-users", "notion-search", "pr-review", "query-data-sources", "since-review", "skill-name",
+}
 LAYERS = ["CLAUDE.md", "README.md", "guides/*.md", "roles/*.md", "agents/*.md", "skills/*/SKILL.md", "skills/*/references/*.md"]
-
-
-def distance(a: str, b: str) -> int:
-    row = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        prev, row[0] = row[0], i
-        for j, cb in enumerate(b, 1):
-            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
-    return row[-1]
 
 
 def name_problems(repo: str) -> list[str]:
@@ -42,8 +39,8 @@ def name_problems(repo: str) -> list[str]:
                     for span in CODE_SPAN.findall(line):
                         if PRINCIPLE_PATH.search(span):
                             problems.append(f"{rel}:{number} gives the principle path {span}; name it instead")
-                        elif KEBAB.match(span) and span not in known and any(distance(span, p) <= 2 for p in principles):
-                            problems.append(f"{rel}:{number} names {span}, which is not a principle")
+                        elif KEBAB.match(span) and span not in known | OTHER_NAMES:
+                            problems.append(f"{rel}:{number} names {span}, which is no principle, skill or agent (other names go in OTHER_NAMES)")
     return problems
 
 
@@ -51,7 +48,7 @@ class PrincipleNamesTest(unittest.TestCase):
     def test_current_tree_passes(self):
         self.assertEqual(name_problems(REPO), [])
 
-    def test_paths_and_misspelled_names_are_reported(self):
+    def test_paths_and_unknown_names_are_reported(self):
         root = tempfile.mkdtemp()
         os.makedirs(os.path.join(root, "claude", "principles"))
         os.makedirs(os.path.join(root, "claude", "skills", "some-skill", "references"))
@@ -61,11 +58,13 @@ class PrincipleNamesTest(unittest.TestCase):
                 "`prove-it-works`に従う。\n"
                 "`~/dotfiles/claude/principles/prove-it-works.md`に従う。\n"
                 "`prove-it-work`に従う。\n"
-                "`some-skill`と`new-comments`は原則ではないが、原則名に近くないので見ない。\n"
+                "`laziness-protocol`は改名で消えた原則。\n"
+                "`some-skill`と`new-comments`は原則ではないが、スキルとOTHER_NAMESにあるので見ない。\n"
             )
         self.assertEqual(name_problems(root), [
             "claude/skills/some-skill/references/x.md:2 gives the principle path ~/dotfiles/claude/principles/prove-it-works.md; name it instead",
-            "claude/skills/some-skill/references/x.md:3 names prove-it-work, which is not a principle",
+            "claude/skills/some-skill/references/x.md:3 names prove-it-work, which is no principle, skill or agent (other names go in OTHER_NAMES)",
+            "claude/skills/some-skill/references/x.md:4 names laziness-protocol, which is no principle, skill or agent (other names go in OTHER_NAMES)",
         ])
 
 

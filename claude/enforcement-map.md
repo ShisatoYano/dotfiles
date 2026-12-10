@@ -16,7 +16,7 @@
 | Bashで行ったgit操作(ブランチの作成・切替、push、PR作成、worktree作成)を記録し、ターンの終わりに取り消し方とともに報告する | なし(明文のルールは無い) | `hooks/git-ops-journal.py` `hooks/report-git-ops.py` `hooks/tests/test_git_ops_journal.py`(ユーザーが`!`で実行した操作、gh api・Web画面、スクリプト内のgit、同じコマンドの`cd`の後のリポジトリ、`run_in_background`のBashは記録しない。リモートに問い合わせられないときのpushは、push前のSHAを確かめていない印を付けるだけ。報告を応答に載せたかは確かめない) | 一部 |
 | CLAUDE.mdの原則の索引と`principles/`の本文が一致する(索引の原則に本文がある、本文が索引にある、柱が同じ) | CLAUDE.md「柱と原則」 | `tests/test_principles.py`(名前と柱だけを見る。索引の要約と本文の中身が食い違っても検出しない) | 一部 |
 | 原則の本文は、冒頭の「- 手順:」の行の外で他の層(guides・スキル・agents・hook・`enforcement-map.md`)を指さない | README.md「参照の向き」 | `tests/test_principles.py`(コードスパンのうち、`/` を含むか `.md`・`.py`・`.sh`・`.json` で終わるものと、スキル名・agent名だけを見る。地の文の言及は見ない) | 一部 |
-| 原則は名前で引き、パスで引かない。引いた名前は実在する | README.md「参照の向き」 | `tests/test_principle_names.py`(CLAUDE.md・README.md・guides・roles・agents・スキルのコードスパンを見る。原則名との差が2文字以内で、原則・スキル・agentのどれでもない名前を誤記とみなす。差が3文字以上の誤記は見逃す) | 一部 |
+| 原則は名前で引き、パスで引かない。引いた名前は実在する | README.md「参照の向き」 | `tests/test_principle_names.py`(CLAUDE.md・README.md・guides・roles・agents・スキルのコードスパンを見る。kebab-caseの名前は原則・スキル・agent・テストの`OTHER_NAMES`のどれかでなければならない。地の文やリンクの中の名前、大文字を含む名前は見ない) | 一部 |
 | SKILL.mdの書式(frontmatter・参照パス・節名の参照・descriptionとSKILL.mdの字数・手動専用Skillの呼び出し) | guides/skill-authoring.md | `tests/test_skill_lint.py` | 強制済み |
 | `claude/`の置き場所が地図の表と一致し、SKILL.md以外の文書に書いたパスが実在し、`references/`のファイルがどこかから参照される | README.md「置き場所」 | `tests/test_layout.py`(置き場所の有無と、スキルの中のフォルダの種類だけを見る。ファイルが定義どおりの置き場所にあるかは検出しない。参照元として読むのは`.md`だけで、名前が`references/<名前>`を含めば参照とみなす) | 一部 |
 | 設定JSONとagentのfrontmatterが壊れていない | なし(明文のルールは無い) | `tests/test_config_syntax.py` | 強制済み |
