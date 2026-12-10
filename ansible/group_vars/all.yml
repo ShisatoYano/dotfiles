@@ -33,6 +33,7 @@ apt_packages:
   - jq # Claude Codeのstatuslineで使用
   - shellcheck # dotfiles内シェルスクリプトのlint
   - fontconfig # Nerd Font導入後のfc-cacheで使う
+  - ffmpeg # PRレビューで添付の動画・GIFをコマに切り出す(claude/scripts/pr_attachments.py)
 
 # ---------------------------------------------
 # サードパーティのaptリポジトリを足して入れるもの
