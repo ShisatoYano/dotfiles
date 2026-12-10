@@ -51,15 +51,21 @@ Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). Any unexpected error here fails open (exit 0) so a
 bug in this script can't break every Bash call.
 """
+from __future__ import annotations
+
 import json
 import re
 import sys
 import time
 
-from shell_commands import (
-    ANY_SHORT, ASSIGNMENT, MAX_DEPTH, NEEDS_PARSE, RESERVED, TIME_LIMIT, Clock, OutOfTime, Word,
-    command_positions, env_split_strings, split_commands, xargs_command,
-)
+try:
+    from shell_commands import (
+        ANY_SHORT, ASSIGNMENT, MAX_DEPTH, NEEDS_PARSE, RESERVED, TIME_LIMIT, Clock, OutOfTime, Word,
+        command_positions, env_split_strings, split_commands, xargs_command,
+    )
+    PARSER_LOADED = True
+except Exception:
+    PARSER_LOADED = False
 
 GUIDANCE = (
     "PRの状態を変更する操作(gh pr merge/review/comment、およびgh api経由の同等操作)は禁止されています。 "
@@ -528,7 +534,7 @@ def main() -> int:
         print(GUIDANCE.format(reason=reason), file=sys.stderr)
         return 2
     try:
-        argv_level, argv_reason = argv_check(command)
+        argv_level, argv_reason = argv_check(command) if PARSER_LOADED else (PASS, "")
     except Exception:
         argv_level, argv_reason = PASS, ""  # fall back to the regex checks alone
     if argv_level == BLOCK:

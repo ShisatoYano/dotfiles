@@ -9,8 +9,10 @@ Run from the repository root:
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -178,10 +180,10 @@ SKILL_PATHS = [
 ]
 
 
-def run_hook(command: str) -> tuple[str, str]:
+def run_hook(command: str, hook: str = HOOK) -> tuple[str, str]:
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
     r = subprocess.run(
-        [sys.executable, HOOK], input=payload, capture_output=True, text=True, timeout=30
+        [sys.executable, hook], input=payload, capture_output=True, text=True, timeout=30
     )
     if r.returncode == 2:
         return "block", r.stdout
@@ -192,6 +194,13 @@ def run_hook(command: str) -> tuple[str, str]:
 
 
 class BlockPrWriteActionsTest(unittest.TestCase):
+    def test_string_match_survives_missing_parser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = shutil.copy(HOOK, tmp)
+            for command, expected in [(M, "block"), (PIN, "ask"), ("ls", "pass")]:
+                with self.subTest(command):
+                    self.assertEqual(run_hook(command, copy)[0], expected)
+
     def test_ways_around_are_blocked(self):
         for why, command in WAYS_AROUND:
             with self.subTest(why):
