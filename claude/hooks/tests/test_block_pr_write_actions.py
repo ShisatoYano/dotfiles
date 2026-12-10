@@ -183,7 +183,8 @@ SKILL_PATHS = [
 def run_hook(command: str, hook: str = HOOK) -> tuple[str, str]:
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
     r = subprocess.run(
-        [sys.executable, hook], input=payload, capture_output=True, text=True, timeout=30
+        [sys.executable, hook], input=payload, capture_output=True, text=True, timeout=30,
+        cwd=os.path.dirname(hook),
     )
     if r.returncode == 2:
         return "block", r.stdout
