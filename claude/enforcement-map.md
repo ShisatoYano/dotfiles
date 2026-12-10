@@ -25,6 +25,7 @@
 | PR本文に変更の効果を示す図か、図なしの理由を載せる。このセッションで作ったブランチからの証拠付きのPR作成は確認なし | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
 | PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
 | PRのレビュー・指摘対応で、添付(画像・動画・ファイル)を取得して読んでから見解を出す | skills/pr-workflow/references/review-brief.md skills/pr-workflow/references/review-criteria.md | `scripts/pr_attachments.py` `tests/test_pr_attachments.py`(取得とコマの切り出しだけを見る。レビュー役が実際に読んだか、所見が正しいかは見ない) | 一部 |
+| レビュー結果の部・欄の名前を、表示・送信用JSON・ブリーフ・pr-watchの参照と出力形式でそろえる | skills/pr-workflow/references/review-criteria.md | `tests/test_review_fields.py`(隅付き括弧の部名と、それに続く鉤括弧の欄名・種類名の形の参照だけを見る。括弧を使わない地の文の参照は検出しない) | 一部 |
 | トークン消費の集計(`token_usage.py`)が重複行を数えず、スキルへの帰属を誤らない | なし(明文のルールは無い) | `scripts/token_usage.py` `tests/test_token_usage.py` | 強制済み |
 | この表がhook・テストの増減に追従する | enforcement-map.md | `tests/test_enforcement_map.py` | 強制済み |
 | 作業ツリーの変更を破棄しない | principles/respect-unowned-changes.md | `hooks/block-discard-changes.py`(Edit/Writeでの書き戻しは止めない) | 一部 |
