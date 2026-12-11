@@ -4,7 +4,8 @@
 equivalents (non-GET `gh api` to repos/*/pulls|issues, GraphQL mutations).
 
 Exception: POSTs that `pr-workflow` sends itself are allowed — submitting a
-review (approve/request-changes/comment) and replying to review comments.
+review (approve/request-changes/comment), replying to review comments and
+replying in the conversation (issues/<n>/comments).
 `gh pr merge --match-head-commit <sha>` is not blocked but asks the user
 (permissionDecision "ask", which prompts even in auto mode); without that flag
 it is blocked so a push after the merge check can't slip into the merge.
