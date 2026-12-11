@@ -25,7 +25,7 @@ PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体�
 - ブランチの切替: このセッションで作ったブランチか、セッション開始時のブランチへ。追跡しているファイルに未コミットの変更が無いこと
 - push: リモートとブランチを明示し(`-u origin <branch>`)、このセッションで作ったブランチを同じ名前でpushし、送るコミットがすべて`Co-Authored-By: Claude`付きであること。持ち越したブランチ、自分のPRへの指摘の修正(feedback-fix)のpushは確認になる
 - PR作成: このセッションで作ったブランチがheadで、本文に証拠があること。PRはreadyで作る
-- worktreeの作成: `git worktree add [--detach] <絶対パス> <commit-ish>`で`~/.cache/claude-code/worktrees/`か`pr-worktrees/`の下に作る。`EnterWorktree`も確認なし(こちらは記録・報告の対象外で、片付けは`ExitWorktree`で行う)
+- worktreeの作成: `git worktree add [--detach] <絶対パス> <commit-ish>`で`~/.cache/claude-code/worktrees/`か`~/.cache/claude-code/pr-worktrees/`の下に作る。`EnterWorktree`も確認なし(こちらは記録・報告の対象外で、片付けは`ExitWorktree`で行う)
 
 - 承認プロンプトはhookが出すものであり、会話上の承認の代わりにはならない。確認なしの条件に当たらないpush・PR作成は、内容を提示して承認を得たうえで実行する
 - 実装方針の承認やNotion書き込みの承認は、「実際にユーザーに提示したか」をhookでは検証できない性質のため、hook化せずSkillの手順として守る

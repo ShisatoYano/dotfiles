@@ -5,7 +5,7 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 # PR Workflow
 
-このdotfilesの`prs`エイリアス(`shell/aliases.sh`)の発展形として、自分のPRと担当レビューの分類・優先度整理・レビュー実施と送信・レビューコメントへの返信を行う。一覧・優先度整理は`pr-task-planning`に委譲し、リポジトリ専用の`pr-review` Skillがあればコードレビューはそちらに委譲する。
+自分のPRと担当レビューの分類・優先度整理・レビュー実施と送信・レビューコメントへの返信を行う。一覧・優先度整理は`pr-task-planning`に委譲し、リポジトリ専用の`pr-review` Skillがあればコードレビューはそちらに委譲する。
 
 ## 前提
 
@@ -30,10 +30,10 @@ description: Use when the user asks about their own open PRs (status, CI, feedba
 
 ## 自分が出したPR
 
-1. 一覧・優先度整理: `pr-task-planning`の「自分が出したPRの一覧・優先度整理」を実行する
+1. 一覧・優先度整理: `pr-task-planning`の「自分が出したPRの一覧・優先度整理」を実行し、返ったカテゴリ順に一覧表示する
 2. レビューコメント対応支援: 対象PRに`bash ~/dotfiles/claude/scripts/pr-scope.sh new-comments <owner/repo> <number>`を実行し、返った`threads`・`comments`・`reviews`の指摘を`references/feedback-triage.md`で事実として確かめて仕分ける。返ってきたブロックをファイル/観点ごとに並べ、指摘ごとに事実と人に決めてほしいことを示し、`AskUserQuestion`で方針(直す / 返信のみ / 対応しない)を選んでもらう。「直す」を選ばれた指摘は`references/feedback-fix.md`で直してから返信する。それ以外は選ばれた方針で、事実の根拠を添えた返信を書き、「下書きと送信」で投稿する(宛先は`references/feedback-triage.md`の末尾)。ユーザーが自分で直す場合は返信を「〜で対応します」の形にし、pushされていない修正を「対応しました」と書かない
 3. マージ可否チェック: `gh pr view --json reviewDecision,statusCheckRollup,mergeStateStatus,latestReviews,comments`とレビュー状態クエリの結果を`references/merge-checklist.md`の観点に照らし、結論(マージ可能 / 要対応: 理由)を提示する
-4. マージ: マージ可能なら、`gh repo view <owner/repo> --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`で許可されている方式を`--merge`→`--squash`→`--rebase`の順に選び、`gh pr merge <number> --repo <owner/repo> <方式> --match-head-commit <レビュー状態クエリのhead>`を実行する。その直前に、`gh repo view --json deleteBranchOnMerge`が有効で`gh pr list --base <headブランチ> --state open`に子PRがあれば、付け替える子PRと新しいベースを示して`AskUserQuestion`で承認を得てから`gh pr edit --base <本流>`で付け替える(消えるブランチをベースにした子は閉じられる。早く付け替えると子が先にマージされうる。hookは`gh pr edit`を止めない)。断られたら付け替えもマージもしない。マージ自体の承認はhookが出すダイアログで行うため、子PRが無ければ`AskUserQuestion`は挟まない。`--delete-branch`は付けない
+4. マージ: マージ可能なら、`gh repo view <owner/repo> --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`で許可されている方式を`--merge`→`--squash`→`--rebase`の順に選び、`gh pr merge <number> --repo <owner/repo> <方式> --match-head-commit <レビュー状態クエリのhead>`を実行する。その直前に、`gh repo view <owner/repo> --json deleteBranchOnMerge`が有効で`gh pr list --repo <owner/repo> --base <headブランチ> --state open`に子PRがあれば、付け替える子PRと新しいベースを示して`AskUserQuestion`で承認を得てから`gh pr edit <子の番号> --repo <owner/repo> --base <本流>`で付け替える(消えるブランチをベースにした子は閉じられる。早く付け替えると子が先にマージされうる。hookは`gh pr edit`を止めない)。断られたら付け替えもマージもしない。マージ自体の承認はhookが出すダイアログで行うため、子PRが無ければ`AskUserQuestion`は挟まない。`--delete-branch`は付けない
 
 ## 自分にアサインされたレビュー
 
