@@ -64,7 +64,7 @@
 ## 運用
 
 - 作業メモ: SessionStart hookが示すメモに、1行目`cwd: <絶対パス>`、2行目`task: <タスク名かURL>`、続けて`~/.claude/skills/notion-task-workflow/references/progress-record-format.md`の構成で今の状態を書き、区切りごとに置き換える
-- 止めるのはユーザーが止めると言ったときだけで、メモを更新してから止める(タスクなら`task-workflow`の「タスクの記録」の1も行う)
+- 止めるのはユーザーが止めると言ったときだけで、メモを更新してから止める(タスクなら`notion-task-workflow`の進捗記録も行う)
 - タスクの完了時と別のタスクに移るときは、メモを更新して`/clear`と`session-pickup`での再開を提案する(文脈が長いほど毎ターンのトークンを使い、上限を早く消費するため)
 - ビルドの前に、正しい場所でビルドするか確認する(ROS 2ワークスペース等。誤ると成果物の位置がずれて手戻りになる)
 - SKILL.mdを書く際は`~/dotfiles/claude/guides/skill-authoring.md`の型に、人が読む成果物(スライド・Artifact・ドキュメント・PR本文・コミットメッセージ等)を書く際は`~/dotfiles/claude/guides/writing-style.md`に従う

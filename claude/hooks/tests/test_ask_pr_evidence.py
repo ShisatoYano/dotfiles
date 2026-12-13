@@ -1,16 +1,18 @@
 """Tests for ask-pr-evidence.py.
 
-Expected verdicts come from the hook's docstring and task-workflow's
-pr-submission.md, not from its code.
+Expected verdicts come from the hook's docstring and the pull-request
+skill's SKILL.md, not from its code.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """
+import json
 import os
+import re
 import tempfile
 import unittest
 
-from hook_runner import bash, hook_path, run_hook
+from hook_runner import HOOKS_DIR, bash, hook_path, run_hook, run_hook_process
 
 HOOK = hook_path("ask-pr-evidence.py", "ASK_PR_EVIDENCE_HOOK")
 
@@ -89,6 +91,21 @@ class AskPrEvidenceTest(unittest.TestCase):
         for why, command in PASSED:
             with self.subTest(why):
                 self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "pass")
+
+    def test_message_points_at_steps_that_exist(self):
+        # The message sends Claude to the pull-request skill's steps; a renamed section or step would strand it.
+        r = run_hook_process(HOOK, bash("gh pr create --draft --title t --body x", self.home), self.home)
+        reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        m = re.search(r"`([a-z-]+)` スキルの「([^」]+)」の(\d+)〜(\d+)", reason)
+        self.assertIsNotNone(m, reason)
+        skill, section, first, last = m.group(1), m.group(2), int(m.group(3)), int(m.group(4))
+        with open(os.path.join(HOOKS_DIR, os.pardir, "skills", skill, "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(f"\n## {section}\n", text)
+        body = text.split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
+        steps = [int(n) for n in re.findall(r"^(\d+)\. ", body, re.M)]
+        self.assertTrue(set(range(first, last + 1)) <= set(steps), steps)
+        self.assertIn("no-figure", body)
 
 
 if __name__ == "__main__":

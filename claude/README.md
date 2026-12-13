@@ -10,6 +10,7 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 | `guides/` | 複数のスキルにまたがる種類別の規定。その種類のものを書く・操作するときの具体(SKILL.md の書き方、人が読む成果物の書き方) | 原則の書き直し、`claude/` 全体の強制手段の一覧 | 自動では読まれない。`CLAUDE.md`・SKILL.md から `~/dotfiles/claude/guides/` の絶対パスで参照する |
 | `skills/<名前>/SKILL.md` | 手順(いつ・何をするか) | 増減する観点・判定基準 | 利用者が `/名前` で、またはSkillツールで呼ぶ(`~/.claude/skills` へリンク) |
 | `skills/<名前>/references/` | そのスキルの手順だけの具体(書式、ブリーフ、判定表、外部サービスの操作) | 原則の書き直し | SKILL.md から参照する。他のスキルからは持ち主のパスで指す |
+| `skills/<名前>/tasks/` | 入口のスキル(`task-workflow`)が振り分ける、カテゴリごとの固有の手順と返すもの | カテゴリに共通の流れ | SKILL.md からファイル名で振り分け、作業役には絶対パスで渡す |
 | `skills/synced/`・`skills/.trash/` | claude.ai から同期されるスキルと、Claude Code の退避先(どちらも `.gitignore` 済み) | 手で書くスキル | Claude Code が置く |
 | `agents/<名前>.md` | サブエージェントの定義(作業役 `worker`、レビュー役 `reviewer`)。役割、使えるツール、決まり、返すもの | 呼び出し側の手順 | Agentツールの `subagent_type` で起動する(`~/.claude/agents` へリンク) |
 | `hooks/` | `settings.json` から配線され、Claude Code のイベント(ツール実行の前後・セッション開始・圧縮・停止など)で走るスクリプトと、その補助モジュール。そのテストは `hooks/tests/` | 文書の lint | `settings.json` から実行される。テストは `python3 -m unittest discover -s claude/hooks/tests` |
@@ -24,24 +25,26 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 | --- | --- | --- | --- |
 | `CLAUDE.md` | guides、スキル、スキルの `references/` | スキルは名前、guides と `references/` は絶対パス | |
 | `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
-| `skills/<名前>/SKILL.md`・`references/` | guides、他のスキルとその節・ファイル、`CLAUDE.md`、hook、`scripts/` | 他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」。`CLAUDE.md` は絶対パス、hook はファイル名 | |
+| `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、`CLAUDE.md`、hook、`scripts/` | 他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。`CLAUDE.md` は絶対パス、hook はファイル名 | |
 | `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として) | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える | 文書の手順を hook の中に書き写すこと |
 
 - サブエージェントに読ませるファイルは、委譲先がそのまま開けるように、スキルのファイルでも絶対パスで書く
 
 ## スキル間の流れ
 
-実線は呼び出し(相手の節を使う)。点線は、まだ `task-workflow` の手順から呼んでいない使い道。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
+矢印は呼び出し(相手の節を使う)。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
 
 ```mermaid
 flowchart LR
   pickup["session-pickup"] -->|"途中の工程から"| tw["task-workflow"]
   reflect["reflect (手動)"] -->|"承認した案を1タスクに"| tw
-  tw -->|"確認の方針、実機テストフロー"| test["testing-workflow"]
-  tw -->|"進捗の記録・完了 (出どころがnotion)"| notion["notion-task-workflow"]
-  tw -.->|"方針を立てる前"| design["design"]
-  tw -.->|"作業・修正 (毎回新しく起動)"| worker["worker (エージェント)"]
-  tw -.->|"レビュー・再レビュー (同じエージェントに SendMessage)"| reviewer["reviewer (エージェント)"]
+  tw -->|"確認の範囲、実機テストフロー"| test["testing-workflow"]
+  tw -->|"出どころ、進捗の記録・完了"| notion["notion-task-workflow"]
+  tw -->|"方針を立てる前"| design["design"]
+  tw -->|"作業・修正 (毎回新しく起動)"| worker["worker (エージェント)"]
+  tw -->|"レビュー・再レビュー (同じエージェントに SendMessage)"| reviewer["reviewer (エージェント)"]
+  tw -->|"分け方・載せる証拠、作成・CI・オープン"| pr["pull-request"]
+  pr -->|"PR本文に入れるリンク、完了"| notion
 ```
 
-PRは `task-workflow` の「成果物の提出」で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `notion-task-workflow` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。
+PRは `pull-request` で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `notion-task-workflow` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。
