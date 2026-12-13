@@ -47,4 +47,4 @@ flowchart LR
   pr -->|"PR本文に入れるリンク、完了"| notion
 ```
 
-PRは `pull-request` で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `notion-task-workflow` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。`session-notes.py` は開始・再開・`/clear`・圧縮のたびに、タスクを始めるなら `task-workflow`、前の作業の続きなら `session-pickup` を使うよう伝える。
+PRは `pull-request` で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `session-pickup` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。`session-notes.py` は開始・再開・`/clear`・圧縮のたびに、タスクを始めるなら `task-workflow`、前の作業の続きなら `session-pickup` を使うよう伝える。

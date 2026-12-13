@@ -63,7 +63,7 @@
 
 ## 運用
 
-- 作業メモ: SessionStart hookが示すメモに、1行目`cwd: <絶対パス>`、2行目`task: <タスク名かURL>`、続けて`~/.claude/skills/notion-task-workflow/references/progress-record-format.md`の構成で今の状態を書き、区切りごとに置き換える
+- 作業メモ: SessionStart hookが示すメモに、1行目`cwd: <絶対パス>`、2行目`task: <タスク名かURL>`、続けて`~/.claude/skills/session-pickup/references/progress-record-format.md`の構成で今の状態を書き、区切りごとに置き換える
 - 止めるのはユーザーが止めると言ったときだけで、メモを更新してから止める(タスクなら`notion-task-workflow`の進捗記録も行う)
 - タスクの完了時と別のタスクに移るときは、メモを更新して`/clear`と`session-pickup`での再開を提案する(文脈が長いほど毎ターンのトークンを使い、上限を早く消費するため)
 - ビルドの前に、正しい場所でビルドするか確認する(ROS 2ワークスペース等。誤ると成果物の位置がずれて手戻りになる)

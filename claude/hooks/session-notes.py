@@ -10,8 +10,9 @@ compaction can be absorbed instead of forcing a hand-off to a new session.
 Claude cannot learn its own session_id any other way, hence the path is
 printed on every start; SessionStart stdout is injected into the context.
 
-All four sources also name the entry skills, since after /clear or
-compaction the earlier mention is no longer in the context.
+All four sources also name the note's format file and the entry skills,
+since after /clear or compaction the earlier mention is no longer in the
+context.
 
 - compact: also re-arms the 50% reminder (warn-context-threshold.py), which
   otherwise fires once per session_id and would stay silent after the first
@@ -34,6 +35,7 @@ WARN_DIR = os.path.expanduser("~/.local/state/claude-code/context-warnings")
 RETENTION_SECONDS = 30 * 24 * 60 * 60
 RECENT_SECONDS = 24 * 60 * 60
 MAX_LISTED = 3
+NOTE_FORMAT = os.path.expanduser("~/.claude/skills/session-pickup/references/progress-record-format.md")
 ENTRY_POINTS = "タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`を使ってください。"
 
 
@@ -89,7 +91,7 @@ def main() -> int:
         prune_old_notes(now)
         note = os.path.join(NOTES_DIR, f"{session_id}.md")
 
-        lines = [f"このセッションの作業メモ: {note}"]
+        lines = [f"このセッションの作業メモ: {note}", f"作業メモの書式: {NOTE_FORMAT}"]
 
         if source == "compact":
             for name in (session_id, f"{session_id}.notified"):
