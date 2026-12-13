@@ -7,7 +7,7 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 | 置き場所 | 置くもの | 置かないもの | 読まれ方 |
 | --- | --- | --- | --- |
 | `CLAUDE.md` | 全プロジェクト共通の指示、目的・原則・ルール、運用、応答スタイル | 手順 | 毎セッション自動で読まれる(`~/.claude/CLAUDE.md` へリンク) |
-| `guides/` | 複数のスキルにまたがる種類別の規定。その種類のものを書く・操作するときの具体(SKILL.md の書き方、人が読む成果物の書き方) | 原則の書き直し、`claude/` 全体の強制手段の一覧 | 自動では読まれない。`CLAUDE.md`・SKILL.md から `~/dotfiles/claude/guides/` の絶対パスで参照する |
+| `guides/` | 複数のスキルにまたがる種類別の規定。その種類のものを書く・操作するときの具体(SKILL.md の書き方) | 原則の書き直し、`claude/` 全体の強制手段の一覧 | 自動では読まれない。`CLAUDE.md`・SKILL.md から `~/dotfiles/claude/guides/` の絶対パスで参照する |
 | `skills/<名前>/SKILL.md` | 手順(いつ・何をするか) | 増減する観点・判定基準 | 利用者が `/名前` で、またはSkillツールで呼ぶ(`~/.claude/skills` へリンク) |
 | `skills/<名前>/references/` | そのスキルの手順だけの具体(書式、ブリーフ、判定表、外部サービスの操作) | 原則の書き直し | SKILL.md から参照する。他のスキルからは持ち主のパスで指す |
 | `skills/<名前>/tasks/` | 入口のスキル(`task-workflow`)が振り分ける、カテゴリごとの固有の手順と返すもの | カテゴリに共通の流れ | SKILL.md からファイル名で振り分け、作業役には絶対パスで渡す |
@@ -38,7 +38,7 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 flowchart LR
   pickup["session-pickup"] -->|"途中の工程から"| tw["task-workflow"]
   reflect["reflect (手動)"] -->|"承認した案を1タスクに"| tw
-  tw -->|"確認の範囲、実機テストフロー"| test["testing-workflow"]
+  tw -->|"確認の範囲、実機テストフロー"| test["verification"]
   tw -->|"出どころ、進捗の記録・完了"| notion["notion-task-workflow"]
   tw -->|"方針を立てる前"| design["design"]
   tw -->|"作業・修正 (毎回新しく起動)"| worker["worker (エージェント)"]
@@ -47,4 +47,4 @@ flowchart LR
   pr -->|"PR本文に入れるリンク、完了"| notion
 ```
 
-PRは `pull-request` で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `notion-task-workflow` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。`session-notes.py` は開始・再開・`/clear`・圧縮のたびに、タスクを始めるなら `task-workflow`、前の作業の続きなら `session-pickup` を使うよう伝える。
+PRは `pull-request` で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `session-pickup` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。`session-notes.py` は開始・再開・`/clear`・圧縮のたびに、タスクを始めるなら `task-workflow`、前の作業の続きなら `session-pickup` を使うよう伝える。
