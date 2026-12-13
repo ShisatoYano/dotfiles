@@ -86,7 +86,7 @@ def frontmatter(text: str) -> tuple[dict[str, str | bool], str | None]:
 
 
 def english_only(description: str) -> bool:
-    """Japanese is allowed only inside "..." (user phrases) and (...) (glosses); symbols like — are fine."""
+    """Japanese is allowed only inside "..." (user phrases) and (...) (glosses); symbols such as the em dash are fine."""
     text = QUOTED.sub("", description)
     while INNER_PARENS.search(text):
         text = INNER_PARENS.sub("", text)
@@ -248,7 +248,7 @@ class SkillLintTest(unittest.TestCase):
             ("name differs from the directory", self.GOOD.replace("name: sample", "name: other"), "frontmatter name"),
             ("Japanese outside quotes and parentheses", self.GOOD.replace("Use when", "テスト時に use when"), "has Japanese"),
             ("guides by a relative path", self.GOOD + "See `claude/guides/style.md`.\n", "guides referenced"),
-            ("guides under ~/.claude", self.GOOD + "See `~/.claude/guides/writing-style.md`.\n", "guides referenced"),
+            ("guides under ~/.claude", self.GOOD + "See `~/.claude/guides/style.md`.\n", "guides referenced"),
             ("missing references file", self.GOOD + "See `references/missing.md`.\n", "does not exist"),
             ("missing tasks file", self.GOOD + "Read `tasks/missing.md`.\n", "does not exist"),
             ("a tasks file missing from another skill", self.GOOD + "Use `other`の`tasks/t.md`.\n", "does not exist"),
