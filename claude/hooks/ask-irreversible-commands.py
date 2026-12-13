@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""PreToolUse hook (matcher: Bash) that asks the user before Bash commands
+that can't be taken back: every gh command that is not a read, a recursive
+rm outside the scratchpad, `git branch -D` and `git tag -d`. `gh repo delete`
+is blocked.
+
+Root cause this guards against: the hooks listed the writes to stop one by
+one (gh pr merge/review/comment, git push, ...), so every write nobody had
+listed went through without a prompt: gh issue close, gh repo delete,
+gh api -X DELETE, gh secret set, rm -rf, git branch -D. CLAUDE.md's
+「人間をボトルネックにさせない」 asks the user before such operations, so for gh
+the list is turned around: only reads pass, and anything else asks, a gh
+subcommand added later included.
+
+gh passes when it reads: a known group (pr, issue, run, repo, ...) with
+view, list, ls, diff, checks, status, download, watch, clone, checkout, get,
+check, verify, field-list or item-list; search, status, version, help and
+completion; gh alone or a group without an action (help). gh api passes for
+a GET (-X/--method GET, or none and no -f/-F/--field/--raw-field/--input,
+which make gh send a POST) and for a graphql query that is not a mutation
+and is written out (not -F query=@file, $(...) or --input). Anything else
+asks, and so does a gh whose group or action, or a word before them, is
+built from an expansion, glob or braces, and a gh api with a word that word
+splitting or braces may turn into flags (an endpoint in quotes, as in
+"repos/$R/pulls", is read). A command word built from an expansion is taken
+as gh when it spells gh or a gh group follows it.
+
+Left to the other hooks, so their verdicts stand: gh pr create/new
+(ask-pr-evidence.py lets a draft with evidence from a session branch through)
+and gh pr ready/merge/review/comment (block-pr-write-actions.py). A gh api
+write to a pull request or issue asks here too; block-pr-write-actions.py
+blocks the ones it doesn't allow, and a block wins over an ask.
+
+rm with -r/-R/--recursive (alone or in a group such as -rf) passes only when
+every target is under /tmp/claude-<uid>/ (the scratchpad), after symlinks
+and .. are resolved; a relative target is read from the hook's cwd unless a
+cd, pushd or popd comes first. It asks when a target or flag is built from
+an expansion, glob or braces (a word before -- that starts with one may be
+-r), and when there is no target (xargs rm -rf adds them from its input).
+
+git branch asks with -D, or -d/--delete with -f/--force; git tag with
+-d/--delete. (git worktree remove --force is blocked by
+block-discard-changes.py.)
+
+Commands are read the way bash runs them (shell_commands.runnable_words:
+subshells, braces, &, wrappers such as env, xargs, sh -c and $(...)
+included), so text that merely mentions a command, such as a commit
+message, doesn't ask.
+
+Printing permissionDecision "ask" on stdout prompts the user even in auto
+mode, and exit 2 blocks (Claude Code PreToolUse hook contract). Running past
+shell_commands.MAX_DEPTH or TIME_LIMIT asks, and so does an unexpected error
+when the command contains gh, rm or git (others pass, so a bug in this script
+can't break every Bash call).
+"""
+import json
+import os
+import re
+import sys
+
+ASK_GUIDANCE = (
+    "やり直せない操作のため、ユーザーの承認が必要です。 (matched: {reason})\n"
+    "対象と影響を確認してから承認してください。"
+    "読み取りだけのつもりなら、gh は view・list などの読み取りのサブコマンドや gh api の GET で、"
+    "rm -r はスクラッチパッド(/tmp/claude-<uid>/)の下の、変数を使わない絶対パスで実行し直すと確認なしで通ります。"
+)
+
+BLOCK_GUIDANCE = (
+    "gh repo delete は禁止されています。 (matched: {reason})\n"
+    "リポジトリの削除は取り消せないため、対象と理由をユーザーに伝え、ユーザー自身に実行してもらってください。"
+)
+
+UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、やり直せない操作を含みうるとして承認を求めます。 (error: {error})"
+
+# gh groups whose read actions pass; an alias can't take a built-in name, so these are gh's own.
+GH_GROUPS = {
+    "pr", "issue", "run", "release", "repo", "workflow", "label", "gist", "cache",
+    "secret", "variable", "ruleset", "project", "codespace", "extension", "ext",
+    "alias", "config", "auth", "org", "gpg-key", "ssh-key", "attestation",
+    "agent-task", "preview",
+}
+GH_READ_ACTIONS = {
+    "view", "list", "ls", "diff", "checks", "status", "download", "watch", "clone",
+    "checkout", "get", "check", "verify", "field-list", "item-list",
+}
+GH_READ_TOP = {"search", "status", "version", "help", "completion"}
+# Judged by ask-pr-evidence.py (create/new) and block-pr-write-actions.py (the rest).
+PR_LEFT_TO_OTHERS = {"create", "new", "ready", "merge", "review", "comment"}
+GH_GLOBAL_VALUE = {"-R", "--repo"}
+
+# gh api's value-taking flags (-i is --include, a boolean).
+API_SHORT_VALUE = set("XfFHpqtR")
+API_LONG_VALUE = {"method", "raw-field", "field", "header", "input", "preview", "jq",
+                  "template", "cache", "hostname", "repo"}
+MUTATION = re.compile(r"\bmutation\b")
+
+# git branch / git tag flags that take a value, so a group stops at them.
+BRANCH_VALUE = set("u")
+TAG_VALUE = set("muF")
+GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
+                    "--super-prefix", "--config-env"}
+
+GH_WORD = re.compile(r"(?<![A-Za-z0-9_])gh(?![A-Za-z0-9_-])")
+RM_WORD = re.compile(r"(?<![A-Za-z0-9_])rm(?![A-Za-z0-9_-])")
+
+PASS, ASK, BLOCK = 0, 1, 2
+
+
+def may_be_flag(word) -> bool:
+    """bash may turn word into words starting with "-": word splitting, braces,
+    an expansion at its start ("$F" may be -r) or among flag letters (-"$X")."""
+    return word.injects or word.starts_expanded or word.flag_expanded or (word.glob and word.lead == "-")
+
+
+def judge_gh(argv: list) -> tuple[int, str]:
+    args = argv[1:]
+    positional, i = [], 0
+    # Words up to the action decide what gh does, so none of them may expand.
+    while i < len(args) and len(positional) < 2:
+        word, value = args[i], args[i].value
+        if word.unsafe or word.injects:
+            return ASK, "gh subcommand built from an expansion"
+        i += 1
+        if value == "--":
+            return ASK, "gh subcommand after --"
+        if value.startswith("-") and value != "-":
+            if value in GH_GLOBAL_VALUE and i < len(args):
+                if args[i].unsafe or args[i].injects:
+                    return ASK, "gh subcommand built from an expansion"
+                i += 1
+            continue
+        positional.append(value)
+        if positional[0] in GH_READ_TOP or positional[0] == "api":
+            break
+    if not positional:
+        return PASS, ""
+    group = positional[0]
+    if group in GH_READ_TOP:
+        return PASS, ""
+    if group == "api":
+        return judge_api(args[i:])
+    if group not in GH_GROUPS:
+        return ASK, f"gh {group}"
+    if len(positional) < 2:
+        return PASS, ""  # a group alone prints its help
+    action = positional[1]
+    if group == "repo" and action == "delete":
+        return BLOCK, "gh repo delete"
+    if group == "pr" and action in PR_LEFT_TO_OTHERS:
+        return PASS, ""
+    if action in GH_READ_ACTIONS:
+        return PASS, ""
+    return ASK, f"gh {group} {action}"
+
+
+def judge_api(args: list) -> tuple[int, str]:
+    for word in args:
+        if may_be_flag(word):
+            return ASK, "gh api argument may become flags"
+    flags, positional, i = [], [], 0
+    while i < len(args):
+        word, value = args[i], args[i].value
+        i += 1
+        if value == "--":
+            positional.extend(args[i:])
+            break
+        if value == "-" or not value.startswith("-"):
+            positional.append(word)
+            continue
+        if value.startswith("--"):
+            name, eq, text = value[2:].partition("=")
+            if name not in API_LONG_VALUE:
+                continue
+            if eq:
+                flags.append((name, text, word))
+            elif i < len(args):
+                flags.append((name, args[i].value, args[i]))
+                i += 1
+            continue
+        rest = value[1:]
+        while rest:
+            if rest[0] not in API_SHORT_VALUE:
+                rest = rest[1:]
+                continue
+            name = {"X": "method", "f": "raw-field", "F": "field"}.get(rest[0], rest[0])
+            # pflag: -X=PUT drops the "=", -fX=GET gives -f the value "X=GET".
+            if len(rest) > 2 and rest[1] == "=":
+                flags.append((name, rest[2:], word))
+            elif len(rest) > 1:
+                flags.append((name, rest[1:], word))
+            elif i < len(args):
+                flags.append((name, args[i].value, args[i]))
+                i += 1
+            break
+    if not positional:
+        return PASS, ""  # gh api without an endpoint only fails
+    endpoint = positional[0].value
+    path = re.split(r"[?#]", re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/]*", "", endpoint), 1)[0].strip("/")
+    fields = [(text, word) for name, text, word in flags if name in ("field", "raw-field")]
+    has_input = any(name == "input" for name, _, _ in flags)
+    if path == "graphql" or path.endswith("/graphql"):
+        if has_input:
+            return ASK, "gh api graphql --input"
+        for text, word in fields:
+            if text.startswith("query="):
+                query = text[len("query="):]
+                if word.unsafe or query.startswith("@") or MUTATION.search(query):
+                    return ASK, "gh api graphql mutation or a query that can't be read"
+        return PASS, ""
+    methods = [(text, word) for name, text, word in flags if name == "method"]
+    if methods:
+        text, word = methods[-1]
+        if word.unsafe:
+            return ASK, "gh api method built from an expansion"
+        method = text.upper()
+    else:
+        method = "POST" if fields or has_input else "GET"
+    if method == "GET":
+        return PASS, ""
+    return ASK, f"gh api {method} {endpoint}"
+
+
+def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
+    recursive, targets, i = False, [], 1
+    while i < len(argv):
+        word, value = argv[i], argv[i].value
+        i += 1
+        if value == "--":
+            targets.extend(argv[i:])
+            break
+        if may_be_flag(word):
+            return ASK, "rm argument may become flags"
+        if value.startswith("--"):
+            recursive = recursive or value == "--recursive"
+        elif value.startswith("-") and value != "-":
+            recursive = recursive or "r" in value or "R" in value
+        else:
+            targets.append(word)
+    if not recursive:
+        return PASS, ""
+    if not targets:
+        return ASK, "rm -r whose targets are not in the command"
+    scratch = os.path.realpath(f"/tmp/claude-{os.getuid()}")
+    for word in targets:
+        if word.unsafe:
+            return ASK, f"rm -r target built from an expansion or glob: {word.value}"
+        path = os.path.expanduser(word.value)
+        if not os.path.isabs(path):
+            if cwd is None:
+                return ASK, f"rm -r relative target after cd: {word.value}"
+            path = os.path.join(cwd, path)
+        if not os.path.realpath(path).startswith(scratch + "/"):
+            return ASK, f"rm -r outside the scratchpad: {word.value}"
+    return PASS, ""
+
+
+def judge_git(argv: list) -> tuple[int, str]:
+    i = 1
+    while i < len(argv) and argv[i].value.startswith("-"):
+        value = argv[i].value
+        i += 2 if value in GIT_GLOBAL_VALUE else 1
+    if i >= len(argv) or argv[i].value not in ("branch", "tag"):
+        return PASS, ""
+    sub, args = argv[i].value, argv[i + 1 :]
+    value_letters = BRANCH_VALUE if sub == "branch" else TAG_VALUE
+    letters, longs = "", set()
+    for word in args:
+        value = word.value
+        if value == "--":
+            break
+        if may_be_flag(word):
+            return ASK, f"git {sub} argument may become flags"
+        if value.startswith("--"):
+            longs.add(value.partition("=")[0])
+        elif value.startswith("-") and value != "-":
+            for c in value[1:]:
+                letters += c
+                if c in value_letters:
+                    break  # the rest of the group is the flag's value
+    deletes = "d" in letters or "--delete" in longs
+    if sub == "tag":
+        return (ASK, "git tag -d") if deletes else (PASS, "")
+    forced = "f" in letters or "--force" in longs
+    if "D" in letters or (deletes and forced):
+        return ASK, "git branch -D"
+    return PASS, ""
+
+
+def judge(command: str, cwd: str) -> tuple[int, str]:
+    best = (PASS, "")
+    cwd_known: str | None = cwd
+    for argv in shell_commands.runnable_words(command):
+        name = argv[0]
+        plain = shell_commands.plain_name(name)
+        if plain in ("cd", "pushd", "popd"):
+            cwd_known = None
+            continue
+        verdicts = []
+        if plain == "gh" or (
+            name.unsafe and (GH_WORD.search(name.value) or (len(argv) > 1 and argv[1].value in GH_GROUPS | {"api"}))
+        ):
+            verdicts.append(judge_gh(argv))
+        if plain == "rm" or (name.unsafe and RM_WORD.search(name.value)):
+            verdicts.append(judge_rm(argv, cwd_known))
+        if plain == "git":
+            verdicts.append(judge_git(argv))
+        for level, reason in verdicts:
+            if level > best[0]:
+                best = (level, f"{reason}: {' '.join(w.value for w in argv)}")
+            if best[0] == BLOCK:
+                return best
+    return best
+
+
+def ask(reason: str) -> None:
+    print(
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "ask",
+                    "permissionDecisionReason": reason,
+                }
+            },
+            ensure_ascii=True,
+        )
+    )
+
+
+def main() -> int:
+    global shell_commands
+    command = ""
+    try:
+        data = json.load(sys.stdin)
+        if data.get("tool_name") != "Bash":
+            return 0
+        command = data.get("tool_input", {}).get("command", "")
+        if not command:
+            return 0
+        # Imported here so that a missing or broken module asks below instead of passing.
+        import shell_commands
+        shell_commands.start_clock()
+        level, reason = judge(command, data.get("cwd") or os.getcwd())
+        if level == BLOCK:
+            print(BLOCK_GUIDANCE.format(reason=reason), file=sys.stderr)
+            return 2
+        if level == ASK:
+            ask(ASK_GUIDANCE.format(reason=reason))
+        return 0
+    except Exception as e:
+        # A bug must not stop every Bash call, only ones that may run gh, rm or git;
+        # past the depth or time limit, unread text may run them under any spelling.
+        if not re.search(r"gh|rm|git", command) and type(e).__name__ not in ("TooDeep", "OutOfTime"):
+            return 0
+        ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
