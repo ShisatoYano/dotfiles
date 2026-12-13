@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """PreCompact hook (matcher: *) that snapshots uncommitted git changes to disk.
 
+Principles: 原則外
+
 Root cause this guards against: /compact summarizes away the reasoning behind
 in-progress edits (e.g. a debug print added to confirm a bug hypothesis, or a
 temporary test tweak), leaving no record of *why* the working tree looks the

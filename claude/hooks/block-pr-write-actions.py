@@ -3,6 +3,8 @@
 `gh pr merge`, `gh pr review` (any form), `gh pr comment`, plus their raw-API
 equivalents (non-GET `gh api` to repos/*/pulls|issues, GraphQL mutations).
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Exception: these are not blocked but ask the user (permissionDecision "ask",
 which prompts even in auto mode): these POSTs, each run alone (submitting a
 review, replying to review comments, replying in the conversation at

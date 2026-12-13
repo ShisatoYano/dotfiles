@@ -2,6 +2,8 @@
 """SessionStart hook (matcher: compact) that re-surfaces the diff snapshot
 saved by save-diff-before-compact.py right after /compact runs.
 
+Principles: 原則外
+
 PreCompact hook stdout is never added to the transcript, but a SessionStart
 (matcher: compact) hook's stdout IS injected into Claude's context as a
 system reminder. Pairing the two lets Claude know where to grep for the

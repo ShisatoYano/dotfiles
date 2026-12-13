@@ -3,6 +3,8 @@
 runs with a body that shows neither a figure nor a stated reason for having
 none, or creates a PR that is not a draft.
 
+Principles: 原則1「完了と判断できる十分な証拠を出す」, 原則5「失敗はルールではなく仕組みで防ぐ」
+
 Root cause this guards against: PRs went out with only prose about the effect
 of a change, because the figure was never planned, so nothing at PR time
 reminded anyone it was missing. task-workflow decides the evidence when the

@@ -3,6 +3,8 @@
 working-tree changes (git checkout -- <path>, git restore, git reset --hard,
 git stash, git clean -f, git worktree remove --force).
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Root cause this guards against: when Claude saw diffs it hadn't made itself,
 it treated them as unexpected tampering and reverted them — wiping out edits
 the user had made by hand. Uncommitted changes can't be recovered once

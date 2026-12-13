@@ -4,6 +4,8 @@ that can't be taken back: every gh command that is not a read, a recursive
 rm outside the scratchpad, `git branch -D` and `git tag -d`. `gh repo delete`
 is blocked.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Root cause this guards against: the hooks listed the writes to stop one by
 one (gh pr merge/review/comment, git push, ...), so every write nobody had
 listed went through without a prompt: gh issue close, gh repo delete,
