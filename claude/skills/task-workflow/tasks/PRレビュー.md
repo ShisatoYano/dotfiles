@@ -4,7 +4,7 @@
 
 ## 手順
 
-1. メインのセッションが、PR の本文・つながった Issue・差分を`gh pr view`・`gh issue view`・`gh pr diff`で一時ディレクトリのファイルに書き出し、添付を`python3 ~/dotfiles/claude/scripts/pr_attachments.py <owner/repo> <番号> <outdir>`で取り、作業役にローカルのパスで渡す(作業役は gh を使えず、添付の署名付き URL は5分で切れるため)
+1. メインのセッションが、PR の本文・つながった Issue・差分を`gh pr view`・`gh issue view`・`gh pr diff`で一時ディレクトリのファイルに書き出し、添付を`python3 ~/dotfiles/claude/scripts/pr_attachments.py <owner/repo> <番号> <outdir> > <outdir>/attachments.json`で取り(結果の JSON に、どの本文の何の前にあった添付か、取れなかった理由が入る)、その JSON も含めて作業役にローカルのパスで渡す(作業役は gh を使えず、添付の署名付き URL は5分で切れるため)
 2. PR の目的と範囲を、渡された本文・つながった Issue・差分から読む
 3. 差分を目的と範囲に照らして読み、指摘を下書きする
 4. 各指摘に、根拠(path:line、仕様・一次情報)と、再現の手順と出力を付ける
