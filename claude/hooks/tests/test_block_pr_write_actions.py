@@ -138,9 +138,14 @@ PARSER_TRAPS = [
 
 # Risk 2: what the PR skills rely on. (why, expected verdict, command)
 SKILL_PATHS = [
-    ("review POST", "pass", "gh api -X POST repos/o/r/pulls/1/reviews --input /tmp/body.json"),
-    ("thread reply POST", "pass", "gh api -X POST repos/o/r/pulls/1/comments/9/replies -F body=@/tmp/b.md"),
-    ("conversation comment POST", "pass", "gh api -X POST repos/o/r/issues/1/comments -F body=@/tmp/b.md"),
+    ("review POST", "ask", "gh api -X POST repos/o/r/pulls/1/reviews --input /tmp/body.json"),
+    ("thread reply POST", "ask", "gh api -X POST repos/o/r/pulls/1/comments/9/replies -F body=@/tmp/b.md"),
+    ("conversation comment POST", "ask", "gh api -X POST repos/o/r/issues/1/comments -F body=@/tmp/b.md"),
+    ("draft to ready", "ask", "gh pr ready 5 --repo o/r"),
+    ("draft to ready with the number in a variable", "ask", 'gh pr ready "$N"'),
+    ("gh pr review stays blocked", "block", "gh pr review 5 --approve"),
+    ("gh pr comment stays blocked", "block", "gh pr comment 5 --body x"),
+    ("merge without a pin stays blocked", "block", "gh pr merge 5 --squash"),
     (
         "allowed POST chained with another command",
         "block",
@@ -198,7 +203,14 @@ class BlockPrWriteActionsTest(unittest.TestCase):
     def test_string_match_survives_missing_parser(self):
         with tempfile.TemporaryDirectory() as tmp:
             copy = shutil.copy(HOOK, tmp)
-            for command, expected in [(M, "block"), (PIN, "ask"), ("ls", "pass")]:
+            cases = [
+                (M, "block"),
+                (PIN, "ask"),
+                ("gh api -X POST repos/o/r/issues/1/comments -F body=@b.md", "ask"),
+                ("gh pr ready 5", "ask"),
+                ("ls", "pass"),
+            ]
+            for command, expected in cases:
                 with self.subTest(command):
                     self.assertEqual(run_hook(command, copy)[0], expected)
 
