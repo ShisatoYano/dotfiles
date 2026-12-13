@@ -1,6 +1,6 @@
 ---
 name: design
-description: Use before setting the plan for a large piece of work that needs judgment (a new feature, a refactoring, a fix across modules), to read the existing design intent, pick live code to imitate, trace the blast radius and compare options. Judging a finished change is the `reviewer` agent's job.
+description: Use before planning a large piece of work that needs judgment (a new feature, a refactoring, a fix across modules; "設計を考えて", "方針を立てて"), to read the existing design intent, pick live code to imitate, trace the blast radius and compare options. Judging a finished change is the `reviewer` agent's job.
 ---
 
 # Design
