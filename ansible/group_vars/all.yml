@@ -188,6 +188,8 @@ dotfile_links:
     dest: "{{ home_dir }}/.claude/statusline-command.sh"
   - src: "{{ dotfiles_dir }}/claude/skills"
     dest: "{{ home_dir }}/.claude/skills"
+  - src: "{{ dotfiles_dir }}/claude/agents"
+    dest: "{{ home_dir }}/.claude/agents"
   - src: "{{ dotfiles_dir }}/claude/CLAUDE.md"
     dest: "{{ home_dir }}/.claude/CLAUDE.md"
   # Slidev。発表資料そのもの(~/slides)は独立したGitリポジトリなのでdotfilesの管理外に置き、
