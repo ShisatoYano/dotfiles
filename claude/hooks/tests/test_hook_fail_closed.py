@@ -19,8 +19,6 @@ from hook_runner import HOOKS_DIR, bash, run_hook
 HOOKS = [
     ("block-git-push.py", "block"),
     ("block-discard-changes.py", "block"),
-    ("ask-branch-checkout.py", "ask"),
-    ("ask-worktree-creation.py", "ask"),
 ]
 GIT_COMMANDS = ["git status", "cd repo && git log"]
 OTHER_COMMANDS = ["ls", "echo hi"]
@@ -78,8 +76,6 @@ class FailClosedTest(unittest.TestCase):
         # $'\ud800' decodes to a lone surrogate, which a non-ASCII-escaping print can't write.
         for hook, command in [
             ("block-git-push.py", "git -c a.b=$'\\ud800' push origin feat"),
-            ("ask-branch-checkout.py", "git -c a.b=$'\\ud800' switch feat"),
-            ("ask-worktree-creation.py", "git -c a.b=$'\\ud800' worktree add ../wt"),
         ]:
             with self.subTest(hook=hook):
                 self.assertEqual(run_hook(os.path.join(HOOKS_DIR, hook), bash(command, self.dir), self.dir), "ask")

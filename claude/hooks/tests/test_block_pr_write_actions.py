@@ -175,26 +175,6 @@ SKILL_PATHS = [
     ("gh pr view", "pass", "gh pr view 5 --json title"),
     ("gh pr diff", "pass", "gh pr diff 5 --repo o/r"),
     ("gh pr checks", "pass", "gh pr checks 5 --repo o/r"),
-    (
-        "per-PR reads through pr-scope.sh",
-        "pass",
-        "bash ~/dotfiles/claude/scripts/pr-scope.sh since-review o/r 1",
-    ),
-    (
-        "per-PR reads through pr-scope.sh: pr-status",
-        "pass",
-        "bash ~/dotfiles/claude/scripts/pr-scope.sh pr-status o/r 1",
-    ),
-    (
-        "per-PR reads through pr-scope.sh: pr-size",
-        "pass",
-        "bash ~/dotfiles/claude/scripts/pr-scope.sh pr-size o/r 1",
-    ),
-    (
-        "per-PR reads through pr-scope.sh: rereview",
-        "pass",
-        "bash ~/dotfiles/claude/scripts/pr-scope.sh rereview o/r 1",
-    ),
     ("GET with a pipe inside --jq", "pass", "gh api repos/o/r/pulls/1/comments --jq '.[] | .body'"),
     ("GET with a glob-like query string", "pass", "gh api repos/o/r/issues?state=open --jq '.[].number'"),
 ]

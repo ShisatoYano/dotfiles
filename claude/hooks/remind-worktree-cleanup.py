@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stop hook that sends Claude back to clean up git worktrees it created in
-this session (recorded by ask-worktree-creation.py) but left behind.
+this session (as recorded under STATE_DIR) but left behind.
 
 Each recorded worktree is reminded about once, then dropped from the record:
 if the user decided to keep it, later turns are not nagged again. Dropping

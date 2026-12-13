@@ -67,16 +67,11 @@ class ConfigSyntaxTest(unittest.TestCase):
     def test_current_files_pass(self):
         for name, files, check in [
             ("json", json_files(REPO), json_problems),
-            ("agents", agent_files(REPO), agent_problems),
         ]:
             with self.subTest(name):
                 # No files would mean the lookup broke, not that every file is clean.
                 self.assertGreater(len(files), 0)
                 self.assertEqual(check(files, REPO), [])
-
-    def test_json_files_are_found_in_subdirectories(self):
-        # git's pathspec * crosses /, so claude/roles/*.json is picked up without listing it.
-        self.assertIn(os.path.join(REPO, "claude", "roles", "worker.json"), json_files(REPO))
 
     def write(self, repo, rel, text):
         path = os.path.join(repo, rel)

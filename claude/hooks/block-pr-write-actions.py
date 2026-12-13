@@ -4,9 +4,9 @@
 equivalents (non-GET `gh api` to repos/*/pulls|issues, GraphQL mutations).
 
 Exception: these are not blocked but ask the user (permissionDecision "ask",
-which prompts even in auto mode): the POSTs that `pr-workflow` sends itself,
-each run alone (submitting a review, replying to review comments, replying in
-the conversation at issues/<n>/comments), `gh pr ready` and
+which prompts even in auto mode): these POSTs, each run alone (submitting a
+review, replying to review comments, replying in the conversation at
+issues/<n>/comments), `gh pr ready` and
 `gh pr merge --match-head-commit <sha>`. Without that flag a merge is blocked
 so a push after the merge check can't slip into the merge. `gh pr ready` whose
 last --undo is true (back to draft, which can be undone) passes; when the
