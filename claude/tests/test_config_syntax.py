@@ -1,8 +1,10 @@
-"""Syntax checks for claude/: every tracked *.json parses.
+"""Syntax checks for claude/: every tracked *.json parses, and every agent
+definition has a frontmatter whose name matches its file and a description.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
+import glob
 import json
 import os
 import subprocess
@@ -60,6 +62,7 @@ class ConfigSyntaxTest(unittest.TestCase):
     def test_current_files_pass(self):
         for name, files, check in [
             ("json", json_files(REPO), json_problems),
+            ("agents", sorted(glob.glob(os.path.join(REPO, "claude", "agents", "*.md"))), agent_problems),
         ]:
             with self.subTest(name):
                 # No files would mean the lookup broke, not that every file is clean.

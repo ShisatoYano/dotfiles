@@ -11,6 +11,7 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 | `skills/<名前>/SKILL.md` | 手順(いつ・何をするか) | 増減する観点・判定基準 | 利用者が `/名前` で、またはSkillツールで呼ぶ(`~/.claude/skills` へリンク) |
 | `skills/<名前>/references/` | そのスキルの手順だけの具体(書式、ブリーフ、判定表、外部サービスの操作) | 原則の書き直し | SKILL.md から参照する。他のスキルからは持ち主のパスで指す |
 | `skills/synced/`・`skills/.trash/` | claude.ai から同期されるスキルと、Claude Code の退避先(どちらも `.gitignore` 済み) | 手で書くスキル | Claude Code が置く |
+| `agents/<名前>.md` | サブエージェントの定義(作業役 `worker`、レビュー役 `reviewer`)。役割、使えるツール、決まり、返すもの | 呼び出し側の手順 | Agentツールの `subagent_type` で起動する(`~/.claude/agents` へリンク) |
 | `hooks/` | `settings.json` から配線され、Claude Code のイベント(ツール実行の前後・セッション開始・圧縮・停止など)で走るスクリプトと、その補助モジュール。そのテストは `hooks/tests/` | 文書の lint | `settings.json` から実行される。テストは `python3 -m unittest discover -s claude/hooks/tests` |
 | `tests/` | 文書の lint、設定の構文、`scripts/` のテスト | hook のテスト | `python3 -m unittest discover -s claude/tests` |
 | `scripts/` | スキル・guides・wezterm から実行する道具と、手で実行する道具 | スキルの手順そのもの | `~/dotfiles/claude/scripts/<名前>` の絶対パスで実行する |
@@ -30,7 +31,7 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 
 ## スキル間の流れ
 
-実線は呼び出し(相手の節を使う)。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
+実線は呼び出し(相手の節を使う)。点線は、まだ `task-workflow` の手順から呼んでいない使い道。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
 
 ```mermaid
 flowchart LR
@@ -38,6 +39,9 @@ flowchart LR
   reflect["reflect (手動)"] -->|"承認した案を1タスクに"| tw
   tw -->|"確認の方針、実機テストフロー"| test["testing-workflow"]
   tw -->|"進捗の記録・完了 (出どころがnotion)"| notion["notion-task-workflow"]
+  tw -.->|"方針を立てる前"| design["design"]
+  tw -.->|"作業・修正 (毎回新しく起動)"| worker["worker (エージェント)"]
+  tw -.->|"レビュー・再レビュー (同じエージェントに SendMessage)"| reviewer["reviewer (エージェント)"]
 ```
 
 PRは `task-workflow` の「成果物の提出」で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `notion-task-workflow` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。
