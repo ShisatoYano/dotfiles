@@ -13,15 +13,20 @@ the list is turned around: only reads pass, and anything else asks, a gh
 subcommand added later included.
 
 gh passes when it reads: a known group (pr, issue, run, repo, ...) with
-view, list, ls, diff, checks, status, download, watch, clone, checkout, get,
-check, verify, field-list or item-list; search, status, version, help and
-completion; gh alone or a group without an action (help). gh api passes for
-a GET (-X/--method GET, or none and no -f/-F/--field/--raw-field/--input,
-which make gh send a POST) and for a graphql query that is not a mutation
-and is written out (not -F query=@file, $(...) or --input). Anything else
-asks, and so does a gh whose group or action, or a word before them, is
-built from an expansion, glob or braces, and a gh api with a word that word
-splitting or braces may turn into flags (an endpoint in quotes, as in
+view, list, ls, diff, checks, status, download, watch, checkout, get,
+check, verify, field-list or item-list, and repo clone and gist clone (gh
+label clone writes labels); search, status, version, help and completion;
+gh alone or a group without an action (help). gh api passes for a GET
+(-X/--method GET, or none and no -f/-F/--field/--raw-field/--input, which
+make gh send a POST) and for a graphql query that is not a mutation and is
+written out (not -F query=@file, $(...) or --input); graphql is the endpoint
+graphql or /graphql, or a URL whose path is /graphql or /api/graphql, not a
+REST path ending in /graphql. Anything else asks, and so does a gh whose
+group or action, or a word before them, is built from an expansion, glob or
+braces, a gh with a flag before the action other than -R/--repo, -h/--help
+and --version (cobra reads any other --flag or -x as taking the next word,
+so gh --title search pr edit runs pr edit), and a gh api with a word that
+word splitting or braces may turn into flags (an endpoint in quotes, as in
 "repos/$R/pulls", is read). A command word built from an expansion is taken
 as gh when it spells gh or a gh group follows it.
 
@@ -31,16 +36,24 @@ and gh pr ready/merge/review/comment (block-pr-write-actions.py). A gh api
 write to a pull request or issue asks here too; block-pr-write-actions.py
 blocks the ones it doesn't allow, and a block wins over an ask.
 
-rm with -r/-R/--recursive (alone or in a group such as -rf) passes only when
+rm with -r/-R/--recursive (alone, in a group such as -rf, or --recursive cut
+to a prefix such as --rec, which GNU rm takes) passes only when
 every target is under /tmp/claude-<uid>/ (the scratchpad), after symlinks
 and .. are resolved; a relative target is read from the hook's cwd unless a
 cd, pushd or popd comes first. It asks when a target or flag is built from
 an expansion, glob or braces (a word before -- that starts with one may be
--r), and when there is no target (xargs rm -rf adds them from its input).
+-r), and when there is no target (xargs rm -rf adds them from its input). A
+command word built from an expansion ($RM, $X) is judged as rm when it
+spells rm or gets a recursive flag.
 
 git branch asks with -D, or -d/--delete with -f/--force; git tag with
--d/--delete. (git worktree remove --force is blocked by
-block-discard-changes.py.)
+-d/--delete. A long option counts in any prefix git's parse-options takes
+(--del, --forc); a prefix of several options (--fo: --force or --format)
+makes git fail, so it doesn't count. A git subcommand built from an
+expansion asks when word splitting may build it (git $SUB), or when -d, -D
+or --delete follows ("$SUB" may be branch or tag), and so does a command
+word built from an expansion that is followed by those ($GIT branch -D).
+(git worktree remove --force is blocked by block-discard-changes.py.)
 
 Commands are read the way bash runs them (shell_commands.runnable_words:
 subshells, braces, &, wrappers such as env, xargs, sh -c and $(...)
@@ -80,13 +93,18 @@ GH_GROUPS = {
     "agent-task", "preview",
 }
 GH_READ_ACTIONS = {
-    "view", "list", "ls", "diff", "checks", "status", "download", "watch", "clone",
+    "view", "list", "ls", "diff", "checks", "status", "download", "watch",
     "checkout", "get", "check", "verify", "field-list", "item-list",
 }
+# clone reads only where it copies to this machine; gh label clone writes labels.
+GH_GROUP_READ_ACTIONS = {"repo": {"clone"}, "gist": {"clone"}}
 GH_READ_TOP = {"search", "status", "version", "help", "completion"}
 # Judged by ask-pr-evidence.py (create/new) and block-pr-write-actions.py (the rest).
 PR_LEFT_TO_OTHERS = {"create", "new", "ready", "merge", "review", "comment"}
 GH_GLOBAL_VALUE = {"-R", "--repo"}
+# Flags cobra knows take no value; any other flag before the action takes the next word.
+GH_BOOL = {"-h", "--help"}
+GH_ROOT_BOOL = GH_BOOL | {"--version"}
 
 # gh api's value-taking flags (-i is --include, a boolean).
 API_SHORT_VALUE = set("XfFHpqtR")
@@ -97,6 +115,27 @@ MUTATION = re.compile(r"\bmutation\b")
 # git branch / git tag flags that take a value, so a group stops at them.
 BRANCH_VALUE = set("u")
 TAG_VALUE = set("muF")
+# Long options of git branch / git tag (git 2.43, --git-completion-helper-all), which
+# parse-options also takes abbreviated when the prefix names only one of them.
+BRANCH_LONGS = {
+    "verbose", "quiet", "track", "set-upstream", "set-upstream-to", "unset-upstream", "color",
+    "remotes", "contains", "no-contains", "with", "without", "abbrev", "all", "delete", "move",
+    "omit-empty", "copy", "list", "show-current", "create-reflog", "edit-description", "force",
+    "merged", "no-merged", "column", "sort", "points-at", "ignore-case", "recurse-submodules",
+    "format", "no-verbose", "no-quiet", "no-track", "no-set-upstream", "no-set-upstream-to",
+    "no-unset-upstream", "no-color", "no-abbrev", "no-delete", "no-move", "no-omit-empty",
+    "no-copy", "no-list", "no-show-current", "no-create-reflog", "no-edit-description",
+    "no-force", "no-column", "no-sort", "no-points-at", "no-ignore-case",
+    "no-recurse-submodules", "no-format",
+}
+TAG_LONGS = {
+    "list", "delete", "verify", "annotate", "message", "file", "edit", "sign", "cleanup",
+    "local-user", "force", "create-reflog", "column", "contains", "no-contains", "with",
+    "without", "merged", "no-merged", "omit-empty", "sort", "points-at", "format", "color",
+    "ignore-case", "no-annotate", "no-file", "no-edit", "no-sign", "no-cleanup",
+    "no-local-user", "no-force", "no-create-reflog", "no-column", "no-omit-empty", "no-sort",
+    "no-points-at", "no-format", "no-color", "no-ignore-case",
+}
 GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
                     "--super-prefix", "--config-env"}
 
@@ -124,11 +163,19 @@ def judge_gh(argv: list) -> tuple[int, str]:
         if value == "--":
             return ASK, "gh subcommand after --"
         if value.startswith("-") and value != "-":
-            if value in GH_GLOBAL_VALUE and i < len(args):
-                if args[i].unsafe or args[i].injects:
-                    return ASK, "gh subcommand built from an expansion"
-                i += 1
-            continue
+            if value in GH_GLOBAL_VALUE:
+                if i < len(args):
+                    if args[i].unsafe or args[i].injects:
+                        return ASK, "gh subcommand built from an expansion"
+                    i += 1
+                continue
+            # --repo=o/r and -Ro/r carry their value; cobra takes no word after them.
+            if value.startswith("--repo=") or (value.startswith("-R") and len(value) > 2):
+                continue
+            if value in (GH_BOOL if positional else GH_ROOT_BOOL):
+                continue
+            # cobra reads any other --flag or -x as taking the next word, which may be a subcommand.
+            return ASK, f"gh flag before the subcommand may take it as a value: {value}"
         positional.append(value)
         if positional[0] in GH_READ_TOP or positional[0] == "api":
             break
@@ -148,7 +195,7 @@ def judge_gh(argv: list) -> tuple[int, str]:
         return BLOCK, "gh repo delete"
     if group == "pr" and action in PR_LEFT_TO_OTHERS:
         return PASS, ""
-    if action in GH_READ_ACTIONS:
+    if action in GH_READ_ACTIONS or action in GH_GROUP_READ_ACTIONS.get(group, ()):
         return PASS, ""
     return ASK, f"gh {group} {action}"
 
@@ -195,10 +242,12 @@ def judge_api(args: list) -> tuple[int, str]:
     if not positional:
         return PASS, ""  # gh api without an endpoint only fails
     endpoint = positional[0].value
-    path = re.split(r"[?#]", re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/]*", "", endpoint), 1)[0].strip("/")
+    url = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]*", endpoint)
+    path = re.split(r"[?#]", endpoint[url.end():] if url else endpoint, 1)[0].strip("/")
     fields = [(text, word) for name, text, word in flags if name in ("field", "raw-field")]
     has_input = any(name == "input" for name, _, _ in flags)
-    if path == "graphql" or path.endswith("/graphql"):
+    # graphql, /graphql, or a URL to it (https://api.github.com/graphql, https://<host>/api/graphql).
+    if path == "graphql" or (url and path == "api/graphql"):
         if has_input:
             return ASK, "gh api graphql --input"
         for text, word in fields:
@@ -220,6 +269,23 @@ def judge_api(args: list) -> tuple[int, str]:
     return ASK, f"gh api {method} {endpoint}"
 
 
+def rm_recursive(value: str) -> bool:
+    """Whether an rm argument turns on -r: -r/-R in a group, or --recursive
+    abbreviated to any prefix (GNU rm takes --rec; no other option starts with r)."""
+    if value.startswith("--"):
+        return len(value) > 2 and "recursive".startswith(value[2:])
+    return value.startswith("-") and value != "-" and ("r" in value or "R" in value)
+
+
+def has_rm_recursive(args: list) -> bool:
+    for word in args:
+        if word.value == "--":
+            return False
+        if rm_recursive(word.value):
+            return True
+    return False
+
+
 def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
     recursive, targets, i = False, [], 1
     while i < len(argv):
@@ -230,10 +296,8 @@ def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
             break
         if may_be_flag(word):
             return ASK, "rm argument may become flags"
-        if value.startswith("--"):
-            recursive = recursive or value == "--recursive"
-        elif value.startswith("-") and value != "-":
-            recursive = recursive or "r" in value or "R" in value
+        if value.startswith("-") and value != "-":
+            recursive = recursive or rm_recursive(value)
         else:
             targets.append(word)
     if not recursive:
@@ -254,33 +318,54 @@ def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
     return PASS, ""
 
 
+def long_option(value: str, options: set) -> str | None:
+    """The option a --word names in git's parse-options: itself, or the one
+    option it is a prefix of (an ambiguous prefix makes git fail)."""
+    name = value[2:].partition("=")[0]
+    if name in options:
+        return name
+    matches = [o for o in options if o.startswith(name)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def judge_git(argv: list) -> tuple[int, str]:
     i = 1
     while i < len(argv) and argv[i].value.startswith("-"):
         value = argv[i].value
         i += 2 if value in GIT_GLOBAL_VALUE else 1
-    if i >= len(argv) or argv[i].value not in ("branch", "tag"):
+    if i >= len(argv):
         return PASS, ""
-    sub, args = argv[i].value, argv[i + 1 :]
-    value_letters = BRANCH_VALUE if sub == "branch" else TAG_VALUE
+    if argv[i].injects:
+        return ASK, "git subcommand that word splitting may build"
+    if argv[i].unsafe:
+        sub = ""  # an expansion decides it: judged as branch or tag, whichever deletes
+    elif argv[i].value in ("branch", "tag"):
+        sub = argv[i].value
+    else:
+        return PASS, ""
+    args = argv[i + 1 :]
+    value_letters = {"branch": BRANCH_VALUE, "tag": TAG_VALUE}.get(sub, set())
+    longs_of = [BRANCH_LONGS] if sub == "branch" else [TAG_LONGS] if sub == "tag" else [BRANCH_LONGS, TAG_LONGS]
     letters, longs = "", set()
     for word in args:
         value = word.value
         if value == "--":
             break
         if may_be_flag(word):
-            return ASK, f"git {sub} argument may become flags"
+            return ASK, f"git {sub or '<expansion>'} argument may become flags"
         if value.startswith("--"):
-            longs.add(value.partition("=")[0])
+            longs.update(long_option(value, options) for options in longs_of)
         elif value.startswith("-") and value != "-":
             for c in value[1:]:
                 letters += c
                 if c in value_letters:
                     break  # the rest of the group is the flag's value
-    deletes = "d" in letters or "--delete" in longs
+    deletes = "d" in letters or "delete" in longs
+    if not sub:
+        return (ASK, "git subcommand from an expansion with -d/-D") if deletes or "D" in letters else (PASS, "")
     if sub == "tag":
         return (ASK, "git tag -d") if deletes else (PASS, "")
-    forced = "f" in letters or "--force" in longs
+    forced = "f" in letters or "force" in longs
     if "D" in letters or (deletes and forced):
         return ASK, "git branch -D"
     return PASS, ""
@@ -300,9 +385,11 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
             name.unsafe and (GH_WORD.search(name.value) or (len(argv) > 1 and argv[1].value in GH_GROUPS | {"api"}))
         ):
             verdicts.append(judge_gh(argv))
-        if plain == "rm" or (name.unsafe and RM_WORD.search(name.value)):
+        # A name built from an expansion ($RM, $X) is taken as rm when it gets a
+        # recursive flag, and judged as git: that asks only for branch/tag deletes.
+        if plain == "rm" or (name.unsafe and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
             verdicts.append(judge_rm(argv, cwd_known))
-        if plain == "git":
+        if plain == "git" or name.unsafe:
             verdicts.append(judge_git(argv))
         for level, reason in verdicts:
             if level > best[0]:

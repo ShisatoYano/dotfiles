@@ -64,6 +64,8 @@ BLOCKED = [
     ("worktree remove --force", "git worktree remove --force wt"),
     ("worktree remove -f", "git worktree remove -f wt"),
     ("worktree remove -f after the path", "git worktree remove wt -f"),
+    ("worktree remove --forc, an abbreviation git takes", "git worktree remove --forc /x"),
+    ("worktree remove --f, an abbreviation git takes", "git worktree remove --f wt"),
 ]
 
 # Commands that leave the working tree alone. (why, command)

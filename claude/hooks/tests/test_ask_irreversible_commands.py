@@ -91,6 +91,35 @@ ASKED = [
     ("branch -df", "git branch -df foo"),
     ("branch -D after git -C", "git -C repo branch -D foo"),
     ("tag --delete", "git tag --delete v1"),
+    # A flag cobra doesn't know takes the next word as its value, so the subcommand comes after it.
+    ("unknown flag before the group eats search", "gh --comment search issue close 1"),
+    ("unknown flag before the group eats search, pr", "gh --title search pr edit 1"),
+    ("unknown short flag before the group eats status", "gh -t status issue create -b x"),
+    ("unknown flag before the group eats help", "gh --body help issue comment 1"),
+    ("unknown flag before api eats version", "gh --template version api -X DELETE repos/o/r/git/refs/heads/x"),
+    ("unknown flag between group and action eats view", "gh pr --title view edit 1"),
+    ("unknown flag between group and action eats list", "gh issue --comment list close 1"),
+    ("unknown flag between group and action eats get", "gh config --host get set editor nano"),
+    # GNU rm and git's parse-options take a long option cut to a prefix only it has.
+    ("rm --rec", "rm --rec /home/yano/x"),
+    ("rm --recur -f", "rm --recur -f /home/yano/x"),
+    ("branch --del --forc", "git branch --del --forc b1"),
+    ("branch --delete --forc", "git branch --delete --forc b1"),
+    ("branch --del -f", "git branch --del -f b1"),
+    ("tag --del", "git tag --del v1"),
+    ("tag --dele", "git tag --dele v1"),
+    # Only the real graphql endpoint is read as GraphQL.
+    ("api DELETE of a ref named graphql", "gh api -X DELETE repos/o/r/git/refs/heads/graphql"),
+    ("api PATCH of a ref named graphql", "gh api -X PATCH repos/o/r/git/refs/heads/graphql -f sha=abc -F force=true"),
+    ("api DELETE of a label named graphql", "gh api -X DELETE repos/o/r/labels/graphql"),
+    # A command name built from an expansion.
+    ("rm named by a variable", "$RM -rf /x"),
+    ("rm named by an assigned variable", "X=rm; $X -rf /home/yano/x"),
+    ("git named by a variable", "$GIT branch -D x"),
+    ("git named by an assigned variable", "G=git; $G branch -D x"),
+    ("git subcommand from a variable with -D", "git $SUB -D x"),
+    ("git subcommand that word splitting may build", "git $SUB x"),
+    ("label clone overwrites this repo's labels", "gh label clone other/repo --force"),
 ]
 
 BLOCKED = [
@@ -147,6 +176,19 @@ PASSED = [
     ("tag -m whose message starts with d", "git tag -a v1 -md"),
     ("branch -D only in a commit message", "git commit -m 'git branch -D foo'"),
     ("not gh, rm or git", "ls -la"),
+    ("--repo before the group", "gh --repo o/r issue list"),
+    ("--repo= before the group", "gh --repo=o/r issue list"),
+    ("--help before the group", "gh --help"),
+    ("graphql query, written out", "gh api graphql -f query='query{viewer{login}}'"),
+    ("graphql query to the full URL", "gh api https://api.github.com/graphql -f query='query{viewer{login}}'"),
+    ("api GET of pull comments", "gh api repos/o/r/pulls/1/comments"),
+    ("branch --list", "git branch --list"),
+    ("tag --list", "git tag --list"),
+    ("branch --d with an ambiguous --fo, which git refuses", "git branch --d --fo b1"),
+    ("rm --verbose, not recursive", "rm --verbose file"),
+    ("gist clone copies to this machine", "gh gist clone abc"),
+    ("a variable command without rm or git flags", '$EDITOR "$F"'),
+    ("git subcommand from a quoted variable without -d/-D", 'git "$SUB" --stat'),
 ]
 
 
