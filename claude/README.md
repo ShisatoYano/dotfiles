@@ -15,7 +15,7 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 | `agents/<名前>.md` | サブエージェントの定義(作業役 `worker`、レビュー役 `reviewer`)。役割、使えるツール、決まり、返すもの | 呼び出し側の手順 | Agentツールの `subagent_type` で起動する(`~/.claude/agents` へリンク) |
 | `hooks/` | `settings.json` から配線され、Claude Code のイベント(ツール実行の前後・セッション開始・圧縮・停止など)で走るスクリプトと、その補助モジュール。そのテストは `hooks/tests/` | 文書の lint | `settings.json` から実行される。テストは `python3 -m unittest discover -s claude/hooks/tests` |
 | `tests/` | 文書の lint、設定の構文、`scripts/` のテスト | hook のテスト | `python3 -m unittest discover -s claude/tests` |
-| `scripts/` | スキル・guides・wezterm から実行する道具と、手で実行する道具 | スキルの手順そのもの | `~/dotfiles/claude/scripts/<名前>` の絶対パスで実行する |
+| `scripts/` | スキル・エージェントから実行する道具と、手で実行する道具 | スキルの手順そのもの | `~/dotfiles/claude/scripts/<名前>` の絶対パスで実行する |
 | `settings.json`・`statusline-command.sh` | Claude Code の設定とステータスライン | | `~/.claude` へリンクし、Claude Code が読む |
 | `README.md` | この地図 | | `claude/` の置き場所を決める・足すときに読む |
 
