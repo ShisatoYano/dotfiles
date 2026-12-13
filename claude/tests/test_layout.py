@@ -1,8 +1,9 @@
 """Tests that claude/ stays as claude/README.md maps it: every tracked top-level
 entry and every kind of folder inside a skill has a row in the README's table, and
 every top-level row exists; the paths written in the Markdown files other than
-SKILL.md exist (SKILL.md has its own lint); and every file under a skill's
-references/ or tasks/ is referred to from some Markdown file.
+SKILL.md exist (SKILL.md has its own lint); every file under a skill's
+references/ or tasks/ is referred to from some Markdown file; and the nodes of the
+README's flow diagram are the tracked skills and agents, no more and no fewer.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -91,6 +92,31 @@ def path_problems(path: str, repo: str) -> list[str]:
     return problems
 
 
+MERMAID = re.compile(r"^```mermaid\n(.*?)^```", re.M | re.S)
+FLOW_NODE = re.compile(r'[\w-]+\["([^"]+)"\]')
+# A note after the name, as in "reflect (手動)", is not part of the name.
+NODE_NOTE = re.compile(r"\s*\([^)]*\)")
+
+
+def flow_problems(repo: str) -> list[str]:
+    """Skills and agents missing from the README's flow diagram, and nodes in it that have no skill or agent."""
+    with open(os.path.join(repo, "claude", "README.md"), encoding="utf-8") as f:
+        text = f.read()
+    diagram = MERMAID.search(text)
+    nodes = {NODE_NOTE.sub("", label).strip() for label in FLOW_NODE.findall(diagram.group(1) if diagram else "")}
+    # skills/synced/ and skills/.trash/ are not tracked, so their skills are not counted.
+    real = {}
+    for f in tracked(repo):
+        parts = f.split("/")
+        if len(parts) == 3 and parts[0] == "skills" and parts[2] == "SKILL.md":
+            real[parts[1]] = f
+        elif len(parts) == 2 and parts[0] == "agents" and f.endswith(".md"):
+            real[parts[1][:-len(".md")]] = f
+    problems = [f"claude/{real[name]} has no node in the flow of claude/README.md" for name in sorted(real.keys() - nodes)]
+    problems += [f"claude/README.md has a node for {name} in the flow, which does not exist" for name in sorted(nodes - real.keys())]
+    return problems
+
+
 # A path into some skill's references/ or tasks/, so that skill's file is not taken for this one's.
 SKILL_REFERENCE_PATH = re.compile(r"skills/[\w-]+/(?:references|tasks)/[^\s`'\")]+")
 
@@ -133,11 +159,13 @@ class LayoutTest(unittest.TestCase):
             with self.subTest(os.path.relpath(path, REPO)):
                 self.assertEqual(path_problems(path, REPO), [])
         self.assertEqual(orphan_references(REPO), [])
+        self.assertEqual(flow_problems(REPO), [])
 
     README = (
         "# claude/\n\n## 置き場所\n\n| 置き場所 | 置くもの |\n| --- | --- |\n"
         "| `README.md` | 地図 |\n| `CLAUDE.md` | 指示 |\n| `guides/` | 規定 |\n| `skills/<名前>/SKILL.md` | 手順 |\n"
-        "| `skills/<名前>/references/` | 具体 |\n\n## 次の節\n\n| `ignored/` | x |\n"
+        "| `skills/<名前>/references/` | 具体 |\n\n### 流れ\n\n```mermaid\nflowchart LR\n"
+        '  a["a"] -->|"呼ぶ"| b["b (手動)"]\n```\n\n## 次の節\n\n| `ignored/` | x |\n'
     )
     FILES = {
         "claude/CLAUDE.md": "See `~/dotfiles/claude/guides/style.md`.\n",
@@ -149,7 +177,7 @@ class LayoutTest(unittest.TestCase):
     }
 
     def run_sample(self, change=None, remove=()):
-        """The three checks on a sample repository with FILES, changed by `change` and without `remove`."""
+        """The four checks on a sample repository with FILES, changed by `change` and without `remove`."""
         files = {**self.FILES, "claude/README.md": self.README, **(change or {})}
         with tempfile.TemporaryDirectory() as repo:
             for rel, text in files.items():
@@ -160,7 +188,7 @@ class LayoutTest(unittest.TestCase):
                     f.write(text)
             subprocess.run(["git", "init", "-q", repo], check=True)
             subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
-            found = layout_problems(repo) + orphan_references(repo)
+            found = layout_problems(repo) + orphan_references(repo) + flow_problems(repo)
             for path in doc_files(repo):
                 found += path_problems(path, repo)
             return found
@@ -176,6 +204,8 @@ class LayoutTest(unittest.TestCase):
             ("a stale path in a guide", {"claude/CLAUDE.md": "See `~/dotfiles/claude/rules/style.md`.\n"}, (), "rules/style.md does not exist"),
             ("a missing reference named in a reference", {"claude/skills/a/references/x.md": "Then `references/z.md`.\n"}, (), "references/z.md does not exist"),
             ("a cross-skill reference to a missing file", {"claude/CLAUDE.md": "Use `a`の`references/q.md`.\n"}, (), "`a`の`references/q.md` does not exist"),
+            ("a skill missing from the flow", {"claude/README.md": self.README.replace(' -->|"呼ぶ"| b["b (手動)"]', "")}, (), "claude/skills/b/SKILL.md has no node"),
+            ("a node with no skill behind it", {"claude/README.md": self.README.replace('b["b (手動)"]', 'b["b (手動)"]\n  a --> gone["gone"]')}, (), "node for gone in the flow"),
             ("a reference nobody names", {}, ("claude/skills/a/references/x.md",), None),
         ]
         for label, change, remove, expected in cases:
@@ -222,6 +252,15 @@ class LayoutTest(unittest.TestCase):
         # b's own references/x.md is not named by a's `references/x.md`.
         found = self.run_sample({"claude/skills/b/references/x.md": "B.\n"})
         self.assertEqual(found, ["claude/skills/b/references/x.md is referred to from nowhere"])
+
+    def test_the_flow_counts_agents_too(self):
+        # An agent is a node like a skill; its row in the table is a separate check.
+        agents_row = "| `agents/<名前>.md` | 定義 |\n"
+        readme = self.README.replace("| `README.md` | 地図 |\n", "| `README.md` | 地図 |\n" + agents_row)
+        agent = {"claude/agents/worker.md": "W.\n", "claude/README.md": readme}
+        self.assertEqual(self.run_sample(agent), ["claude/agents/worker.md has no node in the flow of claude/README.md"])
+        drawn = readme.replace('b["b (手動)"]', 'b["b (手動)"]\n  a --> worker["worker (エージェント)"]')
+        self.assertEqual(self.run_sample({**agent, "claude/README.md": drawn}), [])
 
 
 if __name__ == "__main__":
