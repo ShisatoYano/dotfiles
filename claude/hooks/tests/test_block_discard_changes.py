@@ -61,6 +61,9 @@ BLOCKED = [
     ("stash in a heredoc piped to bash -", "cat <<'EOF' | bash -\ngit stash\nEOF"),
     ("reset in a heredoc sudo -s reads", "sudo -s <<'EOF'\ngit reset --hard HEAD~1\nEOF"),
     ("stash after an arithmetic command's <<", '((x = 1<<2))\ngit stash'),
+    ("worktree remove --force", "git worktree remove --force wt"),
+    ("worktree remove -f", "git worktree remove -f wt"),
+    ("worktree remove -f after the path", "git worktree remove wt -f"),
 ]
 
 # Commands that leave the working tree alone. (why, command)
@@ -76,6 +79,8 @@ PASSED = [
     ("discard command in a heredoc piped to grep, not a shell", "cat <<'EOF' | grep reset\ngit reset --hard\nEOF"),
     ("reset without --hard", "git reset HEAD file.txt"),
     ("stash list is read-only", "git stash list"),
+    ("worktree remove refuses a dirty worktree without --force", "git worktree remove wt"),
+    ("worktree add", "git worktree add -f ../wt feat"),
     ("the words after echo, not git", "echo reset --hard"),
     ("stash show is read-only", "git stash show"),
     ("clean dry run", "git clean -n"),
