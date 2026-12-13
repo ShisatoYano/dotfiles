@@ -141,10 +141,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/remind-worktree-cleanup.py"
-          },
-          {
-            "type": "command",
             "command": "bash ~/dotfiles/claude/hooks/wezterm-tab-state.sh resume"
           },
           {

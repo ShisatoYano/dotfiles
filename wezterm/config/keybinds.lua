@@ -1,7 +1,6 @@
 local wezterm = require("wezterm")
 local tab_title = require("config.tab_title")
 local theme = require("config.theme")
-local pr_status = require("config.pr_status")
 local M = {}
 
 -- Key table of mode label
@@ -29,10 +28,6 @@ wezterm.on("update-right-status", function(window, pane)
       { Attribute = { Intensity = "Bold" } },
       { Text = "  " .. label .. "  " },
     })
-  end
-
-  for _, segment in ipairs(pr_status.segments(pane, colors)) do
-    table.insert(segments, segment)
   end
 
   local formatted = {}
