@@ -8,7 +8,9 @@ which prompts even in auto mode): the POSTs that `pr-workflow` sends itself,
 each run alone (submitting a review, replying to review comments, replying in
 the conversation at issues/<n>/comments), `gh pr ready` and
 `gh pr merge --match-head-commit <sha>`. Without that flag a merge is blocked
-so a push after the merge check can't slip into the merge.
+so a push after the merge check can't slip into the merge. `gh pr ready` whose
+last --undo is true (back to draft, which can be undone) passes; when the
+argument check can't run, every `gh pr ready` asks.
 Every other write (API merge, edit, close, dismiss, resolve thread, ...) stays
 with the user; this hook makes that boundary a hard system-level guarantee
 instead of relying solely on Skill prose.
@@ -177,6 +179,8 @@ MERGE_LONG = {"subject", "body", "body-file", "author-email", "match-head-commit
 ANY_LONG = API_LONG | MERGE_LONG | {"json", "color", "interval"}
 
 HEX_SHA = re.compile(r"[0-9a-f]{7,40}")
+# Values strconv.ParseBool reads as true, which pflag uses for --undo=<value>.
+TRUE_VALUES = {"1", "t", "T", "true", "TRUE", "True"}
 PR_SEGMENT = re.compile(r"(?:^|/)(?:pulls|issues)(?:[/?#]|$)")
 ALLOWED_ENDPOINT = re.compile(
     r"repos/[^/]+/[^/]+/"
@@ -369,7 +373,7 @@ def judge_gh(args: list[Word], start: int, injects: bool, alone: bool, via_xargs
     if action.value in ("review", "comment"):
         return BLOCK, f"gh pr {action.value}"
     if action.value == "ready":
-        return ASK, ""
+        return (PASS, "") if undoes_ready(args, start, injects or via_xargs) else (ASK, "")
     if action.value == "merge":
         if injects or via_xargs:
             return BLOCK, "gh pr merge argument expanded outside quotes or added by xargs"
@@ -381,6 +385,19 @@ def judge_gh(args: list[Word], start: int, injects: bool, alone: bool, via_xargs
                 return ASK, ""
         return BLOCK, "gh pr merge without a usable --match-head-commit"
     return PASS, ""
+
+
+def undoes_ready(args: list[Word], start: int, injects: bool) -> bool:
+    """Whether gh pr ready's last --undo is true. Words that may expand into
+    a later --undo=false, or an --undo built from an expansion, leave it unknown."""
+    if injects:
+        return False
+    flags, _ = parse_flags(args, start, ANY_SHORT, ANY_LONG)
+    undos = [word for name, _, word in flags if name == "undo"]
+    if not undos or undos[-1].unsafe:
+        return False
+    _, eq, value = undos[-1].value.partition("=")
+    return not eq or value in TRUE_VALUES
 
 
 def only_searches(argv: list[Word], name: int) -> bool:
@@ -529,7 +546,8 @@ def main() -> int:
         reason = find_pr_write_action(command)
         chained = is_chained_allowed_post(command)
         merge = GH_PR_MERGE.search(command)
-        write = is_allowed_post(command) or GH_PR_READY.search(command)
+        write = is_allowed_post(command)
+        ready = GH_PR_READY.search(command)
     except Exception:
         return 0
 
@@ -540,9 +558,14 @@ def main() -> int:
         print(GUIDANCE.format(reason=reason), file=sys.stderr)
         return 2
     try:
-        argv_level, argv_reason = argv_check(command) if PARSER_LOADED else (PASS, "")
+        if not PARSER_LOADED:
+            raise RuntimeError("parser not loaded")
+        argv_level, argv_reason = argv_check(command)
     except Exception:
-        argv_level, argv_reason = PASS, ""  # fall back to the regex checks alone
+        # Fall back to the regex checks alone; without the argument check
+        # --undo can't be read, so every gh pr ready asks.
+        argv_level, argv_reason = PASS, ""
+        write = write or ready
     if argv_level == BLOCK:
         print(GUIDANCE.format(reason=f"{argv_reason}: {command}"), file=sys.stderr)
         return 2

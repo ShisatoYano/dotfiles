@@ -10,7 +10,7 @@ PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体�
 
 | hook | ブロック | 実行ごとに承認プロンプト |
 | --- | --- | --- |
-| `block-pr-write-actions.py` | `gh pr`の`merge`・`review`・`comment`、`gh api`での`pulls`・`issues`以下への書き込み(単独で実行するレビュー送信・返信のPOSTを除く)とGraphQLのmutation、`gh alias`の設定。`gh pr`の`close`・`edit`・`reopen`などは止めない | `--match-head-commit <sha>`付きの`gh pr merge`、単独で実行するレビュー送信・返信のPOST(`reviews`・`comments/<id>/replies`・`issues/<n>/comments`)、`gh pr ready` |
+| `block-pr-write-actions.py` | `gh pr`の`merge`・`review`・`comment`、`gh api`での`pulls`・`issues`以下への書き込み(単独で実行するレビュー送信・返信のPOSTを除く)とGraphQLのmutation、`gh alias`の設定。`gh pr`の`close`・`edit`・`reopen`などは止めない | `--match-head-commit <sha>`付きの`gh pr merge`、単独で実行するレビュー送信・返信のPOST(`reviews`・`comments/<id>/replies`・`issues/<n>/comments`)、`gh pr ready`(`--undo`でドラフトに戻すのは確認なし) |
 | `block-git-push.py` | default branchへのpush(dotfilesを除く)・force push・リモートブランチ削除・全ブランチをまとめたpush・宛先を決められないpush | 下の確認なしの条件に当たらないpush |
 | `block-discard-changes.py` | 作業ツリーの変更を破棄するgitコマンド | なし |
 | `ask-branch-checkout.py` | なし | 下の確認なしの条件に当たらないブランチの作成・切替 |
@@ -28,5 +28,5 @@ PreToolUse hook(`~/dotfiles/claude/hooks/`)は、承認前にコマンド自体�
 - worktreeの作成: `git worktree add [--detach] <絶対パス> <commit-ish>`で`~/.cache/claude-code/worktrees/`か`~/.cache/claude-code/pr-worktrees/`の下に作る。`EnterWorktree`も確認なし(こちらは記録・報告の対象外で、片付けは`ExitWorktree`で行う)
 
 - 承認プロンプトはhookが出すものであり、会話上の承認の代わりにはならない。確認なしの条件に当たらないpush・PR作成は、内容を提示して承認を得たうえで実行する
-- 実装方針の承認やNotion書き込みの承認は、「実際にユーザーに提示したか」をhookでは検証できない性質のため、hook化せずSkillの手順として守る(Notion・Slackへの書き込みとGmailの送信・返信・転送は、settings.jsonの`permissions.ask`で実行ごとに承認プロンプトが出る)
+- 実装方針の承認やNotion書き込みの承認は、「実際にユーザーに提示したか」をhookでは検証できない性質のため、hook化せずSkillの手順として守る(Notion・Slackへの書き込みとGmailの送信・返信・転送は、settings.jsonの`permissions.ask`で実行ごとに承認プロンプトが出る。Slack・Gmailの下書きと、Notionのお気に入り・サイドバーのような本人だけの設定は除く)
 - PRへのレビュー送信・返信は、`pr-workflow`が使うためhookでブロックせず、実行ごとに承認プロンプトを出す。承認プロンプトは会話上の承認の代わりにならないため、承認は`pr-workflow`の「下書きと送信」の手順で守る。指摘なしの`APPROVE`も、ブランチ保護の必須承認を満たすので承認なしでは送らない
