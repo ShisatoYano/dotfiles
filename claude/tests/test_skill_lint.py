@@ -3,8 +3,8 @@
 Checks the parts of guides/skill-authoring.md a script can judge: the
 frontmatter reads as YAML and its name matches the directory, the
 description is English and within MAX_DESCRIPTION characters, guides are referenced by their
-~/dotfiles/claude/guides/ path, the `references/...` and `~/...` paths
-exist, each `skill`の「節名」 points at a heading or numbered step label
+~/dotfiles/claude/guides/ path, the `references/...`, `tasks/...` and `~/...` paths
+exist (a `tasks/<カテゴリ>.md` placeholder is skipped), each `skill`の「節名」 points at a heading or numbered step label
 of that skill, a SKILL.md stays within MAX_CHARS, and no skill calls a
 disable-model-invocation skill with the Skill tool.
 
@@ -33,8 +33,11 @@ CODE_SPAN = re.compile(r"`([^`\n]+)`")
 KEBAB_CASE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 GUIDES_PATH = re.compile(r"[^\s`'\"(「]*guides/[\w.-]+\.md")
 SECTION_REF = re.compile(r"`([a-z0-9-]+)`の「([^」]+)」")
-# skill-authoring's way to point at another skill's file: `other`の`references/b.md`
-CROSS_REFERENCE = re.compile(r"`([a-z0-9-]+)`の`(references/[^`\s]+)`")
+# skill-authoring's way to point at another skill's file: `other`の`references/b.md` (or `tasks/b.md`)
+CROSS_REFERENCE = re.compile(r"`([a-z0-9-]+)`の`((?:references|tasks)/[^`\s]+)`")
+# A word in a code span that stands for many paths: <名前>, *.md, {a,b}, guides/...
+PLACEHOLDER = re.compile(r"[<>*{}]|\.\.\.")
+SKILL_FOLDERS = ("references/", "tasks/")
 CODE_FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
 HEADING = re.compile(r"^#{1,6}\s+(.*)$", re.M)
 # Steps are referred to by their label too: "2. レビューコメント対応支援: ..." under a heading.
@@ -103,7 +106,7 @@ def manual_only_skills(repo: str) -> set[str]:
 
 def resolve(path: str, skill_dir: str, repo: str) -> str | None:
     """Repository path for a path written in a skill, or None if it is outside the repository."""
-    if path.startswith("references/"):
+    if path.startswith(SKILL_FOLDERS):
         return os.path.join(skill_dir, path)
     for prefix, target in HOME_PATHS:
         if path.startswith(prefix):
@@ -156,7 +159,10 @@ def lint(path: str, repo: str) -> list[str]:
     # Its references/ path belongs to the other skill, so it is not checked again as this skill's.
     for span in CODE_SPAN.findall(CROSS_REFERENCE.sub("", text)):
         for word in span.split():
-            if not word.startswith(("references/", "~/")):
+            if not word.startswith(SKILL_FOLDERS + ("~/",)):
+                continue
+            # A placeholder is skipped only under tasks/; one under references/ is still checked.
+            if word.startswith("tasks/") and PLACEHOLDER.search(word):
                 continue
             target = resolve(word, skill_dir, repo)
             if target and not os.path.exists(target):
@@ -194,8 +200,10 @@ class SkillLintTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as repo:
             skill_dir = os.path.join(repo, "claude", "skills", name)
             os.makedirs(os.path.join(skill_dir, "references"))
+            os.makedirs(os.path.join(skill_dir, "tasks"))
             os.makedirs(os.path.join(repo, "claude", "guides"))
             open(os.path.join(skill_dir, "references", "a.md"), "w").close()
+            open(os.path.join(skill_dir, "tasks", "t.md"), "w").close()
             open(os.path.join(repo, "claude", "guides", "style.md"), "w").close()
             other_dir = os.path.join(repo, "claude", "skills", "other")
             os.makedirs(os.path.join(other_dir, "references"))
@@ -221,6 +229,9 @@ class SkillLintTest(unittest.TestCase):
             ("a reference to a numbered step label", self.GOOD + "Then `sample`の「準備」.\n"),
             ("a name in YAML quotes", self.GOOD.replace("name: sample", 'name: "sample"')),
             ("another skill's references file", self.GOOD + "Use `other`の`references/b.md`.\n"),
+            ("its own tasks file", self.GOOD + "Read `tasks/t.md`.\n"),
+            ("a placeholder for a tasks file", self.GOOD + "Read `tasks/<カテゴリ>.md`.\n"),
+            ("another skill's tasks file", self.GOOD + "Use `sample`の`tasks/t.md`.\n"),
             ("a project's own .claude/rules", self.GOOD + "Follow `.claude/rules/testing.md` if the project has it.\n"),
             ("a description of exactly 300 characters", self.GOOD.replace(description, "description: " + "a" * 300)),
             ("a manual-only skill named without the Skill tool", self.GOOD + "Suggest `manual` to the user.\n"),
@@ -239,6 +250,8 @@ class SkillLintTest(unittest.TestCase):
             ("guides by a relative path", self.GOOD + "See `claude/guides/style.md`.\n", "guides referenced"),
             ("guides under ~/.claude", self.GOOD + "See `~/.claude/guides/writing-style.md`.\n", "guides referenced"),
             ("missing references file", self.GOOD + "See `references/missing.md`.\n", "does not exist"),
+            ("missing tasks file", self.GOOD + "Read `tasks/missing.md`.\n", "does not exist"),
+            ("a tasks file missing from another skill", self.GOOD + "Use `other`の`tasks/t.md`.\n", "does not exist"),
             ("missing ~/ path", self.GOOD + "See `~/.claude/skills/sample/references/gone.md`.\n", "does not exist"),
             ("name in neither a heading nor a step label", self.GOOD + "Run `sample`の「存在しない節」.\n", "no matching heading"),
             ("Japanese in a description wrapped in YAML quotes", self.GOOD.replace(description, 'description: "テスト時に使う"'), "has Japanese"),

@@ -2,7 +2,7 @@
 entry and every kind of folder inside a skill has a row in the README's table, and
 every top-level row exists; the paths written in the Markdown files other than
 SKILL.md exist (SKILL.md has its own lint); and every file under a skill's
-references/ is referred to from some Markdown file.
+references/ or tasks/ is referred to from some Markdown file.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -13,19 +13,18 @@ import subprocess
 import tempfile
 import unittest
 
-from test_skill_lint import CODE_SPAN, CROSS_REFERENCE, REPO, resolve
+from test_skill_lint import CODE_SPAN, CROSS_REFERENCE, PLACEHOLDER, REPO, SKILL_FOLDERS, resolve
 
 README_SECTION = "## 置き場所"
-# A word in a code span that stands for many paths: <名前>, *.md, {a,b}, guides/...
-PLACEHOLDER = re.compile(r"[<>*{}]|\.\.\.")
 
 
 def tracked(repo: str) -> list[str]:
     """Files git tracks under claude/, as paths relative to claude/."""
+    # -z keeps a non-ASCII name (tasks/検証.md) as it is; without it git quotes the path.
     out = subprocess.run(
-        ["git", "-C", repo, "ls-files", "claude"], capture_output=True, text=True, check=True
+        ["git", "-C", repo, "ls-files", "-z", "claude"], capture_output=True, text=True, check=True
     ).stdout
-    return [p[len("claude/"):] for p in out.splitlines()]
+    return [p[len("claude/"):] for p in out.split("\0") if p]
 
 
 def readme_entries(repo: str) -> list[str]:
@@ -82,9 +81,9 @@ def path_problems(path: str, repo: str) -> list[str]:
             problems.append(f"{rel}: `{skill}`の`{ref}` does not exist")
     for span in CODE_SPAN.findall(CROSS_REFERENCE.sub("", text)):
         for word in span.split():
-            if PLACEHOLDER.search(word) or not word.startswith(("~/", "references/")):
+            if PLACEHOLDER.search(word) or not word.startswith(("~/",) + SKILL_FOLDERS):
                 continue
-            if word.startswith("references/") and skill_dir is None:
+            if word.startswith(SKILL_FOLDERS) and skill_dir is None:
                 continue
             target = resolve(word, skill_dir or "", repo)
             if target and not os.path.exists(target):
@@ -92,12 +91,12 @@ def path_problems(path: str, repo: str) -> list[str]:
     return problems
 
 
-# A path into some skill's references/, so that skill's file is not taken for this one's.
-SKILL_REFERENCE_PATH = re.compile(r"skills/[\w-]+/references/[^\s`'\")]+")
+# A path into some skill's references/ or tasks/, so that skill's file is not taken for this one's.
+SKILL_REFERENCE_PATH = re.compile(r"skills/[\w-]+/(?:references|tasks)/[^\s`'\")]+")
 
 
 def orphan_references(repo: str) -> list[str]:
-    """Files under skills/<名前>/references/ that no Markdown file in claude/ refers to."""
+    """Files under skills/<名前>/references/ or tasks/ that no Markdown file in claude/ refers to."""
     files = tracked(repo)
     texts = {}
     for f in files:
@@ -107,10 +106,10 @@ def orphan_references(repo: str) -> list[str]:
     problems = []
     for f in sorted(files):
         parts = f.split("/")
-        if len(parts) < 4 or parts[0] != "skills" or parts[2] != "references":
+        if len(parts) < 4 or parts[0] != "skills" or parts[2] not in ("references", "tasks"):
             continue
         skill, name = parts[1], "/".join(parts[3:])
-        own = f"references/{name}"
+        own = f"{parts[2]}/{name}"
         ways = (f"skills/{skill}/{own}", f"`{skill}`の`{own}`")
         if not any(
             other != f and (
@@ -205,6 +204,19 @@ class LayoutTest(unittest.TestCase):
             "claude/skills/a/SKILL.md": "Read `~/.claude/skills/b/references/x.md`.\n",
         })
         self.assertEqual(found, ["claude/skills/a/references/x.md is referred to from nowhere"])
+
+    def test_a_tasks_file_is_mapped_and_named_like_a_reference(self):
+        # tasks/ needs its own README row, and each file in it must be named, as the entry skill names its categories.
+        # The Japanese name checks that git does not hand the path back quoted.
+        tasks_row = "| `skills/<名前>/tasks/` | 手順 |\n"
+        readme = self.README.replace("| `skills/<名前>/references/` | 具体 |\n", "| `skills/<名前>/references/` | 具体 |\n" + tasks_row)
+        named = {"claude/skills/a/tasks/検証.md": "T.\n", "claude/skills/a/SKILL.md": "Read `references/x.md` and `tasks/検証.md`.\n"}
+        self.assertEqual(self.run_sample({**named, "claude/README.md": readme}), [])
+        self.assertIn("claude/skills/<名前>/tasks/ has no row in claude/README.md", self.run_sample(named))
+        unnamed = {"claude/skills/a/tasks/検証.md": "T.\n", "claude/README.md": readme}
+        self.assertEqual(self.run_sample(unnamed), ["claude/skills/a/tasks/検証.md is referred to from nowhere"])
+        stale = {**named, "claude/README.md": readme, "claude/CLAUDE.md": "Use `a`の`tasks/gone.md`.\n"}
+        self.assertTrue(any("`a`の`tasks/gone.md` does not exist" in p for p in self.run_sample(stale)))
 
     def test_only_the_other_skill_counts_for_a_cross_reference(self):
         # b's own references/x.md is not named by a's `references/x.md`.
