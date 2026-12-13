@@ -3,12 +3,14 @@
 `gh pr merge`, `gh pr review` (any form), `gh pr comment`, plus their raw-API
 equivalents (non-GET `gh api` to repos/*/pulls|issues, GraphQL mutations).
 
-Exception: POSTs that `pr-workflow` sends itself are allowed — submitting a
-review (approve/request-changes/comment), replying to review comments and
-replying in the conversation (issues/<n>/comments).
-`gh pr merge --match-head-commit <sha>` is not blocked but asks the user
-(permissionDecision "ask", which prompts even in auto mode); without that flag
-it is blocked so a push after the merge check can't slip into the merge.
+Exception: these are not blocked but ask the user (permissionDecision "ask",
+which prompts even in auto mode): the POSTs that `pr-workflow` sends itself,
+each run alone (submitting a review, replying to review comments, replying in
+the conversation at issues/<n>/comments), `gh pr ready` and
+`gh pr merge --match-head-commit <sha>`. Without that flag a merge is blocked
+so a push after the merge check can't slip into the merge. `gh pr ready` whose
+last --undo is true (back to draft, which can be undone) passes; when the
+argument check can't run, every `gh pr ready` asks.
 Every other write (API merge, edit, close, dismiss, resolve thread, ...) stays
 with the user; this hook makes that boundary a hard system-level guarantee
 instead of relying solely on Skill prose.
@@ -71,7 +73,7 @@ except Exception:
 GUIDANCE = (
     "PRの状態を変更する操作(gh pr merge/review/comment、およびgh api経由の同等操作)は禁止されています。 "
     "(matched: {reason})\n"
-    "レビュー送信・返信は gh api -X POST の reviews / comments/<id>/replies / issues/<n>/comments のみ許可されています。"
+    "レビュー送信・返信は gh api -X POST の reviews / comments/<id>/replies / issues/<n>/comments のみ、ユーザー承認つきで許可されています。"
     "マージは gh pr merge <n> --repo <owner/repo> <方式> --match-head-commit <マージ可否チェック時のhead> の形でのみ、ユーザー承認つきで許可されています。"
     "--match-head-commit の値は変数ではなく16進の値をそのまま書いてください。最後に指定した値で判定され、フラグがあっても値が変数だと「without --match-head-commit」の理由で止まります。"
     "gh pr のアクション(view など)より前の引数に引用符の外の変数を書くとブロックされるので、引用符で囲むかアクションの後ろに置いてください。"
@@ -82,13 +84,15 @@ GUIDANCE = (
 
 CHAINED_GUIDANCE = (
     "許可されたPR書き込み(gh api -X POST の reviews / replies / issues comments)が他のコマンドとつながっています。 "
-    "settings.jsonの許可ルールはコマンド全体の形で照合されるため、つないだ形は一致せずauto modeの分類器に拒否されます。"
+    "承認の確認で送る内容をそのまま見せられるよう、単独のコマンドだけを許可しています。"
     "本文ファイルはWriteツールで作成し、gh api -X POST ... の1コマンドだけを単独で実行し直してください。"
 )
 
 MERGE_ASK ="PRのマージにはユーザーの承認が必要です。マージ可否チェックの結果を確認してから承認してください。 (matched: {reason})"
+WRITE_ASK = "PRへの書き込み(レビュー送信・返信・コメント投稿・ドラフトの解除)にはユーザーの承認が必要です。送る内容を確認してから承認してください。 (matched: {reason})"
 
 GH_PR_MERGE = re.compile(r"\bgh\s+pr\s+merge\b")
+GH_PR_READY = re.compile(r"\bgh\s+pr\s+ready\b")
 MATCH_HEAD = re.compile(r"\s--match-head-commit[\s=]+['\"]?[0-9a-f]{7,40}\b")
 
 PATTERNS = [
@@ -175,6 +179,8 @@ MERGE_LONG = {"subject", "body", "body-file", "author-email", "match-head-commit
 ANY_LONG = API_LONG | MERGE_LONG | {"json", "color", "interval"}
 
 HEX_SHA = re.compile(r"[0-9a-f]{7,40}")
+# Values strconv.ParseBool reads as true, which pflag uses for --undo=<value>.
+TRUE_VALUES = {"1", "t", "T", "true", "TRUE", "True"}
 PR_SEGMENT = re.compile(r"(?:^|/)(?:pulls|issues)(?:[/?#]|$)")
 ALLOWED_ENDPOINT = re.compile(
     r"repos/[^/]+/[^/]+/"
@@ -308,7 +314,7 @@ def judge_api(args: list[Word], start: int, injects: bool, alone: bool) -> tuple
     if PR_SEGMENT.search(path):
         if method == "POST" and ALLOWED_ENDPOINT.fullmatch(path):
             if alone:
-                return PASS, ""
+                return ASK, ""
             return BLOCK, "allowed POST combined with other commands"
         return BLOCK, f"gh api {method} {endpoint.value}"
     return PASS, ""
@@ -366,6 +372,8 @@ def judge_gh(args: list[Word], start: int, injects: bool, alone: bool, via_xargs
         return PASS, ""
     if action.value in ("review", "comment"):
         return BLOCK, f"gh pr {action.value}"
+    if action.value == "ready":
+        return (PASS, "") if undoes_ready(args, start, injects or via_xargs) else (ASK, "")
     if action.value == "merge":
         if injects or via_xargs:
             return BLOCK, "gh pr merge argument expanded outside quotes or added by xargs"
@@ -377,6 +385,20 @@ def judge_gh(args: list[Word], start: int, injects: bool, alone: bool, via_xargs
                 return ASK, ""
         return BLOCK, "gh pr merge without a usable --match-head-commit"
     return PASS, ""
+
+
+def undoes_ready(args: list[Word], start: int, injects: bool) -> bool:
+    """Whether gh pr ready's last --undo is true. Any expansion, glob or brace
+    among the arguments leaves it unknown: even quoted, "$U" or "$@" may be a
+    later --undo=false."""
+    if injects or any(args[k].unsafe for k in range(start, len(args))):
+        return False
+    flags, _ = parse_flags(args, start, ANY_SHORT, ANY_LONG)
+    undos = [word for name, _, word in flags if name == "undo"]
+    if not undos:
+        return False
+    _, eq, value = undos[-1].value.partition("=")
+    return not eq or value in TRUE_VALUES
 
 
 def only_searches(argv: list[Word], name: int) -> bool:
@@ -525,6 +547,8 @@ def main() -> int:
         reason = find_pr_write_action(command)
         chained = is_chained_allowed_post(command)
         merge = GH_PR_MERGE.search(command)
+        write = is_allowed_post(command)
+        ready = GH_PR_READY.search(command)
     except Exception:
         return 0
 
@@ -535,20 +559,26 @@ def main() -> int:
         print(GUIDANCE.format(reason=reason), file=sys.stderr)
         return 2
     try:
-        argv_level, argv_reason = argv_check(command) if PARSER_LOADED else (PASS, "")
+        if not PARSER_LOADED:
+            raise RuntimeError("parser not loaded")
+        argv_level, argv_reason = argv_check(command)
     except Exception:
-        argv_level, argv_reason = PASS, ""  # fall back to the regex checks alone
+        # Fall back to the regex checks alone; without the argument check
+        # --undo can't be read, so every gh pr ready asks.
+        argv_level, argv_reason = PASS, ""
+        write = write or ready
     if argv_level == BLOCK:
         print(GUIDANCE.format(reason=f"{argv_reason}: {command}"), file=sys.stderr)
         return 2
-    if merge or argv_level == ASK:
+    if merge or write or argv_level == ASK:
+        message = MERGE_ASK if merge else WRITE_ASK
         print(
             json.dumps(
                 {
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "ask",
-                        "permissionDecisionReason": MERGE_ASK.format(reason=command),
+                        "permissionDecisionReason": message.format(reason=command),
                     }
                 },
                 ensure_ascii=False,

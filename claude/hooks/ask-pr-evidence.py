@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that asks the user before `gh pr create`
 runs with a body that shows neither a figure nor a stated reason for having
-none.
+none, or creates a PR that is not a draft.
 
 Root cause this guards against: PRs went out with only prose about the effect
 of a change, because the figure was never planned, so nothing at PR time
@@ -15,9 +15,16 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
 UI) is not seen; --web, --fill and a body built from $(...) ask.
 
-A lone, literal `gh pr create` with evidence, without -R/--repo/-w/--web in
-any spelling, from a session branch (--head, else the current one) is allowed
-without a prompt.
+A PR is a draft when gh reads --draft/-d as true, the way pflag does: the
+last one wins, --draft=<bool> and -d=<bool> set the value, -d may lead a group
+of short flags (-df), and a flag that takes a value takes the next word even
+when it starts with "-" (--title -d is not a draft). A creation that is not a
+draft asks even with evidence, since a ready PR can request reviews (CODEOWNERS)
+at once.
+
+A lone, literal draft `gh pr create` with evidence, without -R/--repo/-w/--web
+in any spelling, from a session branch (--head, else the current one) is
+allowed without a prompt.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the prompt appears even in auto mode. An unexpected error asks
@@ -39,7 +46,19 @@ GUIDANCE = (
 
 UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、PR作成として承認を求めます。 (error: {error})"
 
-ALLOW_REASON = "このセッションで作ったブランチからの、証拠付きのPR作成のため、確認なしで実行します(ターンの終わりに報告されます)。"
+READY_GUIDANCE = (
+    "ドラフトでないPRの作成は、作った時点でレビュー依頼(CODEOWNERSなど)が届きうるため、ユーザーの承認が必要です。 (matched: {reason})\n"
+    "このセッションで作ったブランチから証拠付きで作るなら、`--draft` を付けると確認なしで作成でき、レビューを頼む時点で `gh pr ready` の承認を求めます。"
+)
+
+ALLOW_REASON = "このセッションで作ったブランチからの、証拠付きのドラフトPR作成のため、確認なしで実行します(ターンの終わりに報告されます)。"
+
+# gh pr create's flags that take a value; every other flag is a boolean.
+VALUE_SHORT = set("aBbFHlmprRTt")
+VALUE_LONG = {"assignee", "base", "body", "body-file", "head", "label", "milestone",
+              "project", "recover", "repo", "reviewer", "template", "title"}
+# strconv.ParseBool, which pflag uses for a boolean's value.
+TRUE = {"1", "t", "T", "true", "TRUE", "True"}
 
 
 def ask(reason: str) -> None:
@@ -84,6 +103,43 @@ def has_evidence(command: str, tokens: list[str], cwd: str) -> bool:
         except (OSError, UnicodeDecodeError):
             pass  # an unreadable body counts as one without evidence
     return any(EVIDENCE.search(t) for t in texts)
+
+
+def is_draft(tokens: list[str]) -> bool:
+    draft = False
+    words = iter(tokens[1:])
+    for tok in words:
+        if tok == "--":
+            break
+        if tok.startswith("--"):
+            name, eq, value = tok[2:].partition("=")
+            if name == "draft":
+                draft = value in TRUE if eq else True
+            elif name in VALUE_LONG and not eq:
+                next(words, None)
+        elif tok.startswith("-") and tok != "-":
+            rest = tok[1:]
+            while rest:
+                if rest[0] == "d":
+                    if rest[1:2] == "=":
+                        draft = rest[2:] in TRUE
+                        break
+                    draft, rest = True, rest[1:]
+                elif rest[0] in VALUE_SHORT:
+                    if len(rest) == 1:
+                        next(words, None)
+                    break
+                else:
+                    rest = rest[1:]
+    return draft
+
+
+def creates_ready(command: str) -> str | None:
+    """The first `gh pr create` bash may run from command that is not a draft."""
+    for tokens in shell_commands.runnable_commands(command):
+        if shell_commands.is_pr_create(tokens) and not is_draft(tokens):
+            return " ".join(tokens)
+    return None
 
 
 def creates_without_evidence(command: str, cwd: str) -> str | None:
@@ -132,8 +188,11 @@ def main() -> int:
         shell_commands.start_clock()
         cwd = data.get("cwd") or os.getcwd()
         reason = creates_without_evidence(command, cwd)
+        ready = None if reason else creates_ready(command)
         if reason:
             ask(GUIDANCE.format(reason=reason))
+        elif ready:
+            ask(READY_GUIDANCE.format(reason=ready))
         elif safe_pr_create(command, cwd, data.get("session_id")):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": ALLOW_REASON}}))
     except Exception as e:

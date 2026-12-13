@@ -94,7 +94,7 @@ class AutoGitOpsTest(JournalCase):
     def test_spellings_that_change_what_runs_are_not_allowed(self):
         self.make_session_branch_with_claude_commit()
         root = os.path.join(self.home, ".cache/claude-code/worktrees")
-        body = "--title t --body '<!-- no-figure: docs -->'"
+        body = "--draft --title t --body '<!-- no-figure: docs -->'"
         cases = [
             (PUSH, "GIT_SSH_COMMAND=x git push -u origin feat/a"),
             (PUSH, "git -c core.sshCommand=x push -u origin feat/a"),
@@ -122,12 +122,13 @@ class AutoGitOpsTest(JournalCase):
             f.write("user edit\n")
         self.assertEqual(self.verdict(BRANCH, "git switch -c feat/new origin/main"), "ask")
 
-    def test_pr_from_own_branch_with_evidence_is_allowed(self):
+    def test_draft_pr_from_own_branch_with_evidence_is_allowed(self):
         self.make_session_branch_with_claude_commit()
         body = "--title t --body '<!-- no-figure: docs only -->'"
-        self.assertEqual(self.verdict(PR, f"gh pr create {body}"), "allow")
-        self.assertEqual(self.verdict(PR, f"gh pr create {body} --head carried-over"), "pass")
-        self.assertEqual(self.verdict(PR, "gh pr create --title t --body x"), "ask")
+        self.assertEqual(self.verdict(PR, f"gh pr create --draft {body}"), "allow")
+        self.assertEqual(self.verdict(PR, f"gh pr create --draft {body} --head carried-over"), "pass")
+        self.assertEqual(self.verdict(PR, f"gh pr create {body}"), "ask")
+        self.assertEqual(self.verdict(PR, "gh pr create --draft --title t --body x"), "ask")
 
     def test_worktree_under_the_fixed_root_is_allowed(self):
         root = os.path.join(self.home, ".cache/claude-code/worktrees")

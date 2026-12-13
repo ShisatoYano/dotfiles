@@ -14,7 +14,7 @@ from hook_runner import bash, hook_path, run_hook
 
 HOOK = hook_path("ask-pr-evidence.py", "ASK_PR_EVIDENCE_HOOK")
 
-HEREDOC = "gh pr create --title t --body-file - <<'EOF'\n## Verification\n{body}\nEOF"
+HEREDOC = "gh pr create --draft --title t --body-file - <<'EOF'\n## Verification\n{body}\nEOF"
 
 # PR creations whose body shows no figure and no reason. (why, command)
 ASKED = [
@@ -31,12 +31,29 @@ ASKED = [
     ("the body file after cd is prose only", "cd sub && gh pr create -t t -F figure.md"),
 ]
 
+# PR creations with evidence that are not drafts, as pflag reads --draft/-d. (why, command)
+READY = [
+    ("no draft flag", "gh pr create --title t --body '![plot](https://example.com/a.png)'"),
+    ("--draft=false", "gh pr create --draft=false --title t --body '![plot](https://example.com/a.png)'"),
+    ("a later --draft=false wins", "gh pr create --draft --title t --body '![plot](https://example.com/a.png)' --draft=false"),
+    ("-d=false", "gh pr create -d=false --title t --body '![plot](https://example.com/a.png)'"),
+    ("-d as the value of --title", "gh pr create --title -d --body '![plot](https://example.com/a.png)'"),
+    ("d as the value attached to -t", "gh pr create -td --body '![plot](https://example.com/a.png)'"),
+    ("-d only after --", "gh pr create --title t --body '![plot](https://example.com/a.png)' -- -d"),
+    ("the second PR is not a draft", "gh pr create -d --title t --body '![plot](https://example.com/a.png)'; gh pr create --title u --body '![plot](https://example.com/a.png)'"),
+]
+
 # (why, command)
 PASSED = [
-    ("an image in the body", "gh pr create --title t --body '![plot](https://example.com/a.png)'"),
+    ("an image in the body", "gh pr create --draft --title t --body '![plot](https://example.com/a.png)'"),
+    ("-d", "gh pr create -d --title t --body '![plot](https://example.com/a.png)'"),
+    ("--draft=true", "gh pr create --draft=true --title t --body '![plot](https://example.com/a.png)'"),
+    ("-d=1", "gh pr create -d=1 --title t --body '![plot](https://example.com/a.png)'"),
+    ("-d leading a group of short flags", "gh pr create -dt t --body '![plot](https://example.com/a.png)'"),
+    ("a later --draft wins", "gh pr create --draft=false --title t --body '![plot](https://example.com/a.png)' --draft"),
     ("an img tag in a heredoc body", HEREDOC.format(body='<img src="https://example.com/a.png">')),
-    ("an image in the body file", "gh pr create --title t -F figure.md"),
-    ("an image in a body file attached to -F", "gh pr create --title t -Ffigure.md"),
+    ("an image in the body file", "gh pr create -d --title t -F figure.md"),
+    ("an image in a body file attached to -F", "gh pr create -d --title t -Ffigure.md"),
     ("help, not a PR", "gh pr create --help"),
     ("a stated reason for no figure", HEREDOC.format(body="<!-- no-figure: docs only -->")),
     ("pr create only inside a commit message", "git commit -m 'gh pr create later'"),
@@ -63,7 +80,12 @@ class AskPrEvidenceTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
 
-    def test_pr_with_evidence_or_no_pr_passes(self):
+    def test_ready_pr_asks_even_with_evidence(self):
+        for why, command in READY:
+            with self.subTest(why):
+                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
+
+    def test_draft_pr_with_evidence_or_no_pr_passes(self):
         for why, command in PASSED:
             with self.subTest(why):
                 self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "pass")
