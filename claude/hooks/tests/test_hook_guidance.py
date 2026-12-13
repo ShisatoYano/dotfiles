@@ -1,7 +1,7 @@
 """Tests that a blocked command's message tells how to get around the block.
 
-guides/write-approval.md no longer lists these workarounds; the hooks' messages
-carry them, so each one is checked against the message of a command it is for.
+The hooks' messages carry these workarounds, so each one is checked against
+the message of a command it is for.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v

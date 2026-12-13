@@ -122,8 +122,7 @@ def creates_branch(args: list[str]) -> bool:
 
 
 def checkout_restores_files(args: list[str], cwd: str) -> bool:
-    # Branch switching is handled by ask-branch-checkout.py; here only the
-    # file-restore forms, classified the same way git itself does.
+    # Only the file-restore forms, classified the same way git itself does.
     if creates_branch(args):
         return False  # git rejects -b/-B/--orphan combined with paths
     if "--" in args or any(a.startswith("--pathspec-from-file") for a in args):

@@ -19,9 +19,6 @@ PENDING_MAX_AGE = 24 * 3600
 GIT_TIMEOUT = 2.0
 LS_REMOTE_TIMEOUT = 15.0
 CLAUDE_TRAILER = "noreply@anthropic.com"
-WORKTREE_ROOTS = tuple(
-    os.path.realpath(os.path.expanduser(p)) for p in ("~/.cache/claude-code/worktrees", "~/.cache/claude-code/pr-worktrees")
-)
 SHELL_OPERATOR = re.compile(r"^[();<>|&]+$")
 GIT_GLOBAL_OPTS_TAKING_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"}
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
@@ -231,16 +228,6 @@ def session_branches(session: str | None, root: str) -> set[str]:
     if not session:
         return set()
     return {e["branch"] for e in read_journal(session) if e.get("op") == "create_branch" and e.get("repo") == root}
-
-
-def start_branch(session: str | None, root: str) -> str | None:
-    if not session:
-        return None
-    return load_json(meta_path(session), {}).get("start", {}).get(root, {}).get("branch")
-
-
-def default_remote_branch(root: str) -> str | None:
-    return git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
 
 
 def allow(reason: str) -> None:

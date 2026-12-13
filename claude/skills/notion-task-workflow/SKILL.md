@@ -1,19 +1,19 @@
 ---
 name: notion-task-workflow
-description: Use to record progress on a Notion task ("進捗記録して", or when pausing it), mark one complete ("タスク完了"), or write the day's summary to daily-task-logs, asked for or when the user says the day is over ("今日の業務はこれで終了です"; ask first). Choosing tasks is `daily-task-workflow`.
+description: Use to record progress on a Notion task ("進捗記録して", or when pausing it), mark one complete ("タスク完了"), or write the day's summary to daily-task-logs, asked for or when the user says the day is over ("今日の業務はこれで終了です"; ask first).
 ---
 
 # Notion Task Workflow
 
-Notion上の担当タスクページを軸にした業務フロー(作業中の進捗記録 → タスク完了 → 終業時のまとめ)を支援する。その日どのタスクに取り組むかの選定は`daily-task-workflow` Skill(の`task-planning`サブステップ)が行う。
+Notion上の担当タスクページを軸にした業務フロー(作業中の進捗記録 → タスク完了 → 終業時のまとめ)を支援する。
 
 ## 前提
 
 - Notionへのアクセスは公式リモートMCP(`mcp__notion__*`ツール)経由で行う。専用スクリプトは使わない。MCPサーバーが未登録の場合は`claude mcp add --transport http notion https://mcp.notion.com/mcp --scope user`の実行を、登録済みだが未認証の場合は`/mcp`での認証をユーザーに促す
 - タスクDB(ユーザーが日常的に更新するプロパティは`担当者`・`優先度`・`期限`・`ステータス`。加えて`種類`が`Issue (Fix)`の場合は不具合系タスクを表す)のURL/データソースIDはこのSkillにハードコードせず、手元のファイル`~/.claude/notion-tasks.json`(`{"database": "<DBのURL>", "data_source": "collection://..."}`。dotfilesに入らないので業務のURLを書いてよい)から読む(サブエージェントや別リポジトリのセッションにはauto memoryが渡らないため、メモリには頼らない)。ファイルが無い、または`fetch`で解決できなければ、ユーザーに確認するかNotion検索で探し、内容を示して承認を得てからファイルに書く。プロパティ名や値がここに書いた内容と食い違う場合は、対象データベースをNotion MCPで検索してスキーマ(実際のプロパティ名・型、ステータスの完了に相当する値)を確認し直す。DB側の変更に追従できなくなるのを避けるため
 - 日次まとめの保存にはこのdotfilesの`nb`(ノート管理CLI)のnotebook`daily-task-logs`を使う。書き込みは`references/daily-log-write.md`の手順で行う
-- Notionページへの書き込み(進捗記録・ステータス更新)は、承認を得てから実行する(`~/dotfiles/claude/guides/write-approval.md`参照)
-- 進捗は`externalize-state-for-resumption`に従い最新状態の1セクションに置き換える。書き方は`references/progress-record-format.md`に従う(旧内容はNotionのページ履歴から戻せる)
+- Notionページへの書き込み(進捗記録・ステータス更新)は、承認を得てから実行する
+- 進捗は最新状態の1セクションに置き換える。書き方は`references/progress-record-format.md`に従う(旧内容はNotionのページ履歴から戻せる)
 
 ## サブワークフロー1: 進捗記録(progress-record)
 
@@ -37,7 +37,7 @@ Notion上の担当タスクページを軸にした業務フロー(作業中の�
 トリガー例: 「今日のまとめ作って」。加えて、「今日の業務はこれで終了です」等、終業を示唆する発言があった場合も、明示的な依頼がなくてもこのサブワークフローの対象にする(ただし勝手に作り始めず、先に「今日のまとめを作成しましょうか」とユーザーに確認する)
 
 1. (終業を示唆する発言がトリガーの場合のみ)まとめを作成してよいかユーザーに確認する。明示的に「まとめ作って」と依頼された場合はこの確認は不要
-2. その日扱ったタスクを特定する。会話内で明らかならそれも使えるが、この手順は別セッション(タスクごとのセッション)から呼ばれることを前提に、それだけに頼らない。自分のタスク一覧を`task-planning`の「手順」2〜3と同じ方法(`担当者`=`me`のrowsモード取得と担当者の検証。ただし今日完了したタスクも拾うためステータスの条件は付けない)で取得し、`Last edited time`が今日のものに絞り込むことで、進捗記録・タスク完了で実際に触れたタスクを会話の記憶に依存せず特定する
-3. GitHub Issuesで管理しているリポジトリ(`~/.claude/task-sources.json`で`github`のもの)は、`gh issue list --repo <owner/repo> --assignee @me --state all --search "updated:>=<今日の日付>" --json number,title,url,state`で今日触ったIssueも特定する(翌朝の`task-planning`が持ち越しのIssueをここから読むため)
+2. その日扱ったタスクを特定する。会話内で明らかならそれも使えるが、この手順は別セッション(タスクごとのセッション)から呼ばれることを前提に、それだけに頼らない。自分のタスク一覧を`担当者`=`me`のrowsモード取得と担当者の検証(今日完了したタスクも拾うためステータスの条件は付けない)で取得し、`Last edited time`が今日のものに絞り込むことで、進捗記録・タスク完了で実際に触れたタスクを会話の記憶に依存せず特定する
+3. GitHub Issuesで管理しているリポジトリ(`~/.claude/task-sources.json`で`github`のもの)は、`gh issue list --repo <owner/repo> --assignee @me --state all --search "updated:>=<今日の日付>" --json number,title,url,state`で今日触ったIssueも特定する
 4. 2・3で特定した各タスクの状態(完了/進行中/ブロック)を集計する
-5. まとめ本文を作成し、`references/daily-log-write.md`の手順で`daily-task-logs`に保存する。中断時の途中経過が既に当日ファイルにある場合は、その内容をまとめに統合し、途中経過のセクションは残さずファイル全体を置き換える。翌朝の`daily-task-workflow`(の`task-planning`サブステップ)がこれを読んで持ち越しを把握するため、最新のまとめだけが残るようにする
+5. まとめ本文を作成し、`references/daily-log-write.md`の手順で`daily-task-logs`に保存する。中断時の途中経過が既に当日ファイルにある場合は、その内容をまとめに統合し、途中経過のセクションは残さずファイル全体を置き換える。最新のまとめだけが残るようにする

@@ -237,7 +237,7 @@ class SkillLintTest(unittest.TestCase):
             ("name differs from the directory", self.GOOD.replace("name: sample", "name: other"), "frontmatter name"),
             ("Japanese outside quotes and parentheses", self.GOOD.replace("Use when", "テスト時に use when"), "has Japanese"),
             ("guides by a relative path", self.GOOD + "See `claude/guides/style.md`.\n", "guides referenced"),
-            ("guides under ~/.claude", self.GOOD + "See `~/.claude/guides/write-approval.md`.\n", "guides referenced"),
+            ("guides under ~/.claude", self.GOOD + "See `~/.claude/guides/writing-style.md`.\n", "guides referenced"),
             ("missing references file", self.GOOD + "See `references/missing.md`.\n", "does not exist"),
             ("missing ~/ path", self.GOOD + "See `~/.claude/skills/sample/references/gone.md`.\n", "does not exist"),
             ("name in neither a heading nor a step label", self.GOOD + "Run `sample`の「存在しない節」.\n", "no matching heading"),

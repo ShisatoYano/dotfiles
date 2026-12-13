@@ -4,7 +4,6 @@
       "Bash(command -v *)",
       "Bash(gh api -H 'Accept: application/vnd.github.diff' repos/*/compare/*)",
       "Bash(gh api graphql *)",
-      "Bash(bash ~/dotfiles/claude/scripts/pr-scope.sh *)",
       "Bash(python3 ~/dotfiles/claude/scripts/pr_attachments.py *)",
       "Bash(gh api repos/*/pulls/*/comments)",
       "Bash(gh api repos/*/pulls/*/commits)",
@@ -63,19 +62,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/ask-branch-checkout.py"
-          },
-          {
-            "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/block-pr-write-actions.py"
           },
           {
             "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/block-git-push.py"
-          },
-          {
-            "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/ask-worktree-creation.py"
           },
           {
             "type": "command",
@@ -88,15 +79,6 @@
           {
             "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/git-ops-journal.py pre"
-          }
-        ]
-      },
-      {
-        "matcher": "EnterWorktree",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/ask-worktree-creation.py"
           }
         ]
       }
@@ -157,10 +139,6 @@
     "Stop": [
       {
         "hooks": [
-          {
-            "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/remind-worktree-cleanup.py"
-          },
           {
             "type": "command",
             "command": "bash ~/dotfiles/claude/hooks/wezterm-tab-state.sh resume"
