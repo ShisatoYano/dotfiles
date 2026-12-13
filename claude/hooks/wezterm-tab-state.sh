@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # WezTermのタブにClaude Codeの止まり(エラー・待ち)を出すための状態ファイルを書く/消す
+# Principles: 原則外
 # usage: wezterm-tab-state.sh error|waiting|idle|resume|clear
 #   error/waiting: <pane>.<状態> を書き、BELでタブを描き直させる
 #   idle: <pane>.idle を書くだけ(タブ表示に使わず通知だけに使うのでBELは出さない。出すと毎回ビープが鳴る)

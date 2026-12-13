@@ -2,6 +2,8 @@
 """UserPromptSubmit hook (matcher: *) that reminds Claude to bring this
 session's work note up to date once context usage has crossed 50%.
 
+Principles: 原則外
+
 No hook event receives context_window.used_percentage directly (only the
 statusLine input does). statusline-command.sh detects the 50% crossing and
 drops a marker file per session_id; this hook picks that marker up on the

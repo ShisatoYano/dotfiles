@@ -2,6 +2,8 @@
 """PreToolUse hook (matcher: mcp__.*) that asks the user before every MCP
 tool that is not a read.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Root cause this guards against: settings.json listed the MCP writes to ask
 about (Notion, Slack, Gmail sending), so the writes of every other server
 (Google Drive trash_file and share_file, Calendar events, Sheets, a server

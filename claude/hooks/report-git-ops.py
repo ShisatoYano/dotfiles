@@ -3,6 +3,8 @@
 journaled since the last report, each with the command that undoes it, and
 checks them against each repository's current branch and remote-tracking refs.
 
+Principles: 原則4「人間をボトルネックにさせない」
+
 Root cause this guards against: once branch switches, pushes and PR creation
 run without per-call approval, the user no longer sees each one; a wrong base,
 a push of the wrong commits or a repository left on another branch would go

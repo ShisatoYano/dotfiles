@@ -2,6 +2,8 @@
 """SessionStart hook (every source) that tells Claude where this session's
 work note lives, and points back to it after compaction.
 
+Principles: 原則外
+
 The note (~/.local/state/claude-code/session-notes/<session_id>.md) is kept
 current by Claude at each checkpoint (see CLAUDE.md "運用"), so
 compaction can be absorbed instead of forcing a hand-off to a new session.

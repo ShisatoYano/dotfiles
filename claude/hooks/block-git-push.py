@@ -2,6 +2,8 @@
 """PreToolUse hook (matcher: Bash) that gates `git push`: pushes that can
 damage shared history are hard-blocked, every other push asks the user.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Blocked: force pushes (-f/--force*/+refspec), pushes whose destination is the
 default branch (main/master or what <remote>/HEAD points to), remote branch
 deletion (--delete/:dst/--prune), --all/--branches/--mirror, and pushes whose

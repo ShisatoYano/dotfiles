@@ -3,6 +3,8 @@
 (matcher: Bash) that journals what a Bash call changed in git: branches
 created or switched, pushes, worktrees added and PRs opened.
 
+Principles: 原則4「人間をボトルネックにさせない」
+
 Root cause this guards against: branch switches, pushes and PR creation are
 moving from per-call approval to running on their own, and a wrong one must
 still be noticed and undone. Each entry keeps what an undo needs (the branch
