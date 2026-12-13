@@ -1,6 +1,6 @@
 """Tests that claude/hooks and the hooks in claude/settings.json match: every
-script there is called from settings.json, and every script settings.json
-calls exists.
+script there is called from settings.json, every script settings.json calls
+exists, and each PreToolUse hook runs for the tools it judges.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
@@ -41,7 +41,34 @@ def hook_scripts() -> set[str]:
     } - SHARED_MODULES
 
 
+# PreToolUse hooks and tools each must run for (a matcher is a regex on the tool name).
+PRE_TOOL_USE = {
+    "block-pr-write-actions.py": ["Bash"],
+    "block-git-push.py": ["Bash"],
+    "block-discard-changes.py": ["Bash"],
+    "ask-irreversible-commands.py": ["Bash"],
+    "ask-pr-evidence.py": ["Bash"],
+    "ask-mcp-writes.py": ["mcp__claude_ai_Gmail__send_message", "mcp__notion__notion-update-page", "mcp__newsrv__do_thing"],
+}
+
+
+def tools_reaching(settings_path: str, script: str, tools: list[str]) -> set[str]:
+    with open(settings_path, encoding="utf-8") as f:
+        groups = json.load(f).get("hooks", {}).get("PreToolUse", [])
+    reached = set()
+    for group in groups:
+        if any(script in HOOK_PATH.findall(h.get("command", "")) for h in group.get("hooks", [])):
+            matcher = group.get("matcher", "*")
+            reached.update(t for t in tools if matcher in ("", "*") or re.fullmatch(matcher, t))
+    return reached
+
+
 class HookWiringTest(unittest.TestCase):
+    def test_pre_tool_use_hooks_run_for_their_tools(self):
+        for script, tools in PRE_TOOL_USE.items():
+            with self.subTest(script=script):
+                self.assertEqual(tools_reaching(SETTINGS, script, tools), set(tools))
+
     def test_every_hook_script_is_called(self):
         self.assertEqual(hook_scripts() - called_scripts(SETTINGS), set())
 

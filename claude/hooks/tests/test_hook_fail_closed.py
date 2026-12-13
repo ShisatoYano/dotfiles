@@ -1,5 +1,6 @@
-"""Tests that the git hooks stop a command they could not judge, unless it has no git
-in it and the failure is a bug rather than the depth or time limit.
+"""Tests that the hooks stop a command they could not judge, unless it has none
+of the commands they judge in it and the failure is a bug rather than the depth
+or time limit. ask-mcp-writes.py, which sees MCP tools only, asks on any error.
 
 Each case copies a hook into a temporary directory next to a broken
 shell_commands.py (or none), so the failure is real but the repository's
@@ -8,19 +9,27 @@ files stay untouched.
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """
+import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
 from hook_runner import HOOKS_DIR, bash, run_hook
 
-# (hook, verdict for a git command it could not judge)
-HOOKS = [
-    ("block-git-push.py", "block"),
-    ("block-discard-changes.py", "block"),
-]
 GIT_COMMANDS = ["git status", "cd repo && git log"]
+# Reads as well as writes: a hook that could not judge can't tell them apart.
+IRREVERSIBLE_COMMANDS = GIT_COMMANDS + [
+    "gh issue close 1", "gh pr view 1", "gh api -X DELETE repos/o/r", "rm -rf /tmp/claude-1000/s/x",
+]
+# (hook, verdict for a command it could not judge, commands it judges)
+HOOKS = [
+    ("block-git-push.py", "block", GIT_COMMANDS),
+    ("block-discard-changes.py", "block", GIT_COMMANDS),
+    ("ask-irreversible-commands.py", "ask", IRREVERSIBLE_COMMANDS),
+]
 OTHER_COMMANDS = ["ls", "echo hi"]
 
 RAISING = '''
@@ -28,6 +37,10 @@ from shell_commands_real import *  # noqa: F401,F403
 
 
 def runnable_commands(src, depth=0, seen=None):
+    raise RuntimeError("judging failed")
+
+
+def runnable_words(src, depth=0, seen=None):
     raise RuntimeError("judging failed")
 '''
 
@@ -41,9 +54,9 @@ class FailClosedTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def check(self, why, others_pass=True):
-        for hook, verdict in HOOKS:
+        for hook, verdict, commands in HOOKS:
             copy = shutil.copy(os.path.join(HOOKS_DIR, hook), self.dir)
-            for command in GIT_COMMANDS:
+            for command in commands:
                 with self.subTest(why, hook=hook, command=command):
                     self.assertEqual(run_hook(copy, bash(command, self.dir), self.dir), verdict)
             for command in OTHER_COMMANDS:
@@ -68,7 +81,7 @@ class FailClosedTest(unittest.TestCase):
     def test_too_deep_without_git_spelled_out(self):
         # gi''t runs git, but past the depth limit the hook can't know what the rest runs.
         command = "gi''t push --force origin feat; echo " + "$(echo " * 10 + "x" + ")" * 10
-        for hook, verdict in HOOKS:
+        for hook, verdict, _ in HOOKS:
             with self.subTest(hook=hook):
                 self.assertEqual(run_hook(os.path.join(HOOKS_DIR, hook), bash(command, self.dir), self.dir), verdict)
 
@@ -82,6 +95,18 @@ class FailClosedTest(unittest.TestCase):
 
     def test_missing_shared_module(self):
         self.check("shell_commands.py is missing")
+
+    def test_mcp_hook_asks_when_judging_fails(self):
+        hook = os.path.join(HOOKS_DIR, "ask-mcp-writes.py")
+        for why, stdin in [
+            ("the tool name is not a string", json.dumps({"tool_name": ["mcp__claude_ai_Gmail__send_message"]})),
+            ("the tool name has no tool part", json.dumps({"tool_name": "mcp__claude_ai_Gmail"})),
+            ("the input is not JSON", "{"),
+        ]:
+            with self.subTest(why):
+                r = subprocess.run([sys.executable, hook], input=stdin, capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that blocks git commands discarding
 working-tree changes (git checkout -- <path>, git restore, git reset --hard,
-git stash, git clean -f).
+git stash, git clean -f, git worktree remove --force).
 
 Root cause this guards against: when Claude saw diffs it hadn't made itself,
 it treated them as unexpected tampering and reverted them — wiping out edits
@@ -12,7 +12,9 @@ Commands are read the way bash runs them (shell_commands.runnable_commands:
 subshells, braces, &, prefixes such as env, sh -c and $(...) included), so
 text that merely mentions e.g. "git stash" inside a commit message isn't
 blocked. `git switch --discard-changes` and `git switch -f/--force` also
-throw changes away and are blocked.
+throw changes away and are blocked, as is `git worktree remove -f/--force`,
+which removes a worktree with uncommitted or untracked changes in it (in
+any prefix git takes, such as --forc).
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or TIME_LIMIT
@@ -162,7 +164,21 @@ def discard_reason(sub: str, args: list[str], cwd: str) -> str | None:
         dry_run = "n" in short or "--dry-run" in flags
         if forced and not dry_run:
             return "git clean -f"
+    elif sub == "worktree":
+        if nonflags[:1] == ["remove"] and worktree_forced(args):
+            return "git worktree remove --force"
     return None
+
+
+def worktree_forced(args: list[str]) -> bool:
+    """Whether `git worktree remove` args force it (--force or a prefix of it such
+    as --forc, which parse-options takes as force is its only option; -f in any group)."""
+    for a in args:
+        if a == "--":
+            break
+        if (len(a) > 2 and "--force".startswith(a)) or (a.startswith("-") and not a.startswith("--") and "f" in a[1:]):
+            return True
+    return False
 
 
 def find_discard(command: str, cwd: str) -> str | None:

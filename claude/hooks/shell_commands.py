@@ -638,7 +638,14 @@ def substitutions_in(text: str) -> list[str]:
 
 def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False) -> list[list[str]]:
     """Every simple command bash may run from src, as words starting at the command
-    name (plain_name of it), in order, nested ones after. Nested text is read only
+    name (plain_name of it), in order, nested ones after. See runnable_words."""
+    return [[plain_name(argv[0])] + [w.value for w in argv[1:]] for argv in runnable_words(src, depth, seen, feeds)]
+
+
+def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False) -> list[list[Word]]:
+    """Every simple command bash may run from src, as Words starting at the command
+    name, in order, nested ones after. The Words keep what bash may do to them
+    (expansion, word splitting, braces, globs). Nested text is read only
     where bash runs it: substitutions, the string of sh -c / eval / env -S, a heredoc
     or here-string unless a DATA_ONLY command gets it, and what a shell reads down a
     pipeline. Quoted text other commands get (a commit message, grep's pattern)
@@ -651,7 +658,7 @@ def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: 
         return []
     seen.add((src, feeds))
     commands, pieces, pipes = split_commands_detailed(src)
-    result: list[list[str]] = []
+    result: list[list[Word]] = []
     texts = [(p.text, False) for p in pieces if p.kind == "substitution"]
     positions = [[k for k in run_positions(argv) if k < len(argv)] for argv in commands]
 
@@ -675,7 +682,7 @@ def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: 
         for k in positions[index]:
             name = receiver = plain_name(argv[k])
             args = [w.value for w in argv[k + 1 :]]
-            result.append([name] + args)
+            result.append(argv[k:])
             if name in SHELLS:
                 script = shell_script(argv, k)
                 if script is not None:
@@ -695,7 +702,7 @@ def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: 
             elif piece.kind == "heredoc" and not piece.quoted:
                 texts.extend((text, False) for text in substitutions_in(piece.text))
     for text, feeds_text in texts:
-        result.extend(runnable_commands(text, depth + 1, seen, feeds_text))
+        result.extend(runnable_words(text, depth + 1, seen, feeds_text))
     return result
 
 
