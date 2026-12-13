@@ -10,6 +10,7 @@ description: Use when the user asks to continue work an earlier session in the s
 ## 前提
 
 - 読むのは今の作業ディレクトリのメモとログだけ。ほかのプロジェクトのものは、ユーザーに指定されたときだけ読む
+- 前回の記録を正とし、済んだ調査をやり直さない。疑うのは実際の状態と食い違う所だけ
 
 ## 再開地点の組み立て
 

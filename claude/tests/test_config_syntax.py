@@ -1,11 +1,8 @@
-"""Syntax checks for claude/: every tracked *.json parses, and each
-claude/agents/*.md has a YAML frontmatter whose name matches the file name and
-whose description is not empty.
+"""Syntax checks for claude/: every tracked *.json parses.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
-import glob
 import json
 import os
 import subprocess
@@ -21,10 +18,6 @@ def json_files(repo: str) -> list[str]:
         capture_output=True, text=True, check=True,
     ).stdout
     return sorted(os.path.join(repo, p) for p in out.split("\0") if p)
-
-
-def agent_files(repo: str) -> list[str]:
-    return sorted(glob.glob(os.path.join(repo, "claude", "agents", "*.md")))
 
 
 def reject_constant(name: str) -> None:
@@ -72,6 +65,15 @@ class ConfigSyntaxTest(unittest.TestCase):
                 # No files would mean the lookup broke, not that every file is clean.
                 self.assertGreater(len(files), 0)
                 self.assertEqual(check(files, REPO), [])
+
+    def test_json_files_are_found_in_subdirectories(self):
+        # git's pathspec * crosses /, so a JSON file in a subdirectory of claude/ is picked up without listing it.
+        with tempfile.TemporaryDirectory() as repo:
+            nested = self.write(repo, "claude/a/b/x.json", "{}\n")
+            self.write(repo, "other/y.json", "{}\n")
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
+            self.assertEqual(json_files(repo), [nested])
 
     def write(self, repo, rel, text):
         path = os.path.join(repo, rel)
