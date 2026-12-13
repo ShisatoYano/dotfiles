@@ -11,9 +11,13 @@ issues/<n>/comments), `gh pr ready` and
 so a push after the merge check can't slip into the merge. `gh pr ready` whose
 last --undo is true (back to draft, which can be undone) passes; when the
 argument check can't run, every `gh pr ready` asks.
-Every other write (API merge, edit, close, dismiss, resolve thread, ...) stays
-with the user; this hook makes that boundary a hard system-level guarantee
-instead of relying solely on Skill prose.
+Every other write through gh api to a pull request or issue (API merge,
+dismiss, edit, close, ...) and every GraphQL mutation (resolve thread, ...)
+is blocked and stays with the user; this hook makes that boundary a hard
+system-level guarantee instead of relying solely on Skill prose. The other gh
+writes (gh pr edit/close, gh issue, gh release, gh api to other paths, ...)
+are not judged here: ask-irreversible-commands.py asks before every gh
+command that is not a read, and ask-pr-evidence.py judges gh pr create.
 
 Two checks run and the stricter verdict wins, so adding the second can't
 weaken the first; it only runs when the regex check hasn't already blocked.
