@@ -38,7 +38,7 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 flowchart LR
   pickup["session-pickup"] -->|"途中の工程から"| tw["task-workflow"]
   reflect["reflect (手動)"] -->|"承認した案を1タスクに"| tw
-  tw -->|"確認の範囲、実機テストフロー"| test["testing-workflow"]
+  tw -->|"確認の範囲、実機テストフロー"| test["verification"]
   tw -->|"出どころ、進捗の記録・完了"| notion["notion-task-workflow"]
   tw -->|"方針を立てる前"| design["design"]
   tw -->|"作業・修正 (毎回新しく起動)"| worker["worker (エージェント)"]
