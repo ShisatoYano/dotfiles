@@ -55,7 +55,6 @@ class SessionNotesTest(unittest.TestCase):
         self.assertNotIn(other, r.stdout)
 
     def test_every_source_names_the_note_format_and_the_entry_points(self):
-        # After /clear or compaction the format and the entry skills are no longer in the context.
         fmt = os.path.join(self.home, ".claude/skills/session-pickup/references/progress-record-format.md")
         self.write_note("old-a", "/work/a")
         for source in ("startup", "resume", "clear", "compact"):
