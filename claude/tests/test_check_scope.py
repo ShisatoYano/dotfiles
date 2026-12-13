@@ -1,7 +1,7 @@
 """Tests for claude/scripts/check_scope.py.
 
 Each case builds a throwaway repo with a base commit and a branch, then runs
-the script as task-workflow does and reads its sections (a), (b) and (c).
+the script as the reviewer agent does and reads its sections (a), (b) and (c).
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v

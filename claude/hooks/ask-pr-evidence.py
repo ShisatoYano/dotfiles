@@ -7,8 +7,8 @@ Principles: 原則1「完了と判断できる十分な証拠を出す」, 原�
 
 Root cause this guards against: PRs went out with only prose about the effect
 of a change, because the figure was never planned, so nothing at PR time
-reminded anyone it was missing. task-workflow decides the evidence when the
-plan is approved; this hook catches the PR that still lacks it.
+reminded anyone it was missing. The pull-request skill decides the evidence
+before the plan is agreed; this hook catches the PR that still lacks it.
 
 A body passes when it has an image (`![...](...)` or `<img`) or the marker
 `<!-- no-figure: <reason> -->`. The body is the --body/-b value or the
@@ -42,7 +42,7 @@ EVIDENCE = re.compile(r"!\[[^\]]*\]\([^)\s]+|<img\b|<!--\s*no-figure:\s*(?!-->)\
 
 GUIDANCE = (
     "PR本文に、変更の効果を示す図(画像)も、図を載せない理由の宣言も見つかりません。 (matched: {reason})\n"
-    "承認した「PRに載せる証拠」の画像を本文に入れてください(手順は ~/.claude/skills/task-workflow/references/pr-submission.md の3)。"
+    "合意した「載せる証拠」の画像を本文に入れてください(手順は `pull-request` スキルの「作成」の5〜7)。"
     "図が要らない変更なら、本文に `<!-- no-figure: <理由> -->` を書いてください。"
 )
 

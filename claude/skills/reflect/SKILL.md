@@ -36,5 +36,5 @@ disable-model-invocation: true
 
 ## 反映
 
-7. 承認された案を、`task-workflow`の1タスクとして渡す(Issue・Notionのタスクの参照は無いので、出どころは`task-workflow`の`references/task-sources.md`の「出どころの決め方」の2以降で決まる)。種類(文言はドキュメント、hook・テストは実装)は`task-workflow`の「事前準備」で決まる。編集・受け入れ検証・PRはそちらで行う(変更に受け入れ検証を通すため)
+7. 承認された案を、`task-workflow`の1タスクとして渡す(Issue・Notionのタスクの参照は無いので、出どころは`notion-task-workflow`の`references/task-sources.md`の「出どころの決め方」の2以降で決まる)。カテゴリ(文言はドキュメント・スライド作成、hook・テストは環境構築・設定変更)は`task-workflow`の「開始前の合意」で決まる。編集・レビュー・PRはそちらで行う(変更にレビューを通すため)
 8. 採用されなかった案と捨てた教訓は、どこにも書かずに終える
