@@ -10,6 +10,9 @@ compaction can be absorbed instead of forcing a hand-off to a new session.
 Claude cannot learn its own session_id any other way, hence the path is
 printed on every start; SessionStart stdout is injected into the context.
 
+All four sources also name the entry skills, since after /clear or
+compaction the earlier mention is no longer in the context.
+
 - compact: also re-arms the 50% reminder (warn-context-threshold.py), which
   otherwise fires once per session_id and would stay silent after the first
   compaction.
@@ -31,6 +34,7 @@ WARN_DIR = os.path.expanduser("~/.local/state/claude-code/context-warnings")
 RETENTION_SECONDS = 30 * 24 * 60 * 60
 RECENT_SECONDS = 24 * 60 * 60
 MAX_LISTED = 3
+ENTRY_POINTS = "タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`を使ってください。"
 
 
 def prune_old_notes(now: float) -> None:
@@ -109,6 +113,7 @@ def main() -> int:
                     lines.append(f"- {updated} {task or '(タスク名なし)'}: {path}")
                 lines.append("ユーザーが前の作業の続きを頼んだら、`session-pickup`で再開してください。")
 
+        lines += ["", ENTRY_POINTS]
         print("\n".join(lines))
     except Exception:
         pass

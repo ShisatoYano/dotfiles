@@ -1,5 +1,5 @@
 """Tests for session-notes.py: what it tells Claude after compaction and on a
-fresh start.
+fresh start, and the entry points it names on every start.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
@@ -53,6 +53,14 @@ class SessionNotesTest(unittest.TestCase):
         self.assertIn(os.path.join(self.notes, "new.md"), r.stdout)
         self.assertIn(same, r.stdout)
         self.assertNotIn(other, r.stdout)
+
+    def test_every_source_names_the_entry_points(self):
+        self.write_note("old-a", "/work/a")
+        for source in ("startup", "resume", "clear", "compact"):
+            with self.subTest(source):
+                r = run_hook_process(HOOK, {"session_id": "s1", "source": source, "cwd": "/work/a"}, self.home)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`", r.stdout)
 
 
 if __name__ == "__main__":
