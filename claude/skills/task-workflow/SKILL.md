@@ -10,7 +10,7 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 ## 前提
 
 - コードを書く作業は`~/.claude/CLAUDE.md`の「柱と原則」の柱5「読む人の負担を最小にする」と、`boundary-discipline`・`model-the-domain`・`type-system-discipline`・`sequence-verifiable-units`、原因調査は同柱3「決め付けずに根拠で決める」と`gate-direction-and-visible-writes`・`revert-failed-experiments`・`build-the-lever`、一次情報が要る判断は`cite-primary-sources`の原則に従う
-- 方針の確定・Notionへの書き込み・Issueへのコメントや起票は承認を得てから、このセッションで作ったブランチのpush・PR作成は承認を待たずに行う(`~/dotfiles/claude/guides/write-approval.md`)
+- 方針の確定・Notionへの書き込み・Issueへのコメントや起票は承認を得てから、このセッションで作ったブランチのpush・ドラフトでのPR作成は承認を待たずに行う(`~/dotfiles/claude/guides/write-approval.md`)
 - 対象リポジトリの外からは`cd <path> && git ...`ではなく`git -C <path> ...`を使う(`cd`を挟むとhookが実行されうるとしてツールの確認が挟まるため)
 - 司令塔として起動されたセッション(`~/dotfiles/claude/roles/lead.md`の指示がある)なら「分業時」、それ以外は「単独時」の手順を行う。分業時、司令塔は作業ツリーのファイルを書き換えない
 
@@ -79,6 +79,6 @@ description: Use when starting work on a task — a Notion task, a GitHub issue 
 
 種類の「成果物の出し方」に従う。
 
-1. PRで出す場合: `references/pr-submission.md`の手順で、push・PR作成・報告・CIの確認まで行う
+1. PRで出す場合: `references/pr-submission.md`の手順で、push・PR作成・報告・CIの確認・ドラフト解除まで行う
 2. レポートで出す場合: 結論・根拠・確かめられなかった点をまとめる。図表を含むならArtifactにし、結論と判断を求める点はターミナルに残す(`~/.claude/CLAUDE.md`の「応答スタイル」)。残すファイルは承認した置き場所に置いたことを示す。続けて「タスクの記録」の2の「完了」を行う
 3. ファイルで出す場合(発表資料など): 置き場所と書き出したファイルのパスを示す。承認時に非公開と決めたものは公開リポジトリにコミットしない。公開してよいもの(`decks/public/`など)をリポジトリに入れる場合は1のPRで出す。続けて「タスクの記録」の2の「完了」を行う

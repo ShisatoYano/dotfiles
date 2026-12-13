@@ -9,7 +9,7 @@
 
 | ルール | 出典 | 強制しているもの | 区分 |
 | --- | --- | --- | --- |
-| PRの状態を変える`gh`操作をしない(レビュー送信・返信を除く) | guides/write-approval.md | `hooks/block-pr-write-actions.py`(`gh pr` の close・edit・ready・reopen などは止めない) | 一部 |
+| PRの状態を変える`gh`操作をしない(レビュー送信・返信とドラフトの解除は確認) | guides/write-approval.md | `hooks/block-pr-write-actions.py`(`gh pr` の close・edit・reopen などは止めない) | 一部 |
 | default branchへのpush・force push・リモートブランチ削除をしない。それ以外のpushは、このセッションで作ったブランチへのClaudeのコミットだけなら確認なし、ほかは確認 | guides/write-approval.md principles/never-block-on-the-human.md | `hooks/block-git-push.py` `hooks/tests/test_auto_git_ops.py`(dotfilesではdefault branchへのpushも確認。Co-Authored-Byの有無で作者を見るので、トレイラーを付けたユーザーのコミットは区別できない) | 一部 |
 | ブランチの作成は起点を明示して行い、切替はこのセッションで作ったブランチか開始時のブランチへ。ほかは確認 | guides/write-approval.md principles/never-block-on-the-human.md | `hooks/ask-branch-checkout.py`(`git branch <name>` での作成は止めない) | 一部 |
 | worktreeは決めた置き場所に起点を明示して作る。ほかは確認 | guides/write-approval.md principles/never-block-on-the-human.md | `hooks/ask-worktree-creation.py` | 強制済み |
@@ -24,7 +24,7 @@
 | テストを通すために既存テストの期待値・skip・削除を変えない | principles/state-test-intent-first.md | `scripts/check_scope.py`の(c)(候補を出すだけ。シナリオ設定など、テストファイル以外にある合格基準の変更は見ない) | 一部 |
 | 方針に設計思想と手本の参照元を添え、テストの意図の表を作る | principles/read-the-design-intent.md principles/imitate-only-live-code.md principles/state-test-intent-first.md | なし(提示したか、手本が生きた経路かは仕組みでは確かめられない) | 判断が要る |
 | 試行の名残・デバッグ出力をPRに残さない | principles/revert-failed-experiments.md skills/task-execution skills/task-workflow | `scripts/check_scope.py`の(d)(breakpoint・console.log・TODOなどの候補を出すだけ。print・パラメータの変更・外れた仮説のガードは独立レビューの差分の棚卸し頼み) | 一部 |
-| PR本文に変更の効果を示す図か、図なしの理由を載せる。このセッションで作ったブランチからの証拠付きのPR作成は確認なし | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
+| PR本文に変更の効果を示す図か、図なしの理由を載せる。このセッションで作ったブランチからの証拠付きのドラフトPR作成は確認なし、ドラフトでないPR作成は確認 | skills/task-workflow/references/pr-submission.md | `hooks/ask-pr-evidence.py` `hooks/tests/test_ask_pr_evidence.py`(画像か宣言があるかだけを見る。図が効果を示しているかは見ない。gh api・Web画面からのPR作成は対象外) | 一部 |
 | PRの新着・レビュー後の変化の判定(pr-watch・pr-workflow)が壊れていない | skills/pr-watch skills/pr-workflow | `scripts/pr-scope.sh` `tests/test_pr_scope.py`(`list`・`check`・`done`・`review-state`は未テスト) | 一部 |
 | PRのレビュー・指摘対応で、添付(画像・動画・ファイル)を取得して読んでから見解を出す | skills/pr-workflow/references/review-brief.md skills/pr-workflow/references/review-criteria.md | `scripts/pr_attachments.py` `tests/test_pr_attachments.py`(取得とコマの切り出しだけを見る。レビュー役が実際に読んだか、所見が正しいかは見ない) | 一部 |
 | レビュー結果の部・欄の名前を、表示・送信用JSON・ブリーフ・pr-watchの参照と出力形式でそろえる | skills/pr-workflow/references/review-criteria.md | `tests/test_review_fields.py`(隅付き括弧の部名と、それに続く鉤括弧の欄名・種類名の形の参照だけを見る。括弧を使わない地の文の参照は検出しない) | 一部 |
