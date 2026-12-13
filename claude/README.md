@@ -1,6 +1,6 @@
 # claude/
 
-Claude Code の設定一式。どこに何を置くかを下の表で決める。置き場所を足す・消すときは、この表も直す。
+Claude Code の設定一式。どこに何を置くかを「置き場所」の表で決める。
 
 ## 置き場所
 
@@ -19,18 +19,7 @@ Claude Code の設定一式。どこに何を置くかを下の表で決める�
 | `settings.json`・`statusline-command.sh` | Claude Code の設定とステータスライン | | `~/.claude` へリンクし、Claude Code が読む |
 | `README.md` | この地図 | | `claude/` の置き場所を決める・足すときに読む |
 
-## 参照の向き
-
-| 参照する側 | 参照してよいもの | 書き方 | しないこと |
-| --- | --- | --- | --- |
-| `CLAUDE.md` | guides、スキル、スキルの `references/` | スキルは名前、guides と `references/` は絶対パス | |
-| `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
-| `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、`CLAUDE.md`、hook、`scripts/` | 他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。`CLAUDE.md` は絶対パス、hook はファイル名 | |
-| `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として) | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える | 文書の手順を hook の中に書き写すこと |
-
-- サブエージェントに読ませるファイルは、委譲先がそのまま開けるように、スキルのファイルでも絶対パスで書く
-
-## スキル間の流れ
+### スキル間の流れ
 
 矢印は呼び出し(相手の節を使う)。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
 
@@ -44,7 +33,31 @@ flowchart LR
   tw -->|"作業・修正 (毎回新しく起動)"| worker["worker (エージェント)"]
   tw -->|"レビュー・再レビュー (同じエージェントに SendMessage)"| reviewer["reviewer (エージェント)"]
   tw -->|"分け方・載せる証拠、作成・CI・オープン"| pr["pull-request"]
+  tw -->|"書き終えたら (文書作成・調査のカテゴリ)"| wc["writing-check"]
   pr -->|"PR本文に入れるリンク、完了"| notion
 ```
 
-PRは `pull-request` で作る。`CLAUDE.md` の「運用」は、作業メモの書式として `session-pickup` の `references/progress-record-format.md` を指し、タスクの完了時と別のタスクに移るときに `session-pickup` での再開を提案させる。`session-notes.py` は開始・再開・`/clear`・圧縮のたびに、タスクを始めるなら `task-workflow`、前の作業の続きなら `session-pickup` を使うよう伝える。
+## 設定を変えるとき
+
+### 参照の向き
+
+| 参照する側 | 参照してよいもの | 書き方 | しないこと |
+| --- | --- | --- | --- |
+| `CLAUDE.md` | guides、スキル、スキルの `references/` | スキルは名前、guides と `references/` は絶対パス | |
+| `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
+| `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、`CLAUDE.md`、hook、`scripts/` | 他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。`CLAUDE.md` は絶対パス、hook はファイル名 | |
+| `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として) | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える | 文書の手順を hook の中に書き写すこと |
+
+- サブエージェントに読ませるファイルは、委譲先がそのまま開けるように、スキルのファイルでも絶対パスで書く
+
+### 変えたあと
+
+1. 置き場所を足す・消したときは「置き場所」の表を直す。スキルかエージェントを足す・消したときは「スキル間の流れ」の図も直す
+2. リポジトリ直下でテストを流す。`claude/tests/test_layout.py` は、表と図が実物と合っているかも確かめる
+
+   ```bash
+   python3 -m unittest discover -s claude/tests
+   python3 -m unittest discover -s claude/hooks/tests
+   ```
+
+3. `~/.claude` へのリンクを足すときは、`ansible/group_vars/all.yml` の `dotfile_links` に足し、`~/dotfiles/scripts/setup.sh --tags links` で作る
