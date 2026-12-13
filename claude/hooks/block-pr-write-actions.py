@@ -388,13 +388,14 @@ def judge_gh(args: list[Word], start: int, injects: bool, alone: bool, via_xargs
 
 
 def undoes_ready(args: list[Word], start: int, injects: bool) -> bool:
-    """Whether gh pr ready's last --undo is true. Words that may expand into
-    a later --undo=false, or an --undo built from an expansion, leave it unknown."""
-    if injects:
+    """Whether gh pr ready's last --undo is true. Any expansion, glob or brace
+    among the arguments leaves it unknown: even quoted, "$U" or "$@" may be a
+    later --undo=false."""
+    if injects or any(args[k].unsafe for k in range(start, len(args))):
         return False
     flags, _ = parse_flags(args, start, ANY_SHORT, ANY_LONG)
     undos = [word for name, _, word in flags if name == "undo"]
-    if not undos or undos[-1].unsafe:
+    if not undos:
         return False
     _, eq, value = undos[-1].value.partition("=")
     return not eq or value in TRUE_VALUES
