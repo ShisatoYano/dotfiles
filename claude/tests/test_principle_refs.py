@@ -114,8 +114,7 @@ def hook_problems(repo: str) -> list[str]:
     for rel in hook_scripts(repo):
         path = os.path.join(repo, rel)
         if not os.path.exists(path):
-            problems.append(f"{rel}: wired in settings.json but does not exist")
-            continue
+            continue  # test_hook_wiring reports a wired script that does not exist.
         with open(path, encoding="utf-8") as f:
             text = f.read()
         if not PRINCIPLE_REF.search(text) and NO_PRINCIPLE not in text:
@@ -175,7 +174,6 @@ class PrincipleRefsTest(unittest.TestCase):
             ("(c) an old principle name", {guide: "Follow subtract-before-you-add.\n"}, "old principle subtract-before-you-add"),
             ("(d) a Python hook without a principle line", {"claude/hooks/guard.py": '"""Guard."""\n'}, "claude/hooks/guard.py: has no"),
             ("(d) a shell hook without a principle line", {"claude/hooks/tab.sh": "#!/usr/bin/env bash\n"}, "claude/hooks/tab.sh: has no"),
-            ("(d) a wired hook that does not exist", {"claude/settings.json": self.SETTINGS.replace("guard.py", "gone.py")}, "gone.py: wired in settings.json"),
         ]
         for label, change, expected in cases:
             with self.subTest(label):

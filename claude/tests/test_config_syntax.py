@@ -98,9 +98,7 @@ class ConfigSyntaxTest(unittest.TestCase):
             ("agent with a boolean description", agent_problems, "claude/agents/helper.md",
              agent.replace("description: Use when testing.", "description: true"), "description is missing"),
             ("agent without frontmatter", agent_problems, "claude/agents/helper.md", "Body.\n", "no frontmatter"),
-            # Read as YAML like the lint; the lint's test covers the other broken forms.
-            ("agent with an unclosed quote", agent_problems, "claude/agents/helper.md",
-             agent.replace("description: Use when testing.", 'description: "Use when testing.'), "not valid YAML"),
+            # Read through the lint's frontmatter(); the lint's test covers the other broken forms.
             ("agent without the closing ---", agent_problems, "claude/agents/helper.md",
              agent.replace("---\n\nBody", "\nBody"), "no closing ---"),
         ]

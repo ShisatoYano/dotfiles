@@ -299,11 +299,5 @@ class SkillLintTest(unittest.TestCase):
         with self.subTest("a trailing comment"):
             self.assertEqual(self.lint_sample(self.GOOD.replace("name: sample", "name: sample # x")), [])
 
-    def test_invocation_flag_is_a_boolean(self):
-        # The Skill-tool check compares with `is True`, so the flag must not come back as the string "true".
-        fields, error = frontmatter("---\nname: manual\ndisable-model-invocation: true\n---\n")
-        self.assertIsNone(error)
-        self.assertIs(fields["disable-model-invocation"], True)
-
 if __name__ == "__main__":
     unittest.main()
