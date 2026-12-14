@@ -1,6 +1,8 @@
 """Syntax checks for claude/: every tracked *.json parses, and every agent
 definition has a frontmatter whose name matches its file and a description.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
+
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """

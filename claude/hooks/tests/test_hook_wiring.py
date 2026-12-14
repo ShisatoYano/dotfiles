@@ -2,6 +2,8 @@
 script there is called from settings.json, every script settings.json calls
 exists, and each PreToolUse hook runs for the tools it judges.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """

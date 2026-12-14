@@ -1,5 +1,7 @@
 """Tests for ask-pr-evidence.py.
 
+Principles: 原則1「完了と判断できる十分な証拠を出す」, 原則5「失敗はルールではなく仕組みで防ぐ」
+
 Expected verdicts come from the hook's docstring and the pull-request
 skill's SKILL.md, not from its code.
 

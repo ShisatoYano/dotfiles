@@ -1,5 +1,7 @@
 """Lint for claude/skills/*/SKILL.md (synced/ is left out).
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
+
 Checks the parts of guides/skill-authoring.md a script can judge: the
 frontmatter reads as YAML and its name matches the directory, the
 description is English and within MAX_DESCRIPTION characters, guides are referenced by their

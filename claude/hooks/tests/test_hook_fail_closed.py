@@ -2,6 +2,8 @@
 of the commands they judge in it and the failure is a bug rather than the depth
 or time limit. ask-mcp-writes.py, which sees MCP tools only, asks on any error.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Each case copies a hook into a temporary directory next to a broken
 shell_commands.py (or none), so the failure is real but the repository's
 files stay untouched.

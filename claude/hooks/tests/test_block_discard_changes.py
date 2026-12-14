@@ -1,5 +1,7 @@
 """Tests for block-discard-changes.py.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Expected verdicts come from the hook's docstring, not from its code. Commands
 run against a throwaway repo, since whether `git checkout <word>` restores files
 depends on <word> being a ref.

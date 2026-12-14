@@ -1,5 +1,7 @@
 """Tests for claude/scripts/pr_attachments.py.
 
+Principles: 原則1「完了と判断できる十分な証拠を出す」
+
 A fake `gh` on PATH serves the rendered HTML of a PR, and a local HTTP
 server stands in for GitHub's signed attachment URLs, so the parsing,
 downloading and frame cutting run as a PR review runs them.

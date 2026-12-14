@@ -1,5 +1,7 @@
 """Tests for claude/scripts/check_scope.py.
 
+Principles: 原則2「作業役自身に評価をさせない」, 原則3「追加の前に削除ができないかを検討する」
+
 Each case builds a throwaway repo with a base commit and a branch, then runs
 the script as the reviewer agent does and reads its sections (a), (b) and (c).
 

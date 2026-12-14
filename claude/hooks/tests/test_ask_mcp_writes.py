@@ -1,5 +1,7 @@
 """Tests for ask-mcp-writes.py.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Expected verdicts come from the hook's docstring, not from its code. The
 tool names are real ones from the connected servers, plus a made-up server
 that stands for one added later.

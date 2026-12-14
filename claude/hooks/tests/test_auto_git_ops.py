@@ -1,5 +1,7 @@
 """Tests for the allow paths of the push and PR hooks, given this session's journal.
 
+Principles: 原則4「人間をボトルネックにさせない」, 原則5「失敗はルールではなく仕組みで防ぐ」
+
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """

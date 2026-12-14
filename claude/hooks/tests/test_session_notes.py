@@ -1,6 +1,8 @@
 """Tests for session-notes.py: what it tells Claude after compaction and on a
 fresh start, and the note format and entry points it names on every start.
 
+Principles: 原則外
+
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """

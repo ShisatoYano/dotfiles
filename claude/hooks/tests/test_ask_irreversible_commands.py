@@ -1,5 +1,7 @@
 """Tests for ask-irreversible-commands.py.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Expected verdicts come from the hook's docstring, not from its code. The
 hook is started as a subprocess, as Claude Code does: exit code 2 blocks,
 permissionDecision "ask" on stdout prompts, exit 0 with empty stdout passes.

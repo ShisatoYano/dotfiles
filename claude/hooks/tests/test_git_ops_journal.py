@@ -2,6 +2,8 @@
 report-git-ops.py (Stop): what gets journaled, that the reported undo command
 really restores the remote, and that each change is reported once.
 
+Principles: 原則4「人間をボトルネックにさせない」
+
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """

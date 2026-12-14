@@ -1,5 +1,7 @@
 """Tests for block-pr-write-actions.py.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 The hook is started as a subprocess, as Claude Code does, and judged by its
 contract: exit code 2 blocks, permissionDecision "ask" on stdout prompts, and
 exit code 0 with empty stdout lets the command through.
