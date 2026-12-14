@@ -1,6 +1,7 @@
 """Tests that claude/hooks and the hooks in claude/settings.json match: every
 script there is called from settings.json, every script settings.json calls
-exists, and each PreToolUse hook runs for the tools it judges.
+exists, each PreToolUse hook runs for the tools it judges, no timeout is short
+enough to let a command through one of them, and hooks are not turned off.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
@@ -54,6 +55,24 @@ PRE_TOOL_USE = {
 }
 
 
+# Shortest timeout (seconds) allowed on the PreToolUse hooks above.
+MIN_GATE_TIMEOUT = 60
+
+
+def gate_timeouts(settings_path: str) -> dict[str, float]:
+    """The timeouts set on the PreToolUse hooks in PRE_TOOL_USE, by script."""
+    with open(settings_path, encoding="utf-8") as f:
+        groups = json.load(f).get("hooks", {}).get("PreToolUse", [])
+    return {
+        script: hook["timeout"]
+        for group in groups
+        for hook in group.get("hooks", [])
+        if "timeout" in hook
+        for script in HOOK_PATH.findall(hook.get("command", ""))
+        if script in PRE_TOOL_USE
+    }
+
+
 def tools_reaching(settings_path: str, script: str, tools: list[str]) -> set[str]:
     with open(settings_path, encoding="utf-8") as f:
         groups = json.load(f).get("hooks", {}).get("PreToolUse", [])
@@ -70,6 +89,16 @@ class HookWiringTest(unittest.TestCase):
         for script, tools in PRE_TOOL_USE.items():
             with self.subTest(script=script):
                 self.assertEqual(tools_reaching(SETTINGS, script, tools), set(tools))
+
+    def test_no_gate_hook_times_out_early(self):
+        """Timed out, these hooks let the command through; Claude Code's default is 600 s, settings.json sets none, and 60 s leaves room over their own 2 s parse and 5 s git limits."""
+        short = {s: t for s, t in gate_timeouts(SETTINGS).items() if t < MIN_GATE_TIMEOUT}
+        self.assertEqual(short, {})
+
+    def test_hooks_are_not_disabled(self):
+        # disableAllHooks: true turns every hook off, the gates included.
+        with open(SETTINGS, encoding="utf-8") as f:
+            self.assertIsNot(json.load(f).get("disableAllHooks"), True)
 
     def test_every_hook_script_is_called(self):
         self.assertEqual(hook_scripts() - called_scripts(SETTINGS), set())
