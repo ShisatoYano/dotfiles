@@ -27,8 +27,7 @@ PRINCIPLE_HEADING = re.compile(r"^### (\d+)\. (.+)$", re.M)
 PRINCIPLE_REF = re.compile(r"原則(\d+)「([^」]*)」")
 NO_PRINCIPLE = "原則外"
 HOOK_SCRIPT = re.compile(r"~/dotfiles/(claude/hooks/[\w.-]+)")
-# The suites under claude/ and the files unittest discover runs there; helpers
-# such as hook_runner.py are left out, like the modules the hooks import.
+# Helpers such as hook_runner.py are left out.
 TEST_DIRS = ("tests", "hooks/tests")
 TEST_FILE = "test*.py"
 PRINCIPLES_LINE = "Principles:"
@@ -133,7 +132,6 @@ def hook_problems(repo: str) -> list[str]:
 
 
 def suite_files(repo: str) -> list[str]:
-    """Test files of the suites under claude/, relative to the repository."""
     return sorted(
         f"claude/{f}" for f in tracked(repo)
         if os.path.dirname(f) in TEST_DIRS and fnmatch.fnmatch(os.path.basename(f), TEST_FILE)

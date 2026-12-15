@@ -55,22 +55,20 @@ PRE_TOOL_USE = {
 }
 
 
-# Shortest timeout (seconds) allowed on the PreToolUse hooks above.
-MIN_GATE_TIMEOUT = 60
+MIN_GATE_TIMEOUT_SECONDS = 60
 
 
-def gate_timeouts(settings_path: str) -> dict[str, float]:
-    """The timeouts set on the PreToolUse hooks in PRE_TOOL_USE, by script."""
+def gate_timeouts(settings_path: str) -> list[tuple[str, float]]:
     with open(settings_path, encoding="utf-8") as f:
         groups = json.load(f).get("hooks", {}).get("PreToolUse", [])
-    return {
-        script: hook["timeout"]
+    return [
+        (script, hook["timeout"])
         for group in groups
         for hook in group.get("hooks", [])
         if "timeout" in hook
         for script in HOOK_PATH.findall(hook.get("command", ""))
         if script in PRE_TOOL_USE
-    }
+    ]
 
 
 def tools_reaching(settings_path: str, script: str, tools: list[str]) -> set[str]:
@@ -91,12 +89,11 @@ class HookWiringTest(unittest.TestCase):
                 self.assertEqual(tools_reaching(SETTINGS, script, tools), set(tools))
 
     def test_no_gate_hook_times_out_early(self):
-        """Timed out, these hooks let the command through; Claude Code's default is 600 s, settings.json sets none, and 60 s leaves room over their own 2 s parse and 5 s git limits."""
-        short = {s: t for s, t in gate_timeouts(SETTINGS).items() if t < MIN_GATE_TIMEOUT}
-        self.assertEqual(short, {})
+        # A timed-out PreToolUse hook lets the call through: https://code.claude.com/docs/en/hooks (Timeouts)
+        short = [(s, t) for s, t in gate_timeouts(SETTINGS) if t < MIN_GATE_TIMEOUT_SECONDS]
+        self.assertEqual(short, [])
 
     def test_hooks_are_not_disabled(self):
-        # disableAllHooks: true turns every hook off, the gates included.
         with open(SETTINGS, encoding="utf-8") as f:
             self.assertIsNot(json.load(f).get("disableAllHooks"), True)
 
