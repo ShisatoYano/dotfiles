@@ -50,7 +50,7 @@ flowchart LR
 | `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
 | `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、エージェント、`CLAUDE.md`、`README.md`、hook、`scripts/` | guides・`scripts/`・`README.md` は絶対パス、他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。エージェントは名前、`CLAUDE.md` は絶対パスか原則N「見出し」、hook はファイル名 | |
 | `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として)、他の hook、`settings.json`、`statusline-command.sh` | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える、他の hook と設定のファイルはファイル名 | 文書の手順を hook の中に書き写すこと |
-| `agents/` | 他のエージェント、`scripts/` | エージェントは名前、`scripts/` は絶対パス | |
+| `agents/` | 他のエージェント、`scripts/`、`CLAUDE.md`、`README.md` | エージェントは名前、`scripts/`・`CLAUDE.md` は絶対パス、`README.md` は対象リポジトリの中のパス | |
 | `scripts/` | スキルのファイル | リポジトリ直下からのパス | |
 | `settings.json`・`statusline-command.sh` | hook、`scripts/`、`statusline-command.sh` | `settings.json` は絶対パス、`statusline-command.sh` はファイル名 | |
 
