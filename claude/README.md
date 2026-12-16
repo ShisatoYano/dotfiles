@@ -53,7 +53,7 @@ flowchart LR
 - 作業役に push・PR・gh をさせない決まりは、hook があっても `worker.md` に残す。hook はドラフト PR の作成を止めないため
 - エージェントの `tools` に Grep と Glob を書かない。今使っている Claude Code のビルドに無いため
 - gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため
-- ブランチの切り替えと worktree の作成には、確認の hook を付けない。`git-ops-journal.py` の記録を `report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため
+- ブランチの切り替えと worktree の作成には、確認の hook を付けない。Bash で実行したものは `git-ops-journal.py` が記録し、`report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため。EnterWorktree ツールで作った worktree は記録も報告もされない
 - テストは hook やスクリプトの隣に置かず、`tests/` に集める。1つのコマンドですべて流すため
 
 ## 設定を変えるとき
