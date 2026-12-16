@@ -7,8 +7,9 @@ frontmatter reads as YAML and its name matches the directory, the
 description is English and within MAX_DESCRIPTION characters, guides are referenced by their
 ~/dotfiles/claude/guides/ path, the `references/...`, `tasks/...` and `~/...` paths
 exist (a `tasks/<カテゴリ>.md` placeholder is skipped), each `skill`の「節名」 points at a heading or numbered step label
-of that skill, a SKILL.md stays within MAX_CHARS, and no skill calls a
-disable-model-invocation skill with the Skill tool.
+of that skill, a SKILL.md stays within MAX_CHARS, no skill calls a
+disable-model-invocation skill with the Skill tool, and the body has the
+guide's shape (shape_problems).
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -52,6 +53,19 @@ SKILL_TOOL = "Skillツール"
 SKILL_TOOL_CALL = re.compile(
     re.escape(SKILL_TOOL) + r"(?!(?:では|で|を)(?:呼ば(?:ない|ず)|使わ(?:ない|ず)|起動(?:しない|せず))(?:[)）、,。.]|$))"
 )
+H2 = re.compile(r"^## +(.*?) *$", re.M)
+NUMBERED_STEP = re.compile(r"^\d+\. ", re.M)
+# A heading, list item, table, quote or code fence is not the sentence that states the role.
+NOT_PROSE = re.compile(r"#|[-*+] |\d+\. |[|>]|```")
+# A lowercase word in the H1, other than the short ones Title Case leaves so between two words.
+NOT_TITLE_CASE = re.compile(
+    r"^# [a-z]| (?!(?:a|an|the|and|but|or|nor|as|at|by|for|from|in|into|of|on|per|to|via|vs|with) )[a-z]")
+RESULT_SECTION = "返すもの"
+# "only when the user asks" and the like, which the frontmatter's invocation fields say instead.
+INVOCATION_PROSE = re.compile(
+    r"ユーザー(?:が|から|に(?:頼まれ|依頼され|指示され|言われ|求められ))[^、。\n]*(?:とき|時|場合)に?(?:だけ|のみ|限[りる])"
+    r"|ユーザー[はが]直接(?:呼ば|呼び出さ|起動し)ない"
+    r"|\bonly (?:when|if) the user (?:\w+ly )?(?:asks|requests|calls|invokes|runs)\b", re.I)
 
 MAX_CHARS = 6000
 MAX_DESCRIPTION = 300
@@ -116,6 +130,29 @@ def resolve(path: str, skill_dir: str, repo: str) -> str | None:
     return None
 
 
+def shape_problems(text: str, name: str, description: str) -> list[str]:
+    """Where the body departs from the guide's 型: the H1, the role, the numbered steps, 返すもの."""
+    body = CODE_FENCE.sub("```", re.sub(r"\A---\n.*?^---\n", "", text, flags=re.M | re.S))
+    title, _, rest = body.lstrip().partition("\n")
+    intro, *parts = H2.split(rest)
+    sections = list(zip(parts[::2], parts[1::2]))
+    problems = []
+    if title.lower() != f"# {name.replace('-', ' ')}".lower() or NOT_TITLE_CASE.search(title):
+        problems.append(f"the body starts with {title!r}, not with the skill's name in Title Case as its H1")
+    if not intro.strip() or NOT_PROSE.match(intro.strip()):
+        problems.append("no sentence under the H1 states the role")
+    steps = [(heading, section) for heading, section in sections if heading != RESULT_SECTION]
+    if not steps:
+        problems.append("no section of steps")
+    problems += [f"section {heading!r} has no numbered step" for heading, section in steps if not NUMBERED_STEP.search(section)]
+    if not sections or sections[-1][0] != RESULT_SECTION or not sections[-1][1].strip():
+        problems.append(f"the last section is not a filled-in {RESULT_SECTION!r}")
+    # Only where a skill says when it starts; a step may well depend on what the user asked for.
+    if found := INVOCATION_PROSE.search(f"{description}\n{intro}"):
+        problems.append(f"{found.group(0)!r} says in prose when the skill starts; use the frontmatter fields")
+    return problems
+
+
 def lint(path: str, repo: str) -> list[str]:
     with open(path, encoding="utf-8") as f:
         text = f.read()
@@ -137,6 +174,9 @@ def lint(path: str, repo: str) -> list[str]:
             problems.append(f"{rel}: description is missing or has Japanese outside quotes and parentheses")
         elif len(description) > MAX_DESCRIPTION:
             problems.append(f"{rel}: description is {len(description)} characters, over {MAX_DESCRIPTION}")
+
+    if not error:
+        problems += [f"{rel}: {p}" for p in shape_problems(text, name, str(fields.get("description", "")))]
 
     if len(text) > MAX_CHARS:
         problems.append(f"{rel}: {len(text)} characters, over {MAX_CHARS}")
@@ -194,8 +234,9 @@ class SkillLintTest(unittest.TestCase):
     # A clean sample: every check has something to look at, and each case below breaks one thing.
     GOOD = (
         "---\nname: sample\ndescription: Use when asked to test.\n---\n\n"
-        "# Sample\n\n## 手順\n\n1. 準備: set up.\n\n"
-        "Follow `~/dotfiles/claude/guides/style.md` and `references/a.md`, then `sample`の「手順」.\n"
+        "# Sample\n\nTests a sample.\n\n## 手順\n\n1. 準備: set up.\n\n"
+        "Follow `~/dotfiles/claude/guides/style.md` and `references/a.md`, then `sample`の「手順」.\n\n"
+        "## 返すもの\n\n- The result.\n"
     )
 
     def lint_sample(self, text, name="sample"):
@@ -239,10 +280,17 @@ class SkillLintTest(unittest.TestCase):
             ("a manual-only skill named without the Skill tool", self.GOOD + "Suggest `manual` to the user.\n"),
             ("a longer skill name that contains a manual-only one", self.GOOD + "Skillツールでmanual-moreを起動する.\n"),
             ("a manual-only skill with a negated Skill tool", self.GOOD + "検証用スキルがあればその手順に従い(Skillツールでは呼ばない)、無ければ`/manual`での作成を提案する.\n"),
+            ("a step that depends on what the user asked for", self.GOOD.replace("set up.", "ユーザーが頼んだときだけ set up.")),
+            ("a step of showing the user something", self.GOOD.replace("Tests a sample.", "結果をユーザーに見せるときだけ整形する。")),
+            ("a role that asks the user for something", self.GOOD.replace("Tests a sample.", "確認をユーザーに求めるときだけ止まり、ほかは続けて進める。")),
+            ("a description of when the user asks", self.GOOD.replace("when asked to test", "when the user asks to test")),
+            ("a heading inside a code fence", self.GOOD.replace("set up.\n", "set up.\n\n```\n## Title\n```\n")),
         ]
         for why, text in cases:
             with self.subTest(why):
                 self.assertEqual(self.lint_sample(text), [])
+        for title, count in (("# How to Deploy", 0), ("# How to deploy", 1)):
+            self.assertEqual(len(shape_problems(self.GOOD.replace("# Sample", title), "how-to-deploy", "")), count, title)
 
     def test_each_check_catches_its_violation(self):
         description = "description: Use when asked to test."
@@ -269,6 +317,13 @@ class SkillLintTest(unittest.TestCase):
             ("a negation that the rest of its clause turns into a call", self.GOOD + "manualを起動するにはSkillツールを使わないといけない.\n", "disable-model-invocation"),
             ("a description of 301 characters", self.GOOD.replace(description, "description: " + "a" * 301), "over 300"),
             ("over the size limit", self.GOOD + "x" * (MAX_CHARS - len(self.GOOD) + 1), "over 6000"),
+            ("a Japanese H1", self.GOOD.replace("# Sample", "# サンプル"), "Title Case"),
+            ("no role under the H1", self.GOOD.replace("Tests a sample.\n\n", ""), "states the role"),
+            ("a section of steps without numbers", self.GOOD.replace("1. 準備", "- 準備"), "no numbered step"),
+            ("no 返すもの", self.GOOD.replace("## 返すもの\n\n- The result.\n", ""), "filled-in"),
+            *[("a start condition in the role", self.GOOD.replace("Tests a sample.", role), "in prose") for role in (
+                "ユーザーが頼んだときだけ使う。", "ユーザーに頼まれたときだけ使う。", "ユーザーは直接呼び出さない。", "ユーザーが依頼した場合に限り使う。")],
+            ("a start condition in the description", self.GOOD.replace("Use when asked", "Use only when the user asks"), "in prose"),
         ]
         for why, text, expected in cases:
             with self.subTest(why):
@@ -278,7 +333,7 @@ class SkillLintTest(unittest.TestCase):
 
     def test_name_must_be_kebab_case(self):
         # The directory has the same name, so only the kebab-case check can catch it.
-        problems = self.lint_sample(self.GOOD.replace("name: sample", "name: Sample_Skill"), name="Sample_Skill")
+        problems = self.lint_sample(self.GOOD.replace("name: sample", "name: Sample_Skill").replace("# Sample", "# Sample_Skill"), name="Sample_Skill")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("kebab-case", problems[0])
 
