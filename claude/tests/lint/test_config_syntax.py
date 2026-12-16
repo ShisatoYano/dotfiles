@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_skill_lint import REPO, frontmatter
+from .test_skill_lint import REPO, frontmatter
 
 
 def json_files(repo: str) -> list[str]:

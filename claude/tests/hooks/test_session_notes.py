@@ -4,14 +4,14 @@ fresh start, and the note format and entry points it names on every start.
 Principles: 原則外
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import os
 import tempfile
 import time
 import unittest
 
-from hook_runner import hook_path, run_hook_process
+from .hook_runner import hook_path, run_hook_process
 
 HOOK = hook_path("session-notes.py", "SESSION_NOTES_HOOK_UNDER_TEST")
 

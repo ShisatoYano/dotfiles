@@ -13,8 +13,8 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 | `skills/<名前>/tasks/` | 入口のスキル(`task-workflow`)が振り分ける、カテゴリごとの固有の手順と返すもの | カテゴリに共通の流れ | SKILL.md からファイル名で振り分け、作業役には絶対パスで渡す |
 | `skills/synced/`・`skills/.trash/` | claude.ai から同期されるスキルと、Claude Code の退避先(どちらも `.gitignore` 済み) | 手で書くスキル | Claude Code が置く |
 | `agents/<名前>.md` | サブエージェントの定義(作業役 `worker`、レビュー役 `reviewer`)。役割、使えるツール、決まり、返すもの | 呼び出し側の手順 | Agentツールの `subagent_type` で起動する(`~/.claude/agents` へリンク) |
-| `hooks/` | `settings.json` から配線され、Claude Code のイベント(ツール実行の前後・セッション開始・圧縮・停止など)で走るスクリプトと、その補助モジュール。そのテストは `hooks/tests/` | 文書の lint | `settings.json` から実行される。テストは `python3 -m unittest discover -s claude/hooks/tests` |
-| `tests/` | 文書の lint、設定の構文、`scripts/` のテスト | hook のテスト | `python3 -m unittest discover -s claude/tests` |
+| `hooks/` | `settings.json` から配線され、Claude Code のイベント(ツール実行の前後・セッション開始・圧縮・停止など)で走るスクリプトと、その補助モジュール | テスト、文書の lint | `settings.json` から実行される |
+| `tests/` | テストを種類ごとのディレクトリに分けて置く。`hooks/` は hook のテストと `hook_runner.py`、`scripts/` は `scripts/` のテスト、`lint/` は文書の lint と設定の構文 | テスト対象のコード | `python3 -m unittest discover -s claude/tests` |
 | `scripts/` | スキル・エージェントから実行する道具と、手で実行する道具 | スキルの手順そのもの | `~/dotfiles/claude/scripts/<名前>` の絶対パスで実行する |
 | `settings.json`・`statusline-command.sh` | Claude Code の設定とステータスライン | | `~/.claude` へリンクし、Claude Code が読む |
 | `README.md` | この地図 | | `claude/` の置き場所を決める・足すときに読む |
@@ -53,11 +53,10 @@ flowchart LR
 ### 変えたあと
 
 1. 置き場所を足す・消したときは「置き場所」の表を直す。スキルかエージェントを足す・消したときは「スキル間の流れ」の図も直す
-2. リポジトリ直下でテストを流す。`claude/tests/test_layout.py` は、表と図が実物と合っているかも確かめる
+2. リポジトリ直下でテストを流す。`claude/tests/lint/test_layout.py` は、表と図が実物と合っているかも確かめる
 
    ```bash
    python3 -m unittest discover -s claude/tests
-   python3 -m unittest discover -s claude/hooks/tests
    ```
 
 3. `~/.claude` へのリンクを足すときは、`ansible/group_vars/all.yml` の `dotfile_links` に足し、`~/dotfiles/scripts/setup.sh --tags links` で作る

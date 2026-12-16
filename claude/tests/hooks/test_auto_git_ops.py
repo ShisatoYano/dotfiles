@@ -3,13 +3,13 @@
 Principles: 原則4「人間をボトルネックにさせない」, 原則5「失敗はルールではなく仕組みで防ぐ」
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import os
 import unittest
 
-from hook_runner import HOOKS_DIR, git, run_hook
-from test_git_ops_journal import SESSION, JournalCase
+from .hook_runner import HOOKS_DIR, git, run_hook
+from .test_git_ops_journal import SESSION, JournalCase
 
 PUSH = os.path.join(HOOKS_DIR, "block-git-push.py")
 PR = os.path.join(HOOKS_DIR, "ask-pr-evidence.py")

@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "check_scope.py"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "scripts", "check_scope.py"
 )
 
 BASE_TEST = """import unittest

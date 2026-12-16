@@ -4,7 +4,7 @@ every 原則N「見出し」 in a tracked file under claude/ names the heading
 grouping word or the old principle names; every script wired in
 claude/settings.json's hooks says which principles it serves (原則N「見出し」)
 or that it serves none (原則外); and so does a Principles: line in the
-docstring of every test file under claude/tests and claude/hooks/tests.
+docstring of every test file under claude/tests.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則3「追加の前に削除ができないかを検討する」
 
@@ -20,15 +20,15 @@ import subprocess
 import tempfile
 import unittest
 
-from test_layout import tracked
-from test_skill_lint import REPO
+from .test_layout import tracked
+from .test_skill_lint import REPO
 
 PRINCIPLE_HEADING = re.compile(r"^### (\d+)\. (.+)$", re.M)
 PRINCIPLE_REF = re.compile(r"原則(\d+)「([^」]*)」")
 NO_PRINCIPLE = "原則外"
 HOOK_SCRIPT = re.compile(r"~/dotfiles/(claude/hooks/[\w.-]+)")
 # Helpers such as hook_runner.py are left out.
-TEST_DIRS = ("tests", "hooks/tests")
+TEST_DIRS = ("tests/hooks", "tests/scripts", "tests/lint")
 TEST_FILE = "test*.py"
 PRINCIPLES_LINE = "Principles:"
 # The word the removed grouping of principles went by, escaped so this file has none.
@@ -55,7 +55,7 @@ OLD_NAME = re.compile(
     r"(?<![\w-])(" + "|".join(map(re.escape, OLD_PRINCIPLE_NAMES)) + r")(?![\w-])"
 )
 # This file names what it looks for, so it is not read.
-SELF = "tests/test_principle_refs.py"
+SELF = "tests/lint/test_principle_refs.py"
 
 
 def principles(repo: str) -> dict[str, str]:
@@ -176,9 +176,9 @@ class PrincipleRefsTest(unittest.TestCase):
         "claude/hooks/guard.py": '"""Guard.\n\nPrinciples: 原則2「仕組みで防ぐ」, 原則1「証拠を出す」\n"""\n',
         "claude/hooks/tab.sh": "#!/usr/bin/env bash\n# Principles: 原則外\n",
         "claude/guides/style.md": "CLAUDE.mdの原則1「証拠を出す」に従う。\n",
-        "claude/tests/test_style.py": '"""Style.\n\nPrinciples: 原則2「仕組みで防ぐ」\n"""\n',
-        "claude/hooks/tests/test_guard.py": '"""Guard tests.\n\nPrinciples: 原則外\n"""\n',
-        "claude/hooks/tests/runner.py": '"""A helper the hook tests import."""\n',
+        "claude/tests/lint/test_style.py": '"""Style.\n\nPrinciples: 原則2「仕組みで防ぐ」\n"""\n',
+        "claude/tests/hooks/test_guard.py": '"""Guard tests.\n\nPrinciples: 原則外\n"""\n',
+        "claude/tests/hooks/runner.py": '"""A helper the hook tests import."""\n',
     }
 
     def run_sample(self, change=None):
@@ -207,10 +207,10 @@ class PrincipleRefsTest(unittest.TestCase):
             ("(c) an old principle name", {guide: "Follow subtract-before-you-add.\n"}, "old principle subtract-before-you-add"),
             ("(d) a Python hook without a principle line", {"claude/hooks/guard.py": '"""Guard."""\n'}, "claude/hooks/guard.py: has no"),
             ("(d) a shell hook without a principle line", {"claude/hooks/tab.sh": "#!/usr/bin/env bash\n"}, "claude/hooks/tab.sh: has no"),
-            ("(e) a test without a principle line", {"claude/tests/test_style.py": '"""Style."""\n'}, "claude/tests/test_style.py: has no"),
-            ("(e) a hook test without a principle line", {"claude/hooks/tests/test_guard.py": '"""Guard tests."""\n'}, "claude/hooks/tests/test_guard.py: has no"),
+            ("(e) a test without a principle line", {"claude/tests/lint/test_style.py": '"""Style."""\n'}, "claude/tests/lint/test_style.py: has no"),
+            ("(e) a hook test without a principle line", {"claude/tests/hooks/test_guard.py": '"""Guard tests."""\n'}, "claude/tests/hooks/test_guard.py: has no"),
             ("(e) a principle line outside the docstring",
-             {"claude/tests/test_style.py": '"""Style."""\nLINE = "Principles: 原則外"\n'}, "claude/tests/test_style.py: has no"),
+             {"claude/tests/lint/test_style.py": '"""Style."""\nLINE = "Principles: 原則外"\n'}, "claude/tests/lint/test_style.py: has no"),
         ]
         for label, change, expected in cases:
             with self.subTest(label):

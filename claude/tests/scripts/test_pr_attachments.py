@@ -21,7 +21,7 @@ import threading
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "pr_attachments.py"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "scripts", "pr_attachments.py"
 )
 
 # Serves <name>.json from $FAKE_GH, the name taken from the API path; with

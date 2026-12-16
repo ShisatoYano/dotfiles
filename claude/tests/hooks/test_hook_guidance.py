@@ -6,12 +6,12 @@ The hooks' messages carry these workarounds, so each one is checked against
 the message of a command it is for.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import tempfile
 import unittest
 
-from hook_runner import bash, hook_path, run_hook_process
+from .hook_runner import bash, hook_path, run_hook_process
 
 PR_HOOK = hook_path("block-pr-write-actions.py", "BLOCK_PR_WRITE_ACTIONS_HOOK")
 PUSH_HOOK = hook_path("block-git-push.py", "BLOCK_GIT_PUSH_HOOK")

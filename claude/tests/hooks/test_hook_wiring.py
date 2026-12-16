@@ -6,14 +6,14 @@ enough to let a command through one of them, and hooks are not turned off.
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import json
 import os
 import re
 import unittest
 
-from hook_runner import HOOKS_DIR
+from .hook_runner import HOOKS_DIR
 
 SETTINGS = os.environ.get("CLAUDE_SETTINGS_UNDER_TEST") or os.path.join(HOOKS_DIR, os.pardir, "settings.json")
 

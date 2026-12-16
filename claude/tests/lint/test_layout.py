@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_skill_lint import CODE_SPAN, CROSS_REFERENCE, PLACEHOLDER, REPO, SKILL_FOLDERS, resolve
+from .test_skill_lint import CODE_SPAN, CROSS_REFERENCE, PLACEHOLDER, REPO, SKILL_FOLDERS, resolve
 
 README_SECTION = "## 置き場所"
 
