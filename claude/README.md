@@ -54,6 +54,7 @@ flowchart LR
 - エージェントの `tools` に Grep と Glob を書かない。今使っている Claude Code のビルドに無いため
 - gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため
 - ブランチの切り替えと worktree の作成には、確認の hook を付けない。Bash で実行したものは `git-ops-journal.py` が記録し、`report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため。EnterWorktree ツールで作った worktree は記録も報告もされない
+- スクリプトの中から呼ばれた破棄(`git reset --hard`・`git clean`・ファイルの削除)は、止めずに戻せるようにする。`block-discard-changes.py` はコマンドの文字列しか見ないので、`backup-uncommitted.py` が Bash の直前に未コミットの変更をリポジトリの外へ退避し、`restore_uncommitted.py` で取り出す。スクリプトの中身まで検査する方式を試すと、例文に書かれた git コマンドを誤って止め、組み立てた引数や `shutil.rmtree` は通したため
 - テストは hook やスクリプトの隣に置かず、`tests/` に集める。1つのコマンドですべて流すため
 
 ## 設定を変えるとき
@@ -65,9 +66,9 @@ flowchart LR
 | `CLAUDE.md` | guides、スキル、スキルの `references/` | スキルは名前、guides と `references/` は絶対パス | |
 | `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
 | `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、エージェント、`CLAUDE.md`、`README.md`、hook、`scripts/` | guides・`scripts/`・`README.md` は絶対パス、他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。エージェントは名前、`CLAUDE.md` は絶対パスか原則N「見出し」、hook はファイル名 | |
-| `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として)、他の hook、`settings.json`、`statusline-command.sh` | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える、他の hook と設定のファイルはファイル名 | 文書の手順を hook の中に書き写すこと |
+| `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として)、他の hook、`scripts/`、`settings.json`、`statusline-command.sh` | スキルは名前、guides・`scripts/`・スキルのファイルは絶対パス、`CLAUDE.md` は節名を添える、他の hook と設定のファイルはファイル名 | 文書の手順を hook の中に書き写すこと |
 | `agents/` | guides、他のエージェント、`scripts/`、`CLAUDE.md`、`README.md` | エージェントは名前、`scripts/`・`CLAUDE.md` は絶対パス、guides・`README.md` は対象リポジトリの中のパス | |
-| `scripts/` | スキルのファイル | リポジトリ直下からのパス | |
+| `scripts/` | スキルのファイル、hook | スキルのファイルはリポジトリ直下からのパス、hook はファイル名 | |
 | `settings.json`・`statusline-command.sh` | hook、`scripts/`、`statusline-command.sh` | `settings.json` は絶対パス、`statusline-command.sh` はファイル名 | |
 
 - サブエージェントに読ませるファイルは、委譲先がそのまま開けるように、スキルのファイルでも絶対パスで書く

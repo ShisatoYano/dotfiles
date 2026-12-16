@@ -53,6 +53,11 @@
           {
             "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/git-ops-journal.py pre"
+          },
+          {
+            "type": "command",
+            "command": "python3 ~/dotfiles/claude/hooks/backup-uncommitted.py",
+            "timeout": 20
           }
         ]
       },
