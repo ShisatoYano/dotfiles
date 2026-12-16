@@ -63,7 +63,7 @@ NOT_TITLE_CASE = re.compile(
 RESULT_SECTION = "返すもの"
 # "only when the user asks" and the like, which the frontmatter's invocation fields say instead.
 INVOCATION_PROSE = re.compile(
-    r"ユーザー(?:が|から|に(?:頼|依頼|指示|言わ|求め))[^、。\n]*(?:とき|時|場合)に?(?:だけ|のみ|限[りる])"
+    r"ユーザー(?:が|から|に(?:頼まれ|依頼され|指示され|言われ|求められ))[^、。\n]*(?:とき|時|場合)に?(?:だけ|のみ|限[りる])"
     r"|ユーザー[はが]直接(?:呼ば|呼び出さ|起動し)ない"
     r"|\bonly (?:when|if) the user (?:\w+ly )?(?:asks|requests|calls|invokes|runs)\b", re.I)
 
@@ -282,6 +282,7 @@ class SkillLintTest(unittest.TestCase):
             ("a manual-only skill with a negated Skill tool", self.GOOD + "検証用スキルがあればその手順に従い(Skillツールでは呼ばない)、無ければ`/manual`での作成を提案する.\n"),
             ("a step that depends on what the user asked for", self.GOOD.replace("set up.", "ユーザーが頼んだときだけ set up.")),
             ("a step of showing the user something", self.GOOD.replace("Tests a sample.", "結果をユーザーに見せるときだけ整形する。")),
+            ("a role that asks the user for something", self.GOOD.replace("Tests a sample.", "確認をユーザーに求めるときだけ止まり、ほかは続けて進める。")),
             ("a description of when the user asks", self.GOOD.replace("when asked to test", "when the user asks to test")),
             ("a heading inside a code fence", self.GOOD.replace("set up.\n", "set up.\n\n```\n## Title\n```\n")),
         ]
