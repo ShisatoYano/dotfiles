@@ -27,7 +27,6 @@ PRINCIPLE_HEADING = re.compile(r"^### (\d+)\. (.+)$", re.M)
 PRINCIPLE_REF = re.compile(r"原則(\d+)「([^」]*)」")
 NO_PRINCIPLE = "原則外"
 HOOK_SCRIPT = re.compile(r"~/dotfiles/(claude/hooks/[\w.-]+)")
-# Every test file under claude/tests at any depth; helpers such as hook_runner.py are left out.
 TEST_ROOT = "tests/"
 TEST_FILE = "test*.py"
 PRINCIPLES_LINE = "Principles:"
@@ -211,7 +210,6 @@ class PrincipleRefsTest(unittest.TestCase):
             ("(e) a hook test without a principle line", {"claude/tests/hooks/test_guard.py": '"""Guard tests."""\n'}, "claude/tests/hooks/test_guard.py: has no"),
             ("(e) a principle line outside the docstring",
              {"claude/tests/lint/test_style.py": '"""Style."""\nLINE = "Principles: 原則外"\n'}, "claude/tests/lint/test_style.py: has no"),
-            # A list of the test directories let a test in a new directory pass without the line.
             ("(e) a test in a new directory without a principle line",
              {"claude/tests/e2e/test_x.py": '"""X."""\n'}, "claude/tests/e2e/test_x.py: has no"),
         ]
