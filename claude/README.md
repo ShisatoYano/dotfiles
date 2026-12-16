@@ -1,6 +1,6 @@
 # claude/
 
-Claude Code の設定一式。どこに何を置くかを「置き場所」の表で決める。
+Claude Code の設定一式。どこに何を置くかを「置き場所」の表で決め、今の構成にした理由を「設計判断」に残す。
 
 ## 置き場所
 
@@ -17,7 +17,7 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 | `tests/` | テストを種類ごとのディレクトリに分けて置く。`hooks/` は hook のテストと `hook_runner.py`、`scripts/` は `scripts/` のテスト、`lint/` は文書の lint と設定の構文 | テスト対象のコード | `python3 -m unittest discover -s claude/tests` |
 | `scripts/` | スキル・エージェントから実行する道具と、手で実行する道具 | スキルの手順そのもの | `~/dotfiles/claude/scripts/<名前>` の絶対パスで実行する |
 | `settings.json`・`statusline-command.sh` | Claude Code の設定とステータスライン | | `~/.claude` へリンクし、Claude Code が読む |
-| `README.md` | この地図 | | `claude/` の置き場所を決める・足すときに読む |
+| `README.md` | この地図と設計判断 | | `claude/` の置き場所を決める・足すときと、設計を変えるときに読む |
 
 ### スキル間の流れ
 
@@ -40,6 +40,22 @@ flowchart LR
   pickup -->|"全体のレビューのやり直し"| reviewer
 ```
 
+## 設計判断
+
+理由がファイルの中から読み取りにくい判断だけを載せる。変えるときは、書いてある理由が今も当てはまるかを確かめ、この節も直す。
+
+- 原則の中身はスキルや guides に書き写さず、原則N「見出し」で指す。写すと、原則を変えるたびに写しを探して直すことになるため
+- 検証だけのタスクも `task-workflow` から始める。検証のスキルが直接引き受けていたときは、方針の承認もレビューも通らなかったため
+- 入口のスキルの名前は、`session-notes.py` がセッションの開始・再開・`/clear`・圧縮のたびに出す。description だけで選ばせると飛ばされやすいため
+- スキルの description には手順を書かず、300字以下にする。全スキルの description が毎セッション読み込まれるため
+- 文脈の使用率が50%を超えても、セッションを切り替えずに作業メモを更新して続ける。50%で引き継ぐ方式は、作業の流れを切ったためやめた
+- Notion には区切りごとの進捗を書かない。書き込みのたびに承認が要り、作業が止まるため
+- 作業役に push・PR・gh をさせない決まりは、hook があっても `worker.md` に残す。hook はドラフト PR の作成を止めないため
+- エージェントの `tools` に Grep と Glob を書かない。今使っている Claude Code のビルドに無いため
+- gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため
+- ブランチの切り替えと worktree の作成には、確認の hook を付けない。Bash で実行したものは `git-ops-journal.py` が記録し、`report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため。EnterWorktree ツールで作った worktree は記録も報告もされない
+- テストは hook やスクリプトの隣に置かず、`tests/` に集める。1つのコマンドですべて流すため
+
 ## 設定を変えるとき
 
 ### 参照の向き
@@ -50,7 +66,7 @@ flowchart LR
 | `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
 | `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、エージェント、`CLAUDE.md`、`README.md`、hook、`scripts/` | guides・`scripts/`・`README.md` は絶対パス、他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。エージェントは名前、`CLAUDE.md` は絶対パスか原則N「見出し」、hook はファイル名 | |
 | `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として)、他の hook、`settings.json`、`statusline-command.sh` | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える、他の hook と設定のファイルはファイル名 | 文書の手順を hook の中に書き写すこと |
-| `agents/` | 他のエージェント、`scripts/` | エージェントは名前、`scripts/` は絶対パス | |
+| `agents/` | guides、他のエージェント、`scripts/`、`CLAUDE.md`、`README.md` | エージェントは名前、`scripts/`・`CLAUDE.md` は絶対パス、guides・`README.md` は対象リポジトリの中のパス | |
 | `scripts/` | スキルのファイル | リポジトリ直下からのパス | |
 | `settings.json`・`statusline-command.sh` | hook、`scripts/`、`statusline-command.sh` | `settings.json` は絶対パス、`statusline-command.sh` はファイル名 | |
 
