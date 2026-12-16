@@ -14,7 +14,8 @@ console.log, std::cout, dbg!, TODO/FIXME/XXX). Also candidates, not a
 verdict: plain print() is left out because scripts print on purpose.
 
 Exits 1 when (a) is not empty, 2 when git fails or there is nothing to check
-(no commit in <base>..<head> and no uncommitted change), 0 otherwise.
+(no commit in <base>..<head> and, when --head is HEAD, no uncommitted
+change), 0 otherwise.
 
     check_scope.py --base origin/main [--head HEAD] [--repo .] 'claude/hooks/**' 'docs/*.md'
 
@@ -223,7 +224,8 @@ def main(argv: list[str]) -> int:
         on_head = args.head == "HEAD"
         uncommitted = working_tree_changes(args.repo) if on_head else []
         if not uncommitted and not git(args.repo, "rev-list", "--max-count=1", f"{args.base}..{args.head}"):
-            print(f"nothing to check: {args.head} has no commit that {args.base} lacks, and no uncommitted change was found; "
+            no_uncommitted = ", and no uncommitted change was found" if on_head else ""
+            print(f"nothing to check: {args.head} has no commit that {args.base} lacks{no_uncommitted}; "
                   "is --head the branch to check?", file=sys.stderr)
             return 2
         # With --head HEAD the diff runs to the working tree, so uncommitted test edits count too.
