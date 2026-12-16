@@ -125,6 +125,48 @@ class SavedContentTest(BackupCase):
         self.back_up()
         self.assertEqual(self.saved()["worktree/crlf.txt"], b"a\r\nb\r\n")
 
+    def test_the_bytes_are_kept_under_attributes_set_outside_the_files(self):
+        linked, sub = os.path.join(self.home, "linked"), f"{self.repo}/sub"
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", make_repo(f"{self.home}/source"), "sub")
+        git(self.repo, "commit", "-qm", "sub")
+        git(self.repo, "worktree", "add", "-q", linked)
+        user, own, subs = (f"{self.home}/.config/git/attributes", f"{self.repo}/.git/info/attributes",
+                           f"{self.repo}/.git/modules/sub/info/attributes")
+        git(self.repo, "config", "filter.up.clean", "tr a-z A-Z")
+        git(sub, "config", "filter.up.clean", "tr a-z A-Z")
+        write(f"{self.repo}/.git/info/exclude", "ignored.env\n")
+        write(f"{self.repo}/.git/ignore", "also-ignored.env\n")
+        write(f"{self.repo}/.git/extra/config", f"[core]\n\texcludesFile = {self.repo}/.git/ignore\n")
+        git(self.repo, "config", "include.path", "../.git/extra/config")
+        for attributes, root in ((user, self.repo), (own, self.repo), (own, linked), (subs, sub)):
+            with self.subTest(attributes=attributes, root=root):
+                write(attributes, "*.txt text filter=up\n")
+                write(f"{root}/file.txt", "edited\r\n")
+                write(f"{root}/new.txt", "new\r\n")
+                if root != sub:
+                    write(f"{root}/ignored.env", "secret\n")
+                    write(f"{root}/also-ignored.env", "secret\n")
+                before = read_all(self.repo)
+                self.assertEqual(self.back_up(cwd=root), "")
+                self.assertEqual(self.saved(root), {"worktree/file.txt": b"edited\r\n", "worktree/new.txt": b"new\r\n"})
+                self.assertEqual(read_all(self.repo), before)
+                os.remove(attributes)
+                shutil.rmtree(self.state)
+
+    def test_files_outside_a_sparse_checkout_are_saved(self):
+        for name in ("in/a.txt", "out/b.txt"):
+            write(f"{self.repo}/{name}", "base\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "more")
+        git(self.repo, "sparse-checkout", "set", "--sparse-index", "in")
+        for name in ("file.txt", "in/a.txt", "out/untracked.txt"):
+            write(f"{self.repo}/{name}", f"hand edit {name}\n")
+        before = read_all(self.repo)
+        self.assertEqual(self.back_up(), "")
+        self.assertEqual(read_all(self.repo), before)
+        self.assertEqual(self.saved(), {f"worktree/{n}": f"hand edit {n}\n".encode() for n in ("file.txt", "in/a.txt", "out/untracked.txt")})
+        self.assertEqual(len(self.records()[-1]["files"]), 3)  # out/b.txt is absent, not deleted
+
     def test_edits_git_was_told_to_overlook_are_saved(self):
         # A hard reset discards an edit under --assume-unchanged, and deleting the repository takes both.
         write(f"{self.repo}/skipped.txt", "base\n")
@@ -272,6 +314,22 @@ class FailureTest(BackupCase):
         self.assertIn("Permission denied", message)
         self.assertEqual(self.back_up(), "")
         self.assertIn("退避に失敗", self.back_up(session="s2"))
+
+    @unittest.skipIf(os.getuid() == 0, "root writes everywhere")
+    def test_a_failure_that_comes_back_after_a_backup_is_reported_again(self):
+        other = make_repo(os.path.join(self.home, "other"))
+        write(f"{self.repo}/secret.txt", "x\n")
+        secret = {"broken": 0, "fixed": 0o600}
+        for state, cwd, shown in (("broken", self.repo, True), ("broken", self.repo, False), ("broken", other, False),
+                                  ("broken", self.repo, False), ("fixed", self.repo, False), ("broken", self.repo, True),
+                                  ("broken", self.repo, False)):
+            os.chmod(f"{self.repo}/secret.txt", secret[state])
+            self.assertEqual("secret.txt" in self.back_up(cwd=cwd), shown, (state, cwd))
+        os.chmod(f"{self.repo}/secret.txt", 0o600)
+        for mode, shown in ((0o500, True), (0o500, False), (0o700, False), (0o500, True)):
+            os.chmod(self.state, mode)
+            self.assertEqual("退避に失敗" in self.back_up(), shown, oct(mode))
+        os.chmod(self.state, 0o700)
 
     def test_one_broken_repository_does_not_stop_the_others(self):
         write(f"{self.repo}/file.txt", "edited\n")

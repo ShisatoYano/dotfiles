@@ -18,6 +18,8 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 STATE_DIR = os.path.expanduser("~/.local/state/claude-code/uncommitted-backups")
 DEFAULT_LISTED = 20
@@ -53,12 +55,37 @@ def staged_apart(record: dict) -> list[list[str]]:
     return [f for f in record["staged"] if worktree.get(f[3]) != (f[1], f[2])]
 
 
-def read_blob(record: dict, blob: str) -> bytes:
+@contextmanager
+def blob_reader(store: str) -> Iterator[Callable[[str], bytes]]:
+    """A function that reads a blob of the store, through one git process for all of them."""
+    batch = None
+
+    def read(blob: str) -> bytes:
+        nonlocal batch
+        if not batch:
+            batch = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, env={**env, "GIT_OBJECT_DIRECTORY": store})
+        batch.stdin.write(f"{blob}\n".encode())
+        batch.stdin.flush()
+        header = batch.stdout.readline().split()
+        if len(header) == 3:
+            data = batch.stdout.read(int(header[2]))
+            if batch.stdout.read(1):
+                return data
+        if header[1:] != [b"missing"]:  # git ends at a damaged blob; the next one gets a new process
+            batch.communicate()
+            batch = None
+        raise OSError(f"退避のデータが無いか壊れている: {blob}")
+
     # cat-file needs some repository; the original may be gone.
     with tempfile.TemporaryDirectory() as bare:
-        subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
-        return subprocess.run(["git", "-C", bare, "cat-file", "blob", blob], check=True, capture_output=True,
-                              env={**os.environ, "GIT_OBJECT_DIRECTORY": record["store"]}).stdout
+        env = {**os.environ, "GIT_DIR": bare}
+        subprocess.run(["git", "init", "-q", "--bare"], check=True, env=env)
+        try:
+            yield read
+        finally:
+            if batch:
+                batch.communicate()
 
 
 def content(path: str) -> bytes | None:
@@ -84,22 +111,23 @@ def show(record: dict, folder: str | None) -> int:
     """Print each file of the backup and how it compares with the repository now; write it when folder is given."""
     failed = 0
     print(f"{record['id']}  {record['root']}")
-    for part, files in (("worktree", record["files"]), ("staged", staged_apart(record))):
-        for status, mode, blob, path in files:
-            line = f"  {part}/{path}  {STATUS.get(status, status)}"
-            if status == "D":
-                print(f"{line}: 退避した時点で削除されていたので、取り出すものは無い(元の中身はコミットにある)")
-                continue
-            try:
-                data = read_blob(record, blob)
-                if folder:
-                    write(os.path.join(folder, part, path), mode, data)
-            except (OSError, subprocess.CalledProcessError) as e:
-                print(f"{line}: 取り出せなかった: {e}")
-                failed = 1
-                continue
-            now = content(os.path.join(record["root"], path))
-            print(f"{line}、今のリポジトリ: {'無い' if now is None else '同じ中身' if now == data else '違う中身'}")
+    with blob_reader(record["store"]) as read_blob:
+        for part, files in (("worktree", record["files"]), ("staged", staged_apart(record))):
+            for status, mode, blob, path in files:
+                line = f"  {part}/{path}  {STATUS.get(status, status)}"
+                if status == "D":
+                    print(f"{line}: 退避した時点で削除されていたので、取り出すものは無い(元の中身はコミットにある)")
+                    continue
+                try:
+                    data = read_blob(blob)
+                    if folder:
+                        write(os.path.join(folder, part, path), mode, data)
+                except OSError as e:
+                    print(f"{line}: 取り出せなかった: {e}")
+                    failed = 1
+                    continue
+                now = content(os.path.join(record["root"], path))
+                print(f"{line}、今のリポジトリ: {'無い' if now is None else '同じ中身' if now == data else '違う中身'}")
     for reason in record["unsaved"]:
         print(f"  退避できなかった: {reason}")
     if folder:

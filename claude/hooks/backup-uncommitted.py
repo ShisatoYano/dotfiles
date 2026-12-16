@@ -19,7 +19,8 @@ git objects they share. A day is deleted as a whole after RETENTION_DAYS.
 
 The repository is only read: git works on a copy of the index and writes
 objects to STATE_DIR. A failure never stops the command and gives no
-permission decision; it is shown to the user once per session.
+permission decision; it is shown to the user once per session, and again when
+it comes back after a backup that worked.
 """
 import glob
 import hashlib
@@ -46,9 +47,10 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 GITLINK = "160000"
 # Settings under which git would run other programs, write to .git or refuse a file.
 GIT_OPTIONS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false",
-               "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
+               "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.attributesFile=/dev/null"]
 # Attributes are read from an empty tree, so that filters and line-ending rules don't alter the saved bytes.
-GIT_ENV = {"LC_ALL": "C", "GIT_ATTR_SOURCE": EMPTY_TREE}
+# See also without_attributes.
+GIT_ENV = {"LC_ALL": "C", "GIT_ATTR_SOURCE": EMPTY_TREE, "GIT_ATTR_NOSYSTEM": "1"}
 deadline = time.monotonic() + TIME_LIMIT
 
 
@@ -107,6 +109,20 @@ def repositories(cwd: str, command: str) -> list[str]:
     return sorted({root for p in places if (root := enclosing_repository(p))})
 
 
+def without_attributes(common: str, mirror: str) -> str:
+    """Make mirror a stand-in for the .git directory common that lacks info/attributes, which no setting turns off."""
+    os.makedirs(os.path.join(mirror, "info"))
+    for folder in ("", "info"):
+        for name in os.listdir(os.path.join(common, folder)):
+            if os.path.join(folder, name) not in ("info", "info/attributes", "config"):
+                os.symlink(os.path.join(common, folder, name), os.path.join(mirror, folder, name))
+    # A copy with the real one included: a relative include.path in it, say to set core.excludesFile, only works from there.
+    real = os.path.realpath(os.path.join(common, "config"))
+    with open(shutil.copyfile(real, os.path.join(mirror, "config")), "a") as f:
+        f.write(f"\n[include]\n\tpath = {json.dumps(real, ensure_ascii=False)}\n")
+    return mirror
+
+
 def changes(root: str, base: str, env: dict) -> list[list[str]]:
     """[status, mode, blob, path] of each file that differs between base and the index in env."""
     raw = nul_separated(git(root, "diff-index", "--cached", "-z", "--no-renames", "--no-abbrev", base, "--", env=env).stdout)
@@ -145,7 +161,7 @@ def stage_everything(root: str, env: dict) -> tuple[list[str], list[str]]:
 
     # Without the excludes, a nested repository that has no commit makes git add fail.
     pathspecs = [".", *(f":(exclude,literal){path}" for path in nested + too_big)]
-    r = git(root, "add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul",
+    r = git(root, "add", "-A", "--sparse", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul",
             env=env, data=nul_joined(pathspecs), ok=(0, 1))
     errors = re.findall(r"^(?:error: |warning: (?=could not open))(?!unable to index file)(.+)$", os.fsdecode(r.stderr), re.M)
     if r.returncode and not errors:
@@ -177,8 +193,8 @@ def store_blobs(root: str, blobs: set[str], store: str, env: dict) -> None:
 def back_up(root: str, command: str) -> tuple[list[str], list[str]]:
     """Save root's uncommitted changes unless the last backup has them.
     Returns what could not be saved and the repositories inside root."""
-    out = git(root, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects").stdout
-    index, objects = os.fsdecode(out).splitlines()
+    out = git(root, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects", "--git-common-dir").stdout
+    index, objects, common = os.fsdecode(out).splitlines()
     key = hashlib.sha1(os.fsencode(root)).hexdigest()[:12]
     last, last_folder = latest_record(key)
     os.makedirs(STATE_DIR, exist_ok=True)
@@ -191,6 +207,8 @@ def back_up(root: str, command: str) -> tuple[list[str], list[str]]:
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": ":".join(json.dumps(p, ensure_ascii=False) for p in known),
         }
         os.mkdir(env["GIT_OBJECT_DIRECTORY"])
+        if os.path.lexists(os.path.join(common, "info", "attributes")):
+            env["GIT_COMMON_DIR"] = without_attributes(common, os.path.join(scratch, "common"))
         if os.path.exists(index):
             # copy2 keeps the mtime, by which git notices a file edited right after the index was written.
             shutil.copy2(index, env["GIT_INDEX_FILE"])
@@ -216,9 +234,9 @@ def back_up(root: str, command: str) -> tuple[list[str], list[str]]:
     return unsaved, nested
 
 
-def back_up_all(cwd: str, command: str) -> list[str]:
-    """Back up every repository concerned, and those inside them; return a line per repository with a problem."""
-    problems = []
+def back_up_all(cwd: str, command: str) -> dict[str, str]:
+    """Back up every repository concerned, and those inside them; return a line for each, empty if all was saved."""
+    problems = {}
 
     def attempt(root: str) -> list[str]:
         try:
@@ -226,11 +244,12 @@ def back_up_all(cwd: str, command: str) -> list[str]:
         except Exception as e:
             reason = f"{TIME_LIMIT:.0f}秒で終わらなかった" if isinstance(e, subprocess.TimeoutExpired) else str(e) or type(e).__name__
             # The scratch folder's random name would make every repeat of a problem look new.
-            problems.append(f"{root}: 退避に失敗: {re.sub(r'tmp-[^/]+', 'tmp', reason)}")
+            problems[root] = f"{root}: 退避に失敗: {re.sub(r'tmp-[^/]+', 'tmp', reason)}"
             return []
+        problems[root] = ""
         if unsaved:
             more = f" ほか{len(unsaved) - MAX_LISTED}件" if len(unsaved) > MAX_LISTED else ""
-            problems.append(f"{root}: 一部を退避できなかった: {', '.join(unsaved[:MAX_LISTED])}{more}")
+            problems[root] = f"{root}: 一部を退避できなかった: {', '.join(unsaved[:MAX_LISTED])}{more}"
         return nested
 
     done, todo = set(), set(repositories(cwd, command))
@@ -238,7 +257,7 @@ def back_up_all(cwd: str, command: str) -> list[str]:
         while todo:
             done |= todo
             todo = {root for nested in pool.map(attempt, sorted(todo)) for root in nested} - done
-    return sorted(problems)
+    return problems
 
 
 def prune() -> None:
@@ -248,13 +267,22 @@ def prune() -> None:
             shutil.rmtree(day, ignore_errors=True)
 
 
-def unseen(session: str, problems: list[str]) -> list[str]:
-    """The problems this session has not been shown yet."""
+def unseen(session: str, problems: dict[str, str]) -> list[str]:
+    """The problems this session has not been shown since the last backup of that repository without them."""
     # Not in STATE_DIR, which may be what can't be written.
     folder = os.path.join(tempfile.gettempdir(), f"claude-code-backup-warnings-{os.getuid()}")
     new = []
-    for problem in problems:
-        mark = os.path.join(folder, hashlib.sha1(f"{session}\n{problem}".encode(errors="replace")).hexdigest())
+    for root, problem in sorted(problems.items()):
+        about, what = (hashlib.sha1(text.encode(errors="replace")).hexdigest() for text in (f"{session}\n{root}", problem))
+        mark = os.path.join(folder, f"{about}-{what}")
+        try:
+            for old in glob.glob(os.path.join(glob.escape(folder), f"{about}-*")):
+                if old != mark:
+                    os.remove(old)
+        except OSError:
+            pass
+        if not problem:
+            continue
         try:
             os.makedirs(folder, exist_ok=True)
             os.close(os.open(mark, os.O_CREAT | os.O_EXCL))
@@ -273,9 +301,9 @@ def main() -> int:
         data = json.load(sys.stdin)
         session = data.get("session_id", "")
         prune()
-        problems = back_up_all(data["cwd"], data["tool_input"]["command"])
+        problems = {"": "", **back_up_all(data["cwd"], data["tool_input"]["command"])}
     except Exception as e:
-        problems = [f"退避に失敗: {type(e).__name__}: {e}"]
+        problems = {"": f"退避に失敗: {type(e).__name__}: {e}"}
     problems = unseen(session, problems)
     if problems:
         lines = ["未コミットの変更の自動退避に問題があります(Bash は止めていません)。", *(f"- {p}" for p in problems),
