@@ -4,8 +4,8 @@
 Principles: 原則4「人間をボトルネックにさせない」, 原則5「失敗はルールではなく仕組みで防ぐ」
 
 Each item of the list has one example call per operation it names, which some
-PreToolUse hook must ask about or block, or a reason in NOT_STOPPED. The other
-spellings of each operation are left to the tests of the single hooks.
+PreToolUse hook must ask about or block, or a reason in NOT_STOPPED.
+Other spellings are left to the tests of the single hooks.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -34,7 +34,9 @@ EXAMPLES = {
     "外部へのメッセージ送信": ["mcp__claude_ai_Gmail__send_message"],
 }
 NOT_STOPPED = {
-    "本番環境へのデプロイ": "the command differs per project, so no hook can tell a deployment from other commands",
+    "本番環境へのデプロイ":
+        "the command differs per project, so no hook can tell a deployment from other commands; "
+        "the existing hooks do ask about one through gh or an MCP tool",
 }
 
 
@@ -67,8 +69,7 @@ class IrreversibleOperationsTest(unittest.TestCase):
                 with self.subTest(item, example=example):
                     self.assertTrue(verdicts(SETTINGS, example, self.repo) & {"ask", "block"})
 
-    def test_an_example_passes_once_its_hook_is_unwired(self):
-        # Shows that the verdict comes from the hook settings.json wires, not from the helper.
+    def test_the_verdict_comes_from_the_wired_hook(self):
         with open(SETTINGS, encoding="utf-8") as f:
             settings = json.load(f)
         for group in settings["hooks"]["PreToolUse"]:

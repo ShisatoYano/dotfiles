@@ -57,10 +57,14 @@ H2 = re.compile(r"^## +(.*?) *$", re.M)
 NUMBERED_STEP = re.compile(r"^\d+\. ", re.M)
 # A heading, list item, table, quote or code fence is not the sentence that states the role.
 NOT_PROSE = re.compile(r"#|[-*+] |\d+\. |[|>]|```")
+# A lowercase word in the H1, other than the short ones Title Case leaves so between two words.
+NOT_TITLE_CASE = re.compile(
+    r"^# [a-z]| (?!(?:a|an|the|and|but|or|nor|as|at|by|for|from|in|into|of|on|per|to|via|vs|with) )[a-z]")
 RESULT_SECTION = "返すもの"
 # "only when the user asks" and the like, which the frontmatter's invocation fields say instead.
 INVOCATION_PROSE = re.compile(
-    r"ユーザー(?:が|から)[^、。\n]*(?:とき|時|場合)に?(?:だけ|のみ)|ユーザー[はが]直接(?:呼ば|起動し)ない"
+    r"ユーザー(?:が|から|に(?:頼|依頼|指示|言わ|求め))[^、。\n]*(?:とき|時|場合)に?(?:だけ|のみ|限[りる])"
+    r"|ユーザー[はが]直接(?:呼ば|呼び出さ|起動し)ない"
     r"|\bonly (?:when|if) the user (?:\w+ly )?(?:asks|requests|calls|invokes|runs)\b", re.I)
 
 MAX_CHARS = 6000
@@ -133,7 +137,7 @@ def shape_problems(text: str, name: str, description: str) -> list[str]:
     intro, *parts = H2.split(rest)
     sections = list(zip(parts[::2], parts[1::2]))
     problems = []
-    if title.lower() != f"# {name.replace('-', ' ')}".lower() or re.search(r" [a-z]", title):
+    if title.lower() != f"# {name.replace('-', ' ')}".lower() or NOT_TITLE_CASE.search(title):
         problems.append(f"the body starts with {title!r}, not with the skill's name in Title Case as its H1")
     if not intro.strip() or NOT_PROSE.match(intro.strip()):
         problems.append("no sentence under the H1 states the role")
@@ -277,12 +281,15 @@ class SkillLintTest(unittest.TestCase):
             ("a longer skill name that contains a manual-only one", self.GOOD + "Skillツールでmanual-moreを起動する.\n"),
             ("a manual-only skill with a negated Skill tool", self.GOOD + "検証用スキルがあればその手順に従い(Skillツールでは呼ばない)、無ければ`/manual`での作成を提案する.\n"),
             ("a step that depends on what the user asked for", self.GOOD.replace("set up.", "ユーザーが頼んだときだけ set up.")),
+            ("a step of showing the user something", self.GOOD.replace("Tests a sample.", "結果をユーザーに見せるときだけ整形する。")),
             ("a description of when the user asks", self.GOOD.replace("when asked to test", "when the user asks to test")),
             ("a heading inside a code fence", self.GOOD.replace("set up.\n", "set up.\n\n```\n## Title\n```\n")),
         ]
         for why, text in cases:
             with self.subTest(why):
                 self.assertEqual(self.lint_sample(text), [])
+        for title, count in (("# How to Deploy", 0), ("# How to deploy", 1)):
+            self.assertEqual(len(shape_problems(self.GOOD.replace("# Sample", title), "how-to-deploy", "")), count, title)
 
     def test_each_check_catches_its_violation(self):
         description = "description: Use when asked to test."
@@ -313,7 +320,8 @@ class SkillLintTest(unittest.TestCase):
             ("no role under the H1", self.GOOD.replace("Tests a sample.\n\n", ""), "states the role"),
             ("a section of steps without numbers", self.GOOD.replace("1. 準備", "- 準備"), "no numbered step"),
             ("no 返すもの", self.GOOD.replace("## 返すもの\n\n- The result.\n", ""), "filled-in"),
-            ("a start condition in the role", self.GOOD.replace("Tests a sample.", "ユーザーが頼んだときだけ使う。"), "in prose"),
+            *[("a start condition in the role", self.GOOD.replace("Tests a sample.", role), "in prose") for role in (
+                "ユーザーが頼んだときだけ使う。", "ユーザーに頼まれたときだけ使う。", "ユーザーは直接呼び出さない。", "ユーザーが依頼した場合に限り使う。")],
             ("a start condition in the description", self.GOOD.replace("Use when asked", "Use only when the user asks"), "in prose"),
         ]
         for why, text, expected in cases:

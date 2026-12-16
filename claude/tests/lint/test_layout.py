@@ -3,11 +3,9 @@ entry and every kind of folder inside a skill has a row in the README's table, a
 every top-level row exists; the paths written in the Markdown files other than
 SKILL.md exist (SKILL.md has its own lint); every file under a skill's
 references/ or tasks/ is referred to from some Markdown file, and every file under
-guides/ or scripts/ from some file outside tests/; and the nodes of the README's
-flow diagram are the tracked skills and agents, no more and no fewer.
-
-scripts/pr_attachments.py once stayed after the last skill that ran it was gone,
-named only by its tests and by the permission to run it, so neither counts as a use.
+guides/ or scripts/ from some other file or workflow; and the nodes of the README's
+flow diagram are the tracked skills and agents, no more and no fewer. The README,
+a test or a permission that names a file does not count as a use of it.
 
 Principles: 原則外
 
@@ -26,13 +24,13 @@ from .test_skill_lint import CODE_SPAN, CROSS_REFERENCE, PLACEHOLDER, REPO, SKIL
 README_SECTION = "## 置き場所"
 
 
-def tracked(repo: str) -> list[str]:
-    """Files git tracks under claude/, as paths relative to claude/."""
+def tracked(repo: str, folder: str = "claude") -> list[str]:
+    """Files git tracks under folder, as paths relative to it."""
     # -z keeps a non-ASCII name (tasks/検証.md) as it is; without it git quotes the path.
     out = subprocess.run(
-        ["git", "-C", repo, "ls-files", "-z", "claude"], capture_output=True, text=True, check=True
+        ["git", "-C", repo, "ls-files", "-z", folder], capture_output=True, text=True, check=True
     ).stdout
-    return [p[len("claude/"):] for p in out.split("\0") if p]
+    return [p[len(folder) + 1:] for p in out.split("\0") if p]
 
 
 def readme_entries(repo: str) -> list[str]:
@@ -130,20 +128,26 @@ SKILL_REFERENCE_PATH = re.compile(r"skills/[\w-]+/(?:references|tasks)/[^\s`'\")
 
 def orphan_references(repo: str) -> list[str]:
     """Files under skills/<名前>/references/ or tasks/ that no Markdown file in claude/ refers to, and
-    files under guides/ or scripts/ whose path nothing but themselves, tests and permissions names."""
+    files under guides/ or scripts/ that no other file or workflow names and no other script imports."""
     files = tracked(repo)
     texts, code = {}, {}
     for f in files:
-        if f.endswith((".md", ".py", ".sh", ".json")) and not f.startswith("tests/"):
+        if f.endswith((".md", ".py", ".sh", ".json")) and f != "README.md" and not f.startswith("tests/"):
             with open(os.path.join(repo, "claude", f), encoding="utf-8") as fh:
                 (texts if f.endswith(".md") else code)[f] = fh.read()
     if "settings.json" in code:
         code["settings.json"] = json.dumps({**json.loads(code["settings.json"]), "permissions": None})
+    for f in tracked(repo, ".github/workflows"):
+        with open(os.path.join(repo, ".github/workflows", f), encoding="utf-8") as fh:
+            code[f".github/workflows/{f}"] = fh.read()
     problems = []
     for f in sorted(files):
         parts = f.split("/")
+        module = re.escape(os.path.splitext(parts[-1])[0])
+        imported = re.compile(rf"^\s*(?:from {module} |import (?:[\w. ]+,)*\s*{module}\b)", re.M)
         if parts[0] in ("guides", "scripts") and not any(
-            f"claude/{f}" in text for other, text in {**texts, **code}.items() if other != f
+            f"claude/{f}" in text or (f.endswith(".py") and other.startswith("scripts/") and imported.search(text))
+            for other, text in {**texts, **code}.items() if other != f
         ):
             problems.append(f"claude/{f} is referred to from nowhere")
         if len(parts) < 4 or parts[0] != "skills" or parts[2] not in ("references", "tasks"):
@@ -240,9 +244,9 @@ class LayoutTest(unittest.TestCase):
         })
         self.assertEqual(found, ["claude/skills/a/references/data.csv is referred to from nowhere"])
 
-    def test_a_test_or_a_permission_is_no_use_of_a_script(self):
+    def test_the_readme_a_test_or_a_permission_is_no_use_of_a_script(self):
         path = "~/dotfiles/claude/scripts/tool.py"
-        rows = "| `guides/` | 規定 |\n| `scripts/` | 道具 |\n| `tests/` | テスト |\n| `settings.json` | 設定 |\n"
+        rows = f"| `guides/` | 規定 |\n| `scripts/` | `{path}` |\n| `tests/` | テスト |\n| `settings.json` | 設定 |\n"
         unused = {
             "claude/README.md": self.README.replace("| `guides/` | 規定 |\n", rows),
             "claude/scripts/tool.py": f'"""Run {path}."""\n',
@@ -252,6 +256,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(self.run_sample(unused), ["claude/scripts/tool.py is referred to from nowhere"])
         wired = {"claude/settings.json": json.dumps({"statusLine": {"command": f"python3 {path}"}})}
         self.assertEqual(self.run_sample({**unused, **wired}), [])
+        self.assertEqual(self.run_sample({**unused, "claude/scripts/cli.py": "import tool\n", ".github/workflows/ci.yml": "- run: claude/scripts/cli.py\n"}), [])
 
     def test_an_absolute_path_names_only_its_own_skill(self):
         # a's SKILL.md naming b's x.md by its full path does not name a's own x.md.
