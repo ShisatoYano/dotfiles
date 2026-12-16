@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-HOOKS_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))
+HOOKS_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "hooks"))
 
 
 def hook_path(name: str, env_var: str) -> str:

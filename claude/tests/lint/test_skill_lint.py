@@ -21,7 +21,7 @@ import unittest
 
 import yaml
 
-REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir))
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, os.pardir))
 
 # How the global paths written in skills map into this repository. Other ~/.claude
 # paths are per-machine files (task-sources.json etc.) that the repository doesn't hold.
@@ -300,6 +300,3 @@ class SkillLintTest(unittest.TestCase):
                 self.assertIn(expected, problems[0])
         with self.subTest("a trailing comment"):
             self.assertEqual(self.lint_sample(self.GOOD.replace("name: sample", "name: sample # x")), [])
-
-if __name__ == "__main__":
-    unittest.main()

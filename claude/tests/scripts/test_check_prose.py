@@ -11,7 +11,7 @@ import sys
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "check_prose.py"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "scripts", "check_prose.py"
 )
 sys.path.insert(0, os.path.dirname(SCRIPT))
 from check_prose import check  # noqa: E402
@@ -129,7 +129,3 @@ class CheckProseTest(unittest.TestCase):
         self.assertEqual((clean.returncode, clean.stdout), (0, ""))
         missing = subprocess.run([sys.executable, SCRIPT, "/nonexistent.md"], capture_output=True, text=True)
         self.assertEqual(missing.returncode, 2)
-
-
-if __name__ == "__main__":
-    unittest.main()

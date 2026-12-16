@@ -19,9 +19,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y python3-yaml ffmpeg
 
       # setup-pythonは使わない。hookはsettings.jsonから素のpython3で呼ばれるので、同じ処理系で確かめる
-      # テストのディレクトリはパッケージにしていないので、-tを付けるとdiscoverが読み込めない
-      - name: Hook tests
-        run: python3 -m unittest discover -s claude/hooks/tests -v
-
-      - name: Skill and script tests
+      # 種類ごとに-sで分けるなら-t claude/testsが要る。テストどうしを相対importしているため、無いとImportErrorで落ちる
+      - name: Hook, script and lint tests
         run: python3 -m unittest discover -s claude/tests -v

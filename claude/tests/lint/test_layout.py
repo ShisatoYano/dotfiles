@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_skill_lint import CODE_SPAN, CROSS_REFERENCE, PLACEHOLDER, REPO, SKILL_FOLDERS, resolve
+from .test_skill_lint import CODE_SPAN, CROSS_REFERENCE, PLACEHOLDER, REPO, SKILL_FOLDERS, resolve
 
 README_SECTION = "## 置き場所"
 
@@ -263,7 +263,3 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(self.run_sample(agent), ["claude/agents/worker.md has no node in the flow of claude/README.md"])
         drawn = readme.replace('b["b (手動)"]', 'b["b (手動)"]\n  a --> worker["worker (エージェント)"]')
         self.assertEqual(self.run_sample({**agent, "claude/README.md": drawn}), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

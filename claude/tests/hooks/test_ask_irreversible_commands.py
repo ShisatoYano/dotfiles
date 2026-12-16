@@ -7,13 +7,13 @@ hook is started as a subprocess, as Claude Code does: exit code 2 blocks,
 permissionDecision "ask" on stdout prompts, exit 0 with empty stdout passes.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import os
 import tempfile
 import unittest
 
-from hook_runner import bash, hook_path, run_hook
+from .hook_runner import bash, hook_path, run_hook
 
 HOOK = hook_path("ask-irreversible-commands.py", "ASK_IRREVERSIBLE_COMMANDS_HOOK")
 SCRATCH = f"/tmp/claude-{os.getuid()}"
@@ -223,7 +223,3 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
         out = os.path.join(self._tmp.name, "out")
         os.symlink("/home", out)
         self.assertEqual(self.verdict(f"rm -r {out}/x"), "ask")
-
-
-if __name__ == "__main__":
-    unittest.main()

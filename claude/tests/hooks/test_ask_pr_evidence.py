@@ -6,7 +6,7 @@ Expected verdicts come from the hook's docstring and the pull-request
 skill's SKILL.md, not from its code.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import json
 import os
@@ -14,7 +14,7 @@ import re
 import tempfile
 import unittest
 
-from hook_runner import HOOKS_DIR, bash, hook_path, run_hook, run_hook_process
+from .hook_runner import HOOKS_DIR, bash, hook_path, run_hook, run_hook_process
 
 HOOK = hook_path("ask-pr-evidence.py", "ASK_PR_EVIDENCE_HOOK")
 
@@ -108,7 +108,3 @@ class AskPrEvidenceTest(unittest.TestCase):
         steps = [int(n) for n in re.findall(r"^(\d+)\. ", body, re.M)]
         self.assertTrue(set(range(first, last + 1)) <= set(steps), steps)
         self.assertIn("no-figure", body)
-
-
-if __name__ == "__main__":
-    unittest.main()

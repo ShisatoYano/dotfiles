@@ -7,7 +7,7 @@ contract: exit code 2 blocks, permissionDecision "ask" on stdout prompts, and
 exit code 0 with empty stdout lets the command through.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import json
 import os
@@ -238,7 +238,3 @@ class BlockPrWriteActionsTest(unittest.TestCase):
                 verdict = run_hook(command)[0]
                 self.assertLess(time.monotonic() - start, 3.0)
                 self.assertEqual(verdict, expected)
-
-
-if __name__ == "__main__":
-    unittest.main()

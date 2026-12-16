@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "check_scope.py"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "scripts", "check_scope.py"
 )
 
 BASE_TEST = """import unittest
@@ -307,7 +307,3 @@ class CheckScopeTest(unittest.TestCase):
     def test_unknown_base_is_an_error(self):
         code, _ = self.run_script("--base", "no-such-ref", "**")
         self.assertEqual(code, 2)
-
-
-if __name__ == "__main__":
-    unittest.main()

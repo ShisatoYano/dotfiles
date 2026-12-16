@@ -4,14 +4,14 @@ fresh start, and the note format and entry points it names on every start.
 Principles: 原則外
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import os
 import tempfile
 import time
 import unittest
 
-from hook_runner import hook_path, run_hook_process
+from .hook_runner import hook_path, run_hook_process
 
 HOOK = hook_path("session-notes.py", "SESSION_NOTES_HOOK_UNDER_TEST")
 
@@ -81,7 +81,3 @@ class SessionNotesTest(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn(f"作業メモの書式: {fmt}", r.stdout)
                 self.assertIn("タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`", r.stdout)
-
-
-if __name__ == "__main__":
-    unittest.main()

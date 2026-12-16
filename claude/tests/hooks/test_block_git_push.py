@@ -7,13 +7,13 @@ runs in a throwaway repo under a temporary HOME, whose ~/dotfiles stands in for
 the dotfiles repo.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import os
 import tempfile
 import unittest
 
-from hook_runner import bash, git, hook_path, make_repo, run_hook
+from .hook_runner import bash, git, hook_path, make_repo, run_hook
 
 HOOK = hook_path("block-git-push.py", "BLOCK_GIT_PUSH_HOOK")
 
@@ -186,7 +186,3 @@ class BlockGitPushTest(unittest.TestCase):
     def test_dotfiles_force_push_stays_blocked(self):
         self.assertEqual(self.verdict("git push -f origin main", self.dotfiles), "block")
         self.assertEqual(self.verdict("git push origin --delete feat", self.dotfiles), "block")
-
-
-if __name__ == "__main__":
-    unittest.main()

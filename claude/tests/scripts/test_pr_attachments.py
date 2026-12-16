@@ -21,7 +21,7 @@ import threading
 import unittest
 
 SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "pr_attachments.py"
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "scripts", "pr_attachments.py"
 )
 
 # Serves <name>.json from $FAKE_GH, the name taken from the API path; with
@@ -194,7 +194,3 @@ class OldAttachmentLinkTest(unittest.TestCase):
         parser.feed('<a href="https://github.com/o/r/files/7926165/dump.zip">dump.zip</a>')
         self.assertEqual([a["url"] for a in parser.found], ["https://github.com/o/r/files/7926165/dump.zip"])
         self.assertEqual(parser.links, [])
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -5,7 +5,7 @@ really restores the remote, and that each change is reported once.
 Principles: 原則4「人間をボトルネックにさせない」
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import json
 import os
@@ -16,7 +16,7 @@ import sys
 import tempfile
 import unittest
 
-from hook_runner import git, hook_path, make_repo, run_hook_process
+from .hook_runner import git, hook_path, make_repo, run_hook_process
 
 JOURNAL = hook_path("git-ops-journal.py", "GIT_OPS_JOURNAL_UNDER_TEST")
 REPORT = hook_path("report-git-ops.py", "REPORT_GIT_OPS_UNDER_TEST")
@@ -198,7 +198,3 @@ def run_hook_process_args(hook: str, mode: str, payload: dict, home: str) -> sub
 
 def branch_exists(bare: str, branch: str) -> bool:
     return subprocess.run(["git", "-C", bare, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True).returncode == 0
-
-
-if __name__ == "__main__":
-    unittest.main()

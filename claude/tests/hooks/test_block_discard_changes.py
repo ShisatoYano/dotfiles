@@ -7,13 +7,13 @@ run against a throwaway repo, since whether `git checkout <word>` restores files
 depends on <word> being a ref.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import os
 import tempfile
 import unittest
 
-from hook_runner import bash, hook_path, make_repo, run_hook
+from .hook_runner import bash, hook_path, make_repo, run_hook
 
 HOOK = hook_path("block-discard-changes.py", "BLOCK_DISCARD_CHANGES_HOOK")
 
@@ -102,7 +102,3 @@ class BlockDiscardChangesTest(unittest.TestCase):
         for why, command in PASSED:
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "pass")
-
-
-if __name__ == "__main__":
-    unittest.main()

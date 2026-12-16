@@ -9,7 +9,7 @@ shell_commands.py (or none), so the failure is real but the repository's
 files stay untouched.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import json
 import os
@@ -19,7 +19,7 @@ import sys
 import tempfile
 import unittest
 
-from hook_runner import HOOKS_DIR, bash, run_hook
+from .hook_runner import HOOKS_DIR, bash, run_hook
 
 GIT_COMMANDS = ["git status", "cd repo && git log"]
 # Reads as well as writes: a hook that could not judge can't tell them apart.
@@ -109,7 +109,3 @@ class FailClosedTest(unittest.TestCase):
                 r = subprocess.run([sys.executable, hook], input=stdin, capture_output=True, text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
-
-
-if __name__ == "__main__":
-    unittest.main()

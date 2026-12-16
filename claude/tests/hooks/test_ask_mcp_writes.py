@@ -7,11 +7,11 @@ tool names are real ones from the connected servers, plus a made-up server
 that stands for one added later.
 
 Run from the repository root:
-    python3 -m unittest discover -s claude/hooks/tests -v
+    python3 -m unittest discover -s claude/tests -v
 """
 import unittest
 
-from hook_runner import hook_path, run_hook
+from .hook_runner import hook_path, run_hook
 
 HOOK = hook_path("ask-mcp-writes.py", "ASK_MCP_WRITES_HOOK")
 
@@ -81,7 +81,3 @@ class AskMcpWritesTest(unittest.TestCase):
         for tool in PASSED:
             with self.subTest(tool=tool):
                 self.assertEqual(self.verdict(tool), "pass")
-
-
-if __name__ == "__main__":
-    unittest.main()
