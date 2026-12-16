@@ -81,7 +81,3 @@ class SessionNotesTest(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn(f"作業メモの書式: {fmt}", r.stdout)
                 self.assertIn("タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`", r.stdout)
-
-
-if __name__ == "__main__":
-    unittest.main()

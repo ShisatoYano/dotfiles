@@ -238,7 +238,3 @@ class BlockPrWriteActionsTest(unittest.TestCase):
                 verdict = run_hook(command)[0]
                 self.assertLess(time.monotonic() - start, 3.0)
                 self.assertEqual(verdict, expected)
-
-
-if __name__ == "__main__":
-    unittest.main()

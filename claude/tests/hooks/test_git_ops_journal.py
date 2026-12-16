@@ -198,7 +198,3 @@ def run_hook_process_args(hook: str, mode: str, payload: dict, home: str) -> sub
 
 def branch_exists(bare: str, branch: str) -> bool:
     return subprocess.run(["git", "-C", bare, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True).returncode == 0
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -116,7 +116,3 @@ class ConfigSyntaxTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as repo:
             path = self.write(repo, "claude/agents/helper.md", "---\nname: helper # x\ndescription: Use when testing.\n---\n")
             self.assertEqual(agent_problems([path], repo), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

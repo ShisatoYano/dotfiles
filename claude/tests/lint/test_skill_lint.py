@@ -300,6 +300,3 @@ class SkillLintTest(unittest.TestCase):
                 self.assertIn(expected, problems[0])
         with self.subTest("a trailing comment"):
             self.assertEqual(self.lint_sample(self.GOOD.replace("name: sample", "name: sample # x")), [])
-
-if __name__ == "__main__":
-    unittest.main()

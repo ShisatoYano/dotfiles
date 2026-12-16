@@ -109,7 +109,3 @@ class FailClosedTest(unittest.TestCase):
                 r = subprocess.run([sys.executable, hook], input=stdin, capture_output=True, text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
-
-
-if __name__ == "__main__":
-    unittest.main()

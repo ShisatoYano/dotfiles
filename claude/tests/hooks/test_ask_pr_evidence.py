@@ -108,7 +108,3 @@ class AskPrEvidenceTest(unittest.TestCase):
         steps = [int(n) for n in re.findall(r"^(\d+)\. ", body, re.M)]
         self.assertTrue(set(range(first, last + 1)) <= set(steps), steps)
         self.assertIn("no-figure", body)
-
-
-if __name__ == "__main__":
-    unittest.main()

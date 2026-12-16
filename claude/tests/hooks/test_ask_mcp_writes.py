@@ -81,7 +81,3 @@ class AskMcpWritesTest(unittest.TestCase):
         for tool in PASSED:
             with self.subTest(tool=tool):
                 self.assertEqual(self.verdict(tool), "pass")
-
-
-if __name__ == "__main__":
-    unittest.main()

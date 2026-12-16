@@ -223,7 +223,3 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
         out = os.path.join(self._tmp.name, "out")
         os.symlink("/home", out)
         self.assertEqual(self.verdict(f"rm -r {out}/x"), "ask")
-
-
-if __name__ == "__main__":
-    unittest.main()

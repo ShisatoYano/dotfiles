@@ -27,8 +27,8 @@ PRINCIPLE_HEADING = re.compile(r"^### (\d+)\. (.+)$", re.M)
 PRINCIPLE_REF = re.compile(r"原則(\d+)「([^」]*)」")
 NO_PRINCIPLE = "原則外"
 HOOK_SCRIPT = re.compile(r"~/dotfiles/(claude/hooks/[\w.-]+)")
-# Helpers such as hook_runner.py are left out.
-TEST_DIRS = ("tests/hooks", "tests/scripts", "tests/lint")
+# Every test file under claude/tests at any depth; helpers such as hook_runner.py are left out.
+TEST_ROOT = "tests/"
 TEST_FILE = "test*.py"
 PRINCIPLES_LINE = "Principles:"
 # The word the removed grouping of principles went by, escaped so this file has none.
@@ -134,7 +134,7 @@ def hook_problems(repo: str) -> list[str]:
 def suite_files(repo: str) -> list[str]:
     return sorted(
         f"claude/{f}" for f in tracked(repo)
-        if os.path.dirname(f) in TEST_DIRS and fnmatch.fnmatch(os.path.basename(f), TEST_FILE)
+        if f.startswith(TEST_ROOT) and fnmatch.fnmatch(os.path.basename(f), TEST_FILE)
     )
 
 
@@ -211,6 +211,9 @@ class PrincipleRefsTest(unittest.TestCase):
             ("(e) a hook test without a principle line", {"claude/tests/hooks/test_guard.py": '"""Guard tests."""\n'}, "claude/tests/hooks/test_guard.py: has no"),
             ("(e) a principle line outside the docstring",
              {"claude/tests/lint/test_style.py": '"""Style."""\nLINE = "Principles: 原則外"\n'}, "claude/tests/lint/test_style.py: has no"),
+            # A list of the test directories let a test in a new directory pass without the line.
+            ("(e) a test in a new directory without a principle line",
+             {"claude/tests/e2e/test_x.py": '"""X."""\n'}, "claude/tests/e2e/test_x.py: has no"),
         ]
         for label, change, expected in cases:
             with self.subTest(label):
@@ -220,7 +223,3 @@ class PrincipleRefsTest(unittest.TestCase):
     def test_an_old_name_inside_a_longer_word_passes(self):
         # be-candid is an old name; be-candidly or not-be-candid is some other word.
         self.assertEqual(self.run_sample({"claude/guides/style.md": "be-candidly, not-be-candid\n"}), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

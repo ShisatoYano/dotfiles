@@ -34,7 +34,3 @@ class HookGuidanceTest(unittest.TestCase):
                     r = run_hook_process(hook, bash(command, home), home)
                     self.assertEqual(r.returncode, 2, r.stdout)
                     self.assertIn(text, r.stderr)
-
-
-if __name__ == "__main__":
-    unittest.main()

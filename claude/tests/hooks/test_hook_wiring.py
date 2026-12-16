@@ -102,7 +102,3 @@ class HookWiringTest(unittest.TestCase):
 
     def test_every_called_script_exists(self):
         self.assertEqual(called_scripts(SETTINGS) - hook_scripts(), set())
-
-
-if __name__ == "__main__":
-    unittest.main()

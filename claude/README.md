@@ -59,4 +59,6 @@ flowchart LR
    python3 -m unittest discover -s claude/tests
    ```
 
+   種類ごとに絞るときは `python3 -m unittest discover -s claude/tests/hooks -t claude/tests` のように `-t claude/tests` を付ける
+
 3. `~/.claude` へのリンクを足すときは、`ansible/group_vars/all.yml` の `dotfile_links` に足し、`~/dotfiles/scripts/setup.sh --tags links` で作る

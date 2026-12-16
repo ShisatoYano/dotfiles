@@ -129,7 +129,3 @@ class CheckProseTest(unittest.TestCase):
         self.assertEqual((clean.returncode, clean.stdout), (0, ""))
         missing = subprocess.run([sys.executable, SCRIPT, "/nonexistent.md"], capture_output=True, text=True)
         self.assertEqual(missing.returncode, 2)
-
-
-if __name__ == "__main__":
-    unittest.main()

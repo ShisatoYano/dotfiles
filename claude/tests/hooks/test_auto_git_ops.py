@@ -6,7 +6,6 @@ Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
 import os
-import unittest
 
 from .hook_runner import HOOKS_DIR, git, run_hook
 from .test_git_ops_journal import SESSION, JournalCase
@@ -89,7 +88,3 @@ class AutoGitOpsTest(JournalCase):
         self.assertEqual(self.verdict(PR, f"gh pr create --draft {body} --head carried-over"), "pass")
         self.assertEqual(self.verdict(PR, f"gh pr create {body}"), "ask")
         self.assertEqual(self.verdict(PR, "gh pr create --draft --title t --body x"), "ask")
-
-
-if __name__ == "__main__":
-    unittest.main()

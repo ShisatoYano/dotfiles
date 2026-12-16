@@ -102,7 +102,3 @@ class BlockDiscardChangesTest(unittest.TestCase):
         for why, command in PASSED:
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "pass")
-
-
-if __name__ == "__main__":
-    unittest.main()

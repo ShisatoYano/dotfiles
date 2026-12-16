@@ -194,7 +194,3 @@ class OldAttachmentLinkTest(unittest.TestCase):
         parser.feed('<a href="https://github.com/o/r/files/7926165/dump.zip">dump.zip</a>')
         self.assertEqual([a["url"] for a in parser.found], ["https://github.com/o/r/files/7926165/dump.zip"])
         self.assertEqual(parser.links, [])
-
-
-if __name__ == "__main__":
-    unittest.main()

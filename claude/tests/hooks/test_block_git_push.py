@@ -186,7 +186,3 @@ class BlockGitPushTest(unittest.TestCase):
     def test_dotfiles_force_push_stays_blocked(self):
         self.assertEqual(self.verdict("git push -f origin main", self.dotfiles), "block")
         self.assertEqual(self.verdict("git push origin --delete feat", self.dotfiles), "block")
-
-
-if __name__ == "__main__":
-    unittest.main()
