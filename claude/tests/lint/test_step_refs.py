@@ -25,6 +25,7 @@ from .test_skill_lint import REPO
 COUNTERS = (
     "つ(?!目)", "個", "件", "列", "行", "回", "度", "本", "枚", "点", "項目", "種類", "種", "通り", "段", "分", "秒", "時", "日", "週",
     "か月", "ヶ月", "月", "年", "人", "名", "台", "文", "字", "語", "桁", "割", "倍", "章", "節", "ページ", "か所", "ヶ所", "カ所", "箇所",
+    "周", "軸", "層", "者", "条件", "工程", "パターン", "区分",
     "案", "組", "例", "セクション", "タスク", "ファイル", "ステップ", "手順", "[A-Za-z%]",
 )
 # One or two digits: a skill has no step 100, and a longer number is a value.
@@ -77,6 +78,7 @@ class StepRefsTest(unittest.TestCase):
             ("`reflect`の「拾うもの」を読む。", False),
             ("各行は「日付 / 状態」の5列。", False),
             ("「状態」の10〜12列を読む。", False),
+            ("`verification`の「返すもの」の2周目を見る。", False),
             ("`timeout`の10を変える。", False),
             ("手順1回につき1件を記録する。", False),
             ("Save at training step 100.", False),
