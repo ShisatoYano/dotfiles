@@ -1,6 +1,6 @@
 # GitHubへの画像のアップロード
 
-`pull-request`の「作成」の7で、PR 本文に貼る画像の URL(`https://github.com/user-attachments/assets/...`)を得る手順。`gh`にも公開 API にもアップロードの機能が無いため、Claude in Chrome でブラウザの編集欄を経由する。得た URL は`gh pr create --body`や`gh pr edit --body`の本文に入れる。
+`pull-request`の「作成」で、PR 本文に貼る画像の URL(`https://github.com/user-attachments/assets/...`)を得る手順。`gh`にも公開 API にもアップロードの機能が無いため、Claude in Chrome でブラウザの編集欄を経由する。得た URL は`gh pr create --body`や`gh pr edit --body`の本文に入れる。
 
 ## 手順
 
