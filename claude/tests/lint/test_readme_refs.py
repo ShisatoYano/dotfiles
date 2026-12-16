@@ -7,8 +7,8 @@ The diagram once lacked three arrows that the skills had (pull-request ->
 task-workflow and two more), and nothing noticed. So: every skill or agent that
 uses another one in its body has an arrow, and every arrow has such a use behind
 it; and every reference from one part of claude/ to another (skills, agents,
-hooks, scripts, guides, CLAUDE.md) goes in a direction that the README's table
-allows for the referring part.
+hooks, scripts, guides, CLAUDE.md, settings.json, statusline-command.sh) goes
+in a direction that the README's table allows for the referring part.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -31,6 +31,8 @@ ALLOWED_WORDS = {
     "hook": "hook",
     "script": "scripts/",
     "claude": "CLAUDE.md",
+    "settings.json": "settings.json",
+    "statusline-command.sh": "statusline-command.sh",
 }
 FLOW_NODE_ID = re.compile(r'([\w-]+)\["([^"]+)"\]')
 FLOW_EDGE = re.compile(r'([\w-]+)(?:\["[^"]*"\])?\s*-->(?:\|"[^"]*"\|)?\s*([\w-]+)')
@@ -56,7 +58,7 @@ def unit(path: str) -> tuple[str, str] | None:
 
 
 def patterns(files: list[str]) -> list[tuple[tuple[str, str], re.Pattern]]:
-    """For each skill, agent, hook, script, guide and CLAUDE.md, the ways a file names it."""
+    """For each part that can be referred to, the ways a file names it."""
     found = []
     for f in files:
         u = unit(f)
@@ -165,7 +167,7 @@ class ReadmeRefsTest(unittest.TestCase):
         "| `agents/` | 他のエージェント |\n\n## 次の節\n"
     )
     FILES = {
-        # The description and the sentence with b as its subject draw lines; they are not arrows.
+        # The description and the sentence with a as its subject draw lines; they are not arrows.
         "claude/skills/a/SKILL.md": "---\nname: a\ndescription: Not `w`.\n---\nUse `b` with `w`. Run tool.py.\n",
         "claude/skills/b/SKILL.md": "---\nname: b\ndescription: Not `a`.\n---\nThen `a`が続ける.\n",
         "claude/skills/b/references/x.md": "Done.\n",
