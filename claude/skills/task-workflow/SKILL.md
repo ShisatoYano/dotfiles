@@ -24,7 +24,7 @@ description: Use when starting any task (a Notion task, a GitHub issue or an ad-
 ## 作業
 
 1. 成果物がリポジトリの変更なら、既存の命名規則で`git switch -c <name> origin/<本流>`と起点を明示してブランチを作る(省くと古いブランチから切ってしまうため)。持ち越し・Issue につながったブランチ・合意に戻った場合は既存のブランチに切り替える
-2. `worker`エージェントに、合意した方針・作業場所と範囲・消すもの・完了条件・中断条件と、カテゴリのファイルの絶対パス(`~/.claude/skills/task-workflow/tasks/`の下)を渡す。確認の範囲に手元で確かめる分があれば、`~/.claude/skills/verification/SKILL.md`の絶対パスも渡して「ローカルテストフロー」を読ませる(作業役は Skill ツールを持たないため)。Agent ツールの`model`は`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」に従って明示する
+2. `worker`エージェントに、合意した方針・作業場所と範囲・専用の一時ディレクトリ(スクラッチパッドの下)の絶対パス・消すもの・完了条件・中断条件と、カテゴリのファイルの絶対パス(`~/.claude/skills/task-workflow/tasks/`の下)を渡す。確認の範囲に手元で確かめる分があれば、`~/.claude/skills/verification/SKILL.md`の絶対パスも渡して「ローカルテストフロー」を読ませる(作業役は Skill ツールを持たないため)。Agent ツールの`model`は`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」に従って明示する
 3. 作業役が「状態: 相談」で返したら、開始前の合意に戻ってユーザーに承認を取り直す
 4. 範囲外の課題は別タスクにし、起票の下書きを`notion-task-workflow`の`references/task-sources.md`の「範囲外の課題の起票」に従って示す
 
@@ -34,7 +34,7 @@ description: Use when starting any task (a Notion task, a GitHub issue or an ad-
 
 ## レビュー
 
-1. `reviewer`エージェントに、成果物と合意した内容だけを渡す: 対象(リポジトリ・ブランチ・ベース、またはファイル)、目的、完了条件、消すもの、対応しないもの、試して外した変更、リスクと観測点、カテゴリのファイルの返すもの(観点として使わせる)。検証を含むなら`~/.claude/skills/verification/references/evidence-checks.md`の絶対パスも観点として渡す。一時ディレクトリ(スクラッチパッド)で動かせないテストは、コードと期待結果で返させる。`model`は`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」に従って明示する
+1. `reviewer`エージェントに、成果物と合意した内容だけを渡す: 対象(リポジトリ・ブランチ・ベース、またはファイル)、承認した範囲(リポジトリの変更なら glob)、目的、完了条件、消すもの、対応しないもの、試して外した変更、既存テストの変更とその理由、リスクと観測点、カテゴリのファイルの返すもの(観点として使わせる)、反証に使う一時ディレクトリ(スクラッチパッドの下)の絶対パス。そこで動かせないテストは、コードと期待結果で返させる。検証を含むなら`~/.claude/skills/verification/references/evidence-checks.md`の絶対パスも観点として渡す。`model`は`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」に従って明示する
 2. 判定は完了条件ごとに検証済み・未検証・判断不能で受け取る。判断不能は不合格として、作業役に証拠を揃え直させる
 
 ## 修正
