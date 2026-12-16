@@ -304,6 +304,14 @@ class CheckScopeTest(unittest.TestCase):
         r = subprocess.run([sys.executable, SCRIPT, "--base", "main", "**"], cwd=os.path.join(self.repo, "src"), capture_output=True, text=True)
         self.assertEqual(sections(r.stdout)["d"], ["src/app.py:2 breakpoint()", "src/trial.py:1 breakpoint()"])
 
+    def test_nothing_to_check_is_an_error(self):
+        # Why: run from main without --head, it compared main with main and read as a pass.
+        self.commit("src/app.py", "x = 2\n")
+        git(self.repo, "checkout", "-q", "main")
+        r = subprocess.run([sys.executable, SCRIPT, "--repo", self.repo, "--base", "main", "src/**"], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("--head", r.stderr)
+
     def test_unknown_base_is_an_error(self):
         code, _ = self.run_script("--base", "no-such-ref", "**")
         self.assertEqual(code, 2)
