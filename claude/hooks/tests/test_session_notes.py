@@ -1,11 +1,14 @@
 """Tests for session-notes.py: what it tells Claude after compaction and on a
 fresh start, and the note format and entry points it names on every start.
 
+Principles: 原則外
+
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """
 import os
 import tempfile
+import time
 import unittest
 
 from hook_runner import hook_path, run_hook_process
@@ -53,6 +56,21 @@ class SessionNotesTest(unittest.TestCase):
         self.assertIn(os.path.join(self.notes, "new.md"), r.stdout)
         self.assertIn(same, r.stdout)
         self.assertNotIn(other, r.stdout)
+
+    def test_notes_are_deleted_only_after_30_days(self):
+        # Deleting a note loses the state of a paused task; one untouched for 2 days must stay.
+        day = 24 * 60 * 60
+        kept = {age: self.write_note(f"age-{age}", "/work/a") for age in (2, 29)}
+        gone = self.write_note("age-31", "/work/a")
+        for age, path in [*kept.items(), (31, gone)]:
+            old = time.time() - age * day
+            os.utime(path, (old, old))
+
+        run_hook_process(HOOK, {"session_id": "new", "source": "startup", "cwd": "/work/a"}, self.home)
+
+        for path in kept.values():
+            self.assertTrue(os.path.exists(path), path)
+        self.assertFalse(os.path.exists(gone))
 
     def test_every_source_names_the_note_format_and_the_entry_points(self):
         fmt = os.path.join(self.home, ".claude/skills/session-pickup/references/progress-record-format.md")

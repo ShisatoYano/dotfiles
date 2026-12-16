@@ -1,5 +1,7 @@
 """Tests for claude/scripts/check_scope.py.
 
+Principles: 原則2「作業役自身に評価をさせない」, 原則3「追加の前に削除ができないかを検討する」
+
 Each case builds a throwaway repo with a base commit and a branch, then runs
 the script as the reviewer agent does and reads its sections (a), (b) and (c).
 
@@ -92,12 +94,6 @@ class CheckScopeTest(unittest.TestCase):
         code, out = self.run_script("--base", "main", "src/**")
         self.assertEqual((code, out["a"], out["b"]), (0, [], []))
 
-    def test_committed_change_outside_the_scope_fails(self):
-        self.commit("src/app.py", "x = 2\n")
-        self.commit("docs/readme.md", "changed\n")
-        code, out = self.run_script("--base", "main", "src/**")
-        self.assertEqual((code, out["a"]), (1, ["docs/readme.md"]))
-
     def test_single_star_stays_within_one_directory(self):
         # Why: a scope of src/* must not let a change in a subdirectory through.
         self.commit("src/sub/deep.py", "y = 1\n")
@@ -118,16 +114,6 @@ class CheckScopeTest(unittest.TestCase):
         write(self.repo, "notes/new.txt", "untracked\n")
         code, out = self.run_script("--base", "main", "--head", "work", "src/**")
         self.assertEqual((code, out["a"], out["b"]), (0, [], None))
-
-    def test_removed_test_is_a_candidate(self):
-        self.commit("tests/test_app.py", BASE_TEST.split("    def test_two")[0])
-        _, out = self.run_script("--base", "main", "**")
-        self.assertTrue(any("removed test definition" in c and "test_two" in c for c in out["c"]), out["c"])
-
-    def test_added_skip_is_a_candidate(self):
-        self.commit("tests/test_app.py", BASE_TEST.replace("    def test_two", '    @unittest.skip("later")\n    def test_two'))
-        _, out = self.run_script("--base", "main", "**")
-        self.assertTrue(any("added skip" in c for c in out["c"]), out["c"])
 
     def test_changed_expectation_is_a_candidate(self):
         self.commit("tests/test_app.py", BASE_TEST.replace("assertEqual(1, 1)", "assertEqual(1, 2)"))

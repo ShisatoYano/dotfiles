@@ -1,5 +1,7 @@
 """Tests that a blocked command's message tells how to get around the block.
 
+Principles: 原則4「人間をボトルネックにさせない」
+
 The hooks' messages carry these workarounds, so each one is checked against
 the message of a command it is for.
 

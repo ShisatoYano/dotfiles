@@ -5,6 +5,8 @@ SKILL.md exist (SKILL.md has its own lint); every file under a skill's
 references/ or tasks/ is referred to from some Markdown file; and the nodes of the
 README's flow diagram are the tracked skills and agents, no more and no fewer.
 
+Principles: 原則外
+
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """

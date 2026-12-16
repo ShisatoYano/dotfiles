@@ -2,6 +2,8 @@
 report-git-ops.py (Stop): what gets journaled, that the reported undo command
 really restores the remote, and that each change is reported once.
 
+Principles: 原則4「人間をボトルネックにさせない」
+
 Run from the repository root:
     python3 -m unittest discover -s claude/hooks/tests -v
 """
@@ -161,7 +163,7 @@ class GitOpsJournalTest(JournalCase):
         self.run_bash_between_hooks("git status")
         self.assertEqual(self.stop().returncode, 0)
 
-    def test_pr_from_outside_a_repo_is_reported(self):
+    def test_every_pr_create_form_is_reported_from_outside_a_repo_too(self):
         bindir = os.path.join(self.home, "bin")
         os.makedirs(bindir)
         with open(os.path.join(bindir, "gh"), "w") as f:
@@ -174,17 +176,10 @@ class GitOpsJournalTest(JournalCase):
         report = self.stop().stderr
         self.assertIn("ブランチ作成 feat/pr", report)
         self.assertIn("gh pr close https://github.com/o/r/pull/7", report)
-
-    def test_every_pr_create_form_is_reported(self):
-        bindir = os.path.join(self.home, "bin")
-        os.makedirs(bindir)
-        with open(os.path.join(bindir, "gh"), "w") as f:
-            f.write("#!/bin/sh\necho https://github.com/o/r/pull/8\n")
-        os.chmod(os.path.join(bindir, "gh"), 0o755)
         for form in ("gh pr new --fill", "gh -R o/r pr create --fill", "gh --repo o/r pr new --fill"):
             with self.subTest(form=form):
                 self.run_bash_between_hooks(f"PATH={bindir}:$PATH; {form}")
-                self.assertIn("gh pr close https://github.com/o/r/pull/8", self.stop().stderr)
+                self.assertIn("gh pr close https://github.com/o/r/pull/7", self.stop().stderr)
 
     def test_fails_open(self):
         for args in (["pre"], ["post"], ["bogus"]):

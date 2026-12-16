@@ -1,5 +1,7 @@
 """Tests for block-git-push.py.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Expected verdicts come from the hook's docstring, not from its code. Each case
 runs in a throwaway repo under a temporary HOME, whose ~/dotfiles stands in for
 the dotfiles repo.

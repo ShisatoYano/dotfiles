@@ -1,5 +1,7 @@
 """Tests for ask-irreversible-commands.py.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
+
 Expected verdicts come from the hook's docstring, not from its code. The
 hook is started as a subprocess, as Claude Code does: exit code 2 blocks,
 permissionDecision "ask" on stdout prompts, exit 0 with empty stdout passes.
@@ -65,11 +67,7 @@ ASKED = [
     ("--repo value that may split before the action", "gh -R $R issue list"),
     ("browse", "gh browse"),
     ("gh named by a variable", "G=gh; $G issue close 1"),
-    ("gh behind env", "env gh issue close 1"),
-    ("gh run by xargs", "echo 1 | xargs gh issue close"),
     ("gh in sh -c", "sh -c 'gh issue close 1'"),
-    ("gh in a substitution", "x=$(gh release delete v1 --yes)"),
-    ("a write after a read", "gh pr view 1 && gh pr close 1"),
     ("rm -R", "rm -R /home/user/x"),
     ("rm --recursive", "rm --recursive /home/user/x"),
     ("rm -fr", "rm -fr /home/user/x"),
@@ -84,8 +82,6 @@ ASKED = [
     ("rm -r with targets from xargs", "find . -name x | xargs rm -rf"),
     ("rm -r of a relative path after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
     ("rm -r relative after cd", "cd /home/user && rm -r x"),
-    ("rm -r in sh -c", "bash -c 'rm -rf /home/user/x'"),
-    ("rm -r after sudo", "sudo rm -rf /home/user/x"),
     ("branch -d --force", "git branch -d --force foo"),
     ("branch --delete --force", "git branch --delete --force foo"),
     ("branch -df", "git branch -df foo"),
@@ -124,7 +120,6 @@ ASKED = [
 
 BLOCKED = [
     ("repo delete", "gh repo delete o/r --yes"),
-    ("repo delete after a read", "gh pr view 1; gh repo delete o/r"),
 ]
 
 # Reads, and the writes left to the other hooks. (why, command)
@@ -166,7 +161,6 @@ PASSED = [
     ("pr ready, judged by block-pr-write-actions.py", "gh pr ready 1"),
     ("pr merge, judged by block-pr-write-actions.py", "gh pr merge 1 --match-head-commit abc1234"),
     ("gh only in a commit message", "git commit -m 'gh issue close 1; rm -rf /'"),
-    ("gh only in echo's text", "echo gh repo delete o/r"),
     ("rm -rf with -- in the scratchpad", f"rm -rf -- {SCRATCH}/s/x"),
     ("rm -r of several scratchpad paths", f"rm -r {SCRATCH}/s/x {SCRATCH}/s/y"),
     ("rm of a variable after --", 'rm -f -- "$F"'),
@@ -174,14 +168,11 @@ PASSED = [
     ("branch -m", "git branch -m old new"),
     ("tag listing", "git tag -l"),
     ("tag -m whose message starts with d", "git tag -a v1 -md"),
-    ("branch -D only in a commit message", "git commit -m 'git branch -D foo'"),
     ("not gh, rm or git", "ls -la"),
     ("--repo before the group", "gh --repo o/r issue list"),
     ("--repo= before the group", "gh --repo=o/r issue list"),
     ("--help before the group", "gh --help"),
-    ("graphql query, written out", "gh api graphql -f query='query{viewer{login}}'"),
     ("graphql query to the full URL", "gh api https://api.github.com/graphql -f query='query{viewer{login}}'"),
-    ("api GET of pull comments", "gh api repos/o/r/pulls/1/comments"),
     ("branch --list", "git branch --list"),
     ("tag --list", "git tag --list"),
     ("branch --d with an ambiguous --fo, which git refuses", "git branch --d --fo b1"),

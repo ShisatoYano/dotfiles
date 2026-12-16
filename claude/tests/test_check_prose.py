@@ -1,5 +1,7 @@
 """Tests for claude/scripts/check_prose.py.
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
+
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """

@@ -1,13 +1,18 @@
 """Tests that references to the principles in claude/CLAUDE.md stay in step with it:
 every 原則N「見出し」 in a tracked file under claude/ names the heading
 `### N. 見出し` exactly; nothing names the removed principles/ files, the old
-grouping word or the old principle names; and every script wired in
+grouping word or the old principle names; every script wired in
 claude/settings.json's hooks says which principles it serves (原則N「見出し」)
-or that it serves none (原則外).
+or that it serves none (原則外); and so does a Principles: line in the
+docstring of every test file under claude/tests and claude/hooks/tests.
+
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則3「追加の前に削除ができないかを検討する」
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
+import ast
+import fnmatch
 import json
 import os
 import re
@@ -22,6 +27,10 @@ PRINCIPLE_HEADING = re.compile(r"^### (\d+)\. (.+)$", re.M)
 PRINCIPLE_REF = re.compile(r"原則(\d+)「([^」]*)」")
 NO_PRINCIPLE = "原則外"
 HOOK_SCRIPT = re.compile(r"~/dotfiles/(claude/hooks/[\w.-]+)")
+# Helpers such as hook_runner.py are left out.
+TEST_DIRS = ("tests", "hooks/tests")
+TEST_FILE = "test*.py"
+PRINCIPLES_LINE = "Principles:"
 # The word the removed grouping of principles went by, escaped so this file has none.
 OLD_GROUPING = "\u67f1"
 OLD_DIRECTORY = "principles/"
@@ -114,8 +123,7 @@ def hook_problems(repo: str) -> list[str]:
     for rel in hook_scripts(repo):
         path = os.path.join(repo, rel)
         if not os.path.exists(path):
-            problems.append(f"{rel}: wired in settings.json but does not exist")
-            continue
+            continue  # test_hook_wiring reports a wired script that does not exist.
         with open(path, encoding="utf-8") as f:
             text = f.read()
         if not PRINCIPLE_REF.search(text) and NO_PRINCIPLE not in text:
@@ -123,15 +131,36 @@ def hook_problems(repo: str) -> list[str]:
     return problems
 
 
+def suite_files(repo: str) -> list[str]:
+    return sorted(
+        f"claude/{f}" for f in tracked(repo)
+        if os.path.dirname(f) in TEST_DIRS and fnmatch.fnmatch(os.path.basename(f), TEST_FILE)
+    )
+
+
+def suite_file_problems(repo: str) -> list[str]:
+    """(e) a test file whose docstring has no Principles: line naming 原則N「…」 or 原則外."""
+    problems = []
+    for rel in suite_files(repo):
+        with open(os.path.join(repo, rel), encoding="utf-8") as f:
+            docstring = ast.get_docstring(ast.parse(f.read())) or ""
+        # The docstring only: a test file may hold sample principle lines in its code.
+        lines = [l for l in docstring.splitlines() if l.startswith(PRINCIPLES_LINE)]
+        if not any(PRINCIPLE_REF.search(l) or NO_PRINCIPLE in l for l in lines):
+            problems.append(f"{rel}: has no {PRINCIPLES_LINE} line with 原則N「…」 or {NO_PRINCIPLE} in its docstring")
+    return problems
+
+
 def all_problems(repo: str) -> list[str]:
-    return reference_problems(repo) + leftover_problems(repo) + hook_problems(repo)
+    return reference_problems(repo) + leftover_problems(repo) + hook_problems(repo) + suite_file_problems(repo)
 
 
 class PrincipleRefsTest(unittest.TestCase):
     def test_current_tree_passes(self):
-        # No headings or hooks would mean the parsing broke, not that every file is clean.
+        # No headings, hooks or test files would mean the parsing broke, not that every file is clean.
         self.assertGreater(len(principles(REPO)), 0)
         self.assertGreater(len(hook_scripts(REPO)), 0)
+        self.assertGreater(len(suite_files(REPO)), 0)
         self.assertEqual(all_problems(REPO), [])
 
     SETTINGS = json.dumps({"hooks": {
@@ -147,6 +176,9 @@ class PrincipleRefsTest(unittest.TestCase):
         "claude/hooks/guard.py": '"""Guard.\n\nPrinciples: 原則2「仕組みで防ぐ」, 原則1「証拠を出す」\n"""\n',
         "claude/hooks/tab.sh": "#!/usr/bin/env bash\n# Principles: 原則外\n",
         "claude/guides/style.md": "CLAUDE.mdの原則1「証拠を出す」に従う。\n",
+        "claude/tests/test_style.py": '"""Style.\n\nPrinciples: 原則2「仕組みで防ぐ」\n"""\n',
+        "claude/hooks/tests/test_guard.py": '"""Guard tests.\n\nPrinciples: 原則外\n"""\n',
+        "claude/hooks/tests/runner.py": '"""A helper the hook tests import."""\n',
     }
 
     def run_sample(self, change=None):
@@ -175,7 +207,10 @@ class PrincipleRefsTest(unittest.TestCase):
             ("(c) an old principle name", {guide: "Follow subtract-before-you-add.\n"}, "old principle subtract-before-you-add"),
             ("(d) a Python hook without a principle line", {"claude/hooks/guard.py": '"""Guard."""\n'}, "claude/hooks/guard.py: has no"),
             ("(d) a shell hook without a principle line", {"claude/hooks/tab.sh": "#!/usr/bin/env bash\n"}, "claude/hooks/tab.sh: has no"),
-            ("(d) a wired hook that does not exist", {"claude/settings.json": self.SETTINGS.replace("guard.py", "gone.py")}, "gone.py: wired in settings.json"),
+            ("(e) a test without a principle line", {"claude/tests/test_style.py": '"""Style."""\n'}, "claude/tests/test_style.py: has no"),
+            ("(e) a hook test without a principle line", {"claude/hooks/tests/test_guard.py": '"""Guard tests."""\n'}, "claude/hooks/tests/test_guard.py: has no"),
+            ("(e) a principle line outside the docstring",
+             {"claude/tests/test_style.py": '"""Style."""\nLINE = "Principles: 原則外"\n'}, "claude/tests/test_style.py: has no"),
         ]
         for label, change, expected in cases:
             with self.subTest(label):

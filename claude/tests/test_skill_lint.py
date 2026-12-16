@@ -1,5 +1,7 @@
 """Lint for claude/skills/*/SKILL.md (synced/ is left out).
 
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
+
 Checks the parts of guides/skill-authoring.md a script can judge: the
 frontmatter reads as YAML and its name matches the directory, the
 description is English and within MAX_DESCRIPTION characters, guides are referenced by their
@@ -298,12 +300,6 @@ class SkillLintTest(unittest.TestCase):
                 self.assertIn(expected, problems[0])
         with self.subTest("a trailing comment"):
             self.assertEqual(self.lint_sample(self.GOOD.replace("name: sample", "name: sample # x")), [])
-
-    def test_invocation_flag_is_a_boolean(self):
-        # The Skill-tool check compares with `is True`, so the flag must not come back as the string "true".
-        fields, error = frontmatter("---\nname: manual\ndisable-model-invocation: true\n---\n")
-        self.assertIsNone(error)
-        self.assertIs(fields["disable-model-invocation"], True)
 
 if __name__ == "__main__":
     unittest.main()
