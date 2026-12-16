@@ -78,6 +78,7 @@ flowchart LR
 2. リポジトリ直下でテストを流す。`claude/tests/lint/` の `test_layout.py` は置き場所の表と図のノードを、`test_readme_refs.py` は図の矢印と、参照の向きの表の「参照してよいもの」を、実物と照らす。ほかに次も確かめる
    - `test_irreversible_operations.py`(`claude/tests/hooks/`): `CLAUDE.md` の原則4「人間をボトルネックにさせない」にある「やり直せない操作」を、配線した hook が止めること。一覧に項目を足したら、このテストに実例か、止めない理由を足す
    - `test_skill_lint.py`: SKILL.md が `~/dotfiles/claude/guides/skill-authoring.md` の型のうち、機械で判定できるものを満たすこと
+   - `test_layout.py`: `references/`・`tasks/`・`guides/`・`scripts/` に、どこからも参照されないファイルが無いこと。テストと `settings.json` の `permissions` は参照に数えない
 
    ```bash
    python3 -m unittest discover -s claude/tests
