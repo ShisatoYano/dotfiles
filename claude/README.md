@@ -59,7 +59,7 @@ flowchart LR
 ### 変えたあと
 
 1. 置き場所を足す・消したときは「置き場所」の表を直す。スキルかエージェントを足す・消したときは「スキル間の流れ」の図も直す
-2. リポジトリ直下でテストを流す。`claude/tests/lint/test_layout.py` は、置き場所の表と図のノードが実物と合っているかを確かめる
+2. リポジトリ直下でテストを流す。`claude/tests/lint/` の `test_layout.py` は置き場所の表と図のノードを、`test_readme_refs.py` は図の矢印と、参照の向きの表の「参照してよいもの」を、実物と照らす
 
    ```bash
    python3 -m unittest discover -s claude/tests
