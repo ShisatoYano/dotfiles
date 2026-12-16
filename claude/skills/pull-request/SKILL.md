@@ -1,11 +1,11 @@
 ---
 name: pull-request
-description: Use when your own change goes out as a PR ("PR出して", "PRにして"), to decide how to split it and what evidence to show before the plan is agreed, create it as a draft with images, watch CI and ask before marking it ready. Reviewing someone else's PR is `task-workflow`.
+description: Use when your own change goes out as a PR ("PR出して", "PRにして"), to settle its split and evidence before the plan is agreed, create the draft, watch CI and ask before marking it ready, or when that PR gets review comments ("指摘に対応して"). Reviewing someone else's PR is `task-workflow`.
 ---
 
 # Pull Request
 
-自分の変更を PR で出す。分け方と載せる証拠を開始前の合意で決め、ドラフトで作り、CI を確かめ、オープンしてよいかをユーザーに確かめる。
+自分の変更を PR で出す。分け方と載せる証拠を開始前の合意で決め、ドラフトで作り、CI を確かめ、オープンしてよいかをユーザーに確かめる。届いた指摘には、確かめて合意してから対応する。
 
 ## 合意の前に決めること
 
@@ -19,15 +19,14 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 
 ## 作成
 
-1. 自分の PR への指摘を直したときは、新しい PR を作らず、同じブランチにコミットを足す
-2. 変更がコミットされていることを確かめる
-3. 本文はテンプレートがあれば、コメントに書かれた必須事項も含めて従う。無ければ`## Why`・`## What changed`・`## Scope`(対象の範囲と対象外にしたもの)・`## Tradeoffs`(採らなかった案のうち、書かないとレビュアーが尋ねてくるものだけ)・`## Blast Radius`・`## Verification`をこの順に下書きし、書くことの無い見出しは省く。レビュアーが1分で読める長さ(目安40行未満)にする
-4. どちらの場合も、`notion-task-workflow`の`references/task-sources.md`の「PR本文に入れるリンク」を入れる
-5. `## Verification`(テンプレートなら確認結果の欄)には、テストの意図の表の行ごとに、無ければ完了条件ごとに、実行したコマンド・証拠・判定を書く。テスト結果は CI の結果だけで数えない。合意した証拠を判断基準と並べて載せ、図を見て判断したなら判断に使った図(ベースラインと重ねたものがあればそれ)も載せる
-6. 図なしと合意したなら、本文に`<!-- no-figure: <理由> -->`を書く(`ask-pr-evidence.py`が、画像もこの宣言も無い`gh pr create`で確認を挟むため)。図が多い・ログや表が長いときは、本文には判断に要るものだけを載せ、残りは PR コメントに置いて本文から参照する
-7. 画像は作成の前に`references/github-image-upload.md`で URL にして本文に入れる(作成時のチェックで落ちないため)
-8. push し、`gh pr create --draft --body-file <file>`でドラフトの PR を作る。ドラフトの作成はユーザーに確認せずに行う。積んだ PR は`references/pr-split.md`の「積んだ PR の出し方」に従う
-9. 作った PR の URL とタイトル・本文をそのまま報告し、貼った画像のパスと見出しを添える
+1. 変更がコミットされていることを確かめる
+2. 本文はテンプレートがあれば、コメントに書かれた必須事項も含めて従う。無ければ`## Why`・`## What changed`・`## Scope`(対象の範囲と対象外にしたもの)・`## Tradeoffs`(採らなかった案のうち、書かないとレビュアーが尋ねてくるものだけ)・`## Blast Radius`・`## Verification`をこの順に下書きし、書くことの無い見出しは省く。レビュアーが1分で読める長さ(目安40行未満)にする
+3. どちらの場合も、`notion-task-workflow`の`references/task-sources.md`の「PR本文に入れるリンク」を入れる
+4. `## Verification`(テンプレートなら確認結果の欄)には、テストの意図の表の行ごとに、無ければ完了条件ごとに、実行したコマンド・証拠・判定を書く。テスト結果は CI の結果だけで数えない。合意した証拠を判断基準と並べて載せ、図を見て判断したなら判断に使った図(ベースラインと重ねたものがあればそれ)も載せる
+5. 図なしと合意したなら、本文に`<!-- no-figure: <理由> -->`を書く(`ask-pr-evidence.py`が、画像もこの宣言も無い`gh pr create`で確認を挟むため)。図が多い・ログや表が長いときは、本文には判断に要るものだけを載せ、残りは PR コメントに置いて本文から参照する
+6. 画像は作成の前に`references/github-image-upload.md`で URL にして本文に入れる(作成時のチェックで落ちないため)
+7. push し、`gh pr create --draft --body-file <file>`でドラフトの PR を作る。ドラフトの作成はユーザーに確認せずに行う。積んだ PR は`references/pr-split.md`の「積んだ PR の出し方」に従う
+8. 作った PR の URL とタイトル・本文をそのまま報告し、貼った画像のパスと見出しを添える
 
 ## CI とオープン
 
@@ -36,9 +35,22 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 3. CI が Green になり、やるべきことが一通り終わったら、`gh pr ready <番号>`を実行する(オープンした時点でレビュー依頼が届きうるため)
 4. 出どころが`notion`なら、すべての PR の CI が Green になってから`notion-task-workflow`の「タスク完了」で完了にする
 
+## 指摘への対応
+
+どの返信でも、指摘はコードへのものとして受け取り、言い訳や反論の口調にしない。一方で、納得できない指摘に合わせて直すこともしない。
+
+1. 集める: 未解決の指摘を、インライン(解決済みかは`gh api graphql`の`reviewThreads`の`isResolved`で分かる)・レビュー本文・会話コメントからすべて集め、PR の概要と一緒に一覧で示す。概要に書くことと、添付の取り方・開き方は`task-workflow`の`tasks/PRレビュー.md`に従う
+2. 確かめる: 指摘をそのまま受け入れず、コードや仕様と照らして、1件ごとに次のどれかに分ける
+   - 直す: 返信には、何をどう直したかと、そのコミットを書く
+   - 直さない: 返信には、実装の意図や背景と、直さない根拠を書く
+   - 意図が分からない: 推測で直さない。返信には、自分の理解と確かめたい点を書く
+3. 合意する: 分類と理由をユーザーに見せ、承認を得てから直す。実装の意図や背景がコードや記録から分からなければ、推測で書かずユーザーに聞く。直すときは新しい PR を作らず、同じブランチにコミットを足す。進め方は`task-workflow`の「作業」からに従う
+4. 返信する: 直したものがあれば、そのレビューが通ってから push する(返信に書くコミットを相手が見られるようにするため)。返信の下書きをユーザーに見せ、承認を得てから送る
+
 ## 返すもの
 
 - PR の URL・タイトル・本文と、貼った画像のパスと見出し
 - 分けたなら PR の一覧(マージする順)と依存関係
 - CI の結果(無ければその旨)
 - オープンの確認の結果
+- 指摘に対応したなら、指摘ごとの分類・理由と返信
