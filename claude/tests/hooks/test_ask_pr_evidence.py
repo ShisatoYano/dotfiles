@@ -94,17 +94,16 @@ class AskPrEvidenceTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "pass")
 
-    def test_message_points_at_steps_that_exist(self):
-        # The message sends Claude to the pull-request skill's steps; a renamed section or step would strand it.
+    def test_message_points_at_a_section_that_exists(self):
+        # The message sends Claude to the pull-request skill's section; a renamed section would strand it.
         r = run_hook_process(HOOK, bash("gh pr create --draft --title t --body x", self.home), self.home)
         reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-        m = re.search(r"`([a-z-]+)` スキルの「([^」]+)」の(\d+)〜(\d+)", reason)
+        m = re.search(r"`([a-z-]+)` スキルの「([^」]+)」", reason)
         self.assertIsNotNone(m, reason)
-        skill, section, first, last = m.group(1), m.group(2), int(m.group(3)), int(m.group(4))
+        skill, section = m.group(1), m.group(2)
         with open(os.path.join(HOOKS_DIR, os.pardir, "skills", skill, "SKILL.md"), encoding="utf-8") as f:
             text = f.read()
         self.assertIn(f"\n## {section}\n", text)
         body = text.split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
-        steps = [int(n) for n in re.findall(r"^(\d+)\. ", body, re.M)]
-        self.assertTrue(set(range(first, last + 1)) <= set(steps), steps)
         self.assertIn("no-figure", body)
+        self.assertIn("github-image-upload.md", body)
