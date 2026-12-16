@@ -9,7 +9,7 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 | `CLAUDE.md` | 全プロジェクト共通の指示、目的・原則・ルール、運用、応答スタイル | 手順 | 毎セッション自動で読まれる(`~/.claude/CLAUDE.md` へリンク) |
 | `guides/` | 複数のスキルにまたがる種類別の規定。その種類のものを書く・操作するときの具体(SKILL.md の書き方) | 原則の書き直し、`claude/` 全体の強制手段の一覧 | 自動では読まれない。`CLAUDE.md`・SKILL.md から `~/dotfiles/claude/guides/` の絶対パスで参照する |
 | `skills/<名前>/SKILL.md` | 手順(いつ・何をするか) | 増減する観点・判定基準 | 利用者が `/名前` で、またはSkillツールで呼ぶ(`~/.claude/skills` へリンク) |
-| `skills/<名前>/references/` | そのスキルの手順だけの具体(書式、ブリーフ、判定表、外部サービスの操作) | 原則の書き直し | SKILL.md から参照する。他のスキルからは持ち主のパスで指す |
+| `skills/<名前>/references/` | そのスキルの手順だけの具体(書式、ブリーフ、判定表、外部サービスの操作) | 原則の書き直し | SKILL.md から参照する。他のスキルからは「参照の向き」の書き方で指す |
 | `skills/<名前>/tasks/` | 入口のスキル(`task-workflow`)が振り分ける、カテゴリごとの固有の手順と返すもの | カテゴリに共通の流れ | SKILL.md からファイル名で振り分け、作業役には絶対パスで渡す |
 | `skills/synced/`・`skills/.trash/` | claude.ai から同期されるスキルと、Claude Code の退避先(どちらも `.gitignore` 済み) | 手で書くスキル | Claude Code が置く |
 | `agents/<名前>.md` | サブエージェントの定義(作業役 `worker`、レビュー役 `reviewer`)。役割、使えるツール、決まり、返すもの | 呼び出し側の手順 | Agentツールの `subagent_type` で起動する(`~/.claude/agents` へリンク) |
@@ -21,7 +21,7 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 
 ### スキル間の流れ
 
-矢印は呼び出し(相手の節を使う)。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
+矢印は、スキル・エージェントが本文で相手のスキル・節・ファイル・エージェントを使うこと。description と、相手を主語にした線引きの文(「`task-workflow`が行う」)は矢印にしない。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
 
 ```mermaid
 flowchart LR
@@ -35,6 +35,9 @@ flowchart LR
   tw -->|"分け方・載せる証拠、作成・CI・オープン"| pr["pull-request"]
   tw -->|"書き終えたら (文書作成・調査のカテゴリ)"| wc["writing-check"]
   pr -->|"PR本文に入れるリンク、完了"| notion
+  pr -->|"CI の失敗を直す「修正」"| tw
+  notion -->|"進捗の記録の書き方"| pickup
+  pickup -->|"全体のレビューのやり直し"| reviewer
 ```
 
 ## 設定を変えるとき
@@ -45,15 +48,18 @@ flowchart LR
 | --- | --- | --- | --- |
 | `CLAUDE.md` | guides、スキル、スキルの `references/` | スキルは名前、guides と `references/` は絶対パス | |
 | `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
-| `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、`CLAUDE.md`、hook、`scripts/` | 他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。`CLAUDE.md` は絶対パス、hook はファイル名 | |
-| `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として) | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える | 文書の手順を hook の中に書き写すこと |
+| `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、エージェント、`CLAUDE.md`、hook、`scripts/` | guides と `scripts/` は絶対パス、他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。エージェントは名前、`CLAUDE.md` は絶対パスか原則N「見出し」、hook はファイル名 | |
+| `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として)、他の hook | スキルは名前、guides とスキルのファイルは絶対パス、`CLAUDE.md` は節名を添える、他の hook はファイル名 | 文書の手順を hook の中に書き写すこと |
+| `agents/` | 他のエージェント、`scripts/` | エージェントは名前、`scripts/` は絶対パス | |
+| `scripts/` | スキルのファイル | リポジトリ直下からのパス | |
+| `settings.json`・`statusline-command.sh` | hook、`scripts/` | `settings.json` は絶対パス、`statusline-command.sh` はファイル名 | |
 
 - サブエージェントに読ませるファイルは、委譲先がそのまま開けるように、スキルのファイルでも絶対パスで書く
 
 ### 変えたあと
 
 1. 置き場所を足す・消したときは「置き場所」の表を直す。スキルかエージェントを足す・消したときは「スキル間の流れ」の図も直す
-2. リポジトリ直下でテストを流す。`claude/tests/lint/test_layout.py` は、表と図が実物と合っているかも確かめる
+2. リポジトリ直下でテストを流す。`claude/tests/lint/test_layout.py` は、置き場所の表と図のノードが実物と合っているかを確かめる
 
    ```bash
    python3 -m unittest discover -s claude/tests
