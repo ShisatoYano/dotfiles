@@ -13,9 +13,12 @@ Saved: changed tracked files, staged content and untracked files of the
 repositories that hold the cwd or an existing path named in the command, and
 of the submodules and nested repositories inside them. Tracked files come
 first, in every repository, so that they stay saved when the untracked ones
-fail or run out of time. Ignored files are not saved, nor untracked ones over
-MAX_UNTRACKED_BYTES; of the rest, the smallest are, up to
-MAX_UNTRACKED_TOTAL_BYTES per repository.
+fail or run out of time. The exception is a nested repository in an untracked
+folder that neither the cwd nor the command leads to: it is only found by
+listing the untracked files of the one around it, so when that fails or runs
+out of time, nothing of it is saved. Ignored files are not saved, nor
+untracked ones over MAX_UNTRACKED_BYTES; of the rest, the smallest are, up to
+MAX_UNTRACKED_TOTAL_BYTES and MAX_UNTRACKED_FILES per repository.
 
 Layout: STATE_DIR/<day>/<repository>/ holds one <id>.json per backup, the git
 objects they share and an index of the untracked files last saved, by which
@@ -53,6 +56,8 @@ RESTORE_COMMAND = "python3 ~/dotfiles/claude/scripts/restore_uncommitted.py"
 RETENTION_DAYS = 30
 MAX_UNTRACKED_BYTES = 50 * 1024 * 1024
 MAX_UNTRACKED_TOTAL_BYTES = 100 * 1024 * 1024
+# Many small files take longer than their size suggests: 80,000 of 1 KB don't fit in TIME_LIMIT.
+MAX_UNTRACKED_FILES = 20_000
 MAX_STATE_BYTES = 5 * 1024 ** 3
 # A scratch folder this old was left by a hook that was killed: none runs longer than its timeout in settings.json.
 ABANDONED_SECONDS = 3600
@@ -211,12 +216,12 @@ def list_untracked(root: str, env: dict) -> tuple[list[str], list[str], list[str
         else:
             sizes.append((info.st_size, path))
     chosen, over, total = [], [], 0
-    for size, path in sorted(sizes):
+    for count, (size, path) in enumerate(sorted(sizes), 1):
         total += size
-        if total <= MAX_UNTRACKED_TOTAL_BYTES:
+        if total <= MAX_UNTRACKED_TOTAL_BYTES and count <= MAX_UNTRACKED_FILES:
             chosen.append(path)
         else:
-            over.append(f"{path} (未追跡ファイルの合計{MAX_UNTRACKED_TOTAL_BYTES >> 20}MBの枠に入らない)")
+            over.append(f"{path} (未追跡ファイルの合計{MAX_UNTRACKED_TOTAL_BYTES >> 20}MB・{MAX_UNTRACKED_FILES}件の枠に入らない)")
     return chosen, errors + too_big + over[::-1], nested
 
 
@@ -263,9 +268,9 @@ def store_blobs(root: str, blobs: set[str], store: str, env: dict) -> None:
 class Backup:
     """The backup of one repository, in two steps, so that every repository's tracked files come before any untracked ones."""
 
-    def __init__(self, root: str, command: str, on_nested: Callable[[str], None]):
+    def __init__(self, root: str, command: str, on_repository_found: Callable[[str], None]):
         self.root, self.command = root, command
-        self.on_nested = on_nested  # called with each repository inside root, as soon as it is found
+        self.on_repository_found = on_repository_found
         self.tracked_saved = False
         self.id = None
         self.scratch = None
@@ -331,7 +336,7 @@ class Backup:
     def report_nested(self, paths: list[str]) -> None:
         for path in paths:
             if os.path.lexists(os.path.join(self.root, path, ".git")):
-                self.on_nested(os.path.realpath(os.path.join(self.root, path)))
+                self.on_repository_found(os.path.realpath(os.path.join(self.root, path)))
 
     def in_last(self, part: str, files: list[list[str]]) -> bool:
         """Whether the last backup has the files, maybe among others. A deleted one has no content to compare."""

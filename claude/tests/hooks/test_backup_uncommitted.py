@@ -80,6 +80,14 @@ class BackupCase(unittest.TestCase):
         self.assertEqual(list(shown), ["systemMessage"])  # no permission decision
         return shown["systemMessage"]
 
+    def hook_with(self, constant: str, value: str):
+        """Run a copy of the hook in which the constant has that value."""
+        changed = os.path.join(self.home, "changed_hook.py")
+        with open(HOOK, encoding="utf-8") as f:
+            write(changed, re.sub(rf"^{constant} = .*$", f"{constant} = {value}", f.read(), flags=re.M))
+        self.env["PYTHONPATH"] = HOOKS_DIR
+        return mock.patch(f"{__name__}.HOOK", changed)
+
     def replace_git(self, words: str, action: str) -> None:
         """Make the hook's git run the shell action when its arguments contain the words."""
         shim = os.path.join(self.home, "bin", "git")
@@ -322,15 +330,23 @@ class PartlySavedTest(BackupCase):
         self.assertEqual(sorted(self.saved()), ["worktree/file.txt", "worktree/fits.bin"])
         self.assertIn("big.bin", self.restore(self.records()[-1]["id"]).stdout)
 
-
     def test_untracked_files_are_saved_smallest_first_up_to_100_mb(self):
         write(f"{self.repo}/file.txt", "edited\n")
         for name, size in (("a.bin", 45 * MB), ("b.bin", 40 * MB), ("c.bin", 46 * MB), ("z.bin", 15 * MB)):
             write_sparse(f"{self.repo}/{name}", size)
         message = self.back_up()
-        self.assertIn("c.bin (未追跡ファイルの合計100MBの枠に入らない)", message)
+        self.assertIn("c.bin (未追跡ファイルの合計100MB・20000件の枠に入らない)", message)
         self.assertNotIn("a.bin", message)
         self.assertEqual(sorted(self.saved()), [f"worktree/{n}" for n in ("a.bin", "b.bin", "file.txt", "z.bin")])
+
+    def test_untracked_files_are_saved_smallest_first_up_to_the_number_allowed(self):
+        write(f"{self.repo}/file.txt", "edited\n")
+        for name, size in (("a.txt", 3), ("b.txt", 1), ("c.txt", 4), ("d.txt", 2)):
+            write(f"{self.repo}/{name}", "x" * size)
+        with self.hook_with("MAX_UNTRACKED_FILES", "2"):
+            message = self.back_up()
+        self.assertEqual(sorted(self.saved()), [f"worktree/{n}" for n in ("b.txt", "d.txt", "file.txt")])
+        self.assertIn("c.txt (未追跡ファイルの合計100MB・2件の枠に入らない), a.txt (", message)
 
     def test_a_file_out_of_the_index_but_in_the_folder_is_saved_once(self):
         git(self.repo, "rm", "-q", "--cached", "file.txt")
@@ -373,12 +389,8 @@ class UntrackedLastTest(BackupCase):
             self.assertEqual(self.saved(root), {**self.tracked, "worktree/new.txt": b"untracked\n"})
 
     def test_tracked_changes_stay_saved_when_the_time_is_up(self):
-        hurried = os.path.join(self.home, "hurried.py")
-        with open(HOOK, encoding="utf-8") as f:
-            write(hurried, re.sub(r"^TIME_LIMIT = .*$", "TIME_LIMIT = 2.0", f.read(), flags=re.M))
-        self.env["PYTHONPATH"] = HOOKS_DIR
         self.replace_git("ls-files -o", "exec sleep 20")
-        with mock.patch(f"{__name__}.HOOK", hurried):
+        with self.hook_with("TIME_LIMIT", "2.0"):
             message = self.back_up()
         for root in (self.repo, self.sub):
             self.assertIn(f"{root}: 未追跡ファイルの退避に失敗: 2秒で終わらなかった", message)
