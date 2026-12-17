@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from .hook_runner import HOOKS_DIR, bash, git, hook_path, make_repo
 
@@ -24,12 +25,24 @@ HOOK = hook_path("backup-uncommitted.py", "BACKUP_UNCOMMITTED_HOOK")
 RESTORE = os.path.join(HOOKS_DIR, os.pardir, "scripts", "restore_uncommitted.py")
 SETTINGS = os.path.join(HOOKS_DIR, os.pardir, "settings.json")
 MB = 1024 * 1024
+GB = 1024 * MB
 
 
 def write(path: str, text: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
+
+
+def write_sparse(path: str, size: int) -> None:
+    """A file of that size that takes no room on the disk."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.truncate(size)
+
+
+def day(age: int) -> str:
+    return time.strftime("%Y%m%d", time.localtime(time.time() - age * 86400))
 
 
 def read_all(folder: str) -> dict[str, bytes]:
@@ -66,6 +79,21 @@ class BackupCase(unittest.TestCase):
         shown = json.loads(r.stdout)
         self.assertEqual(list(shown), ["systemMessage"])  # no permission decision
         return shown["systemMessage"]
+
+    def hook_with(self, constant: str, value: str):
+        """Run a copy of the hook in which the constant has that value."""
+        changed = os.path.join(self.home, "changed_hook.py")
+        with open(HOOK, encoding="utf-8") as f:
+            write(changed, re.sub(rf"^{constant} = .*$", f"{constant} = {value}", f.read(), flags=re.M))
+        self.env["PYTHONPATH"] = HOOKS_DIR
+        return mock.patch(f"{__name__}.HOOK", changed)
+
+    def replace_git(self, words: str, action: str) -> None:
+        """Make the hook's git run the shell action when its arguments contain the words."""
+        shim = os.path.join(self.home, "bin", "git")
+        write(shim, f'#!/bin/sh\ncase " $* " in *" {words} "*) {action};; esac\nexec {shutil.which("git")} "$@"\n')
+        os.chmod(shim, 0o755)
+        self.env["PATH"] = f"{os.path.dirname(shim)}:{os.environ['PATH']}"
 
     def restore(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, RESTORE, *args], capture_output=True, text=True, timeout=30, env=self.env)
@@ -302,8 +330,82 @@ class PartlySavedTest(BackupCase):
         self.assertEqual(sorted(self.saved()), ["worktree/file.txt", "worktree/fits.bin"])
         self.assertIn("big.bin", self.restore(self.records()[-1]["id"]).stdout)
 
+    def test_untracked_files_are_saved_smallest_first_up_to_100_mb(self):
+        write(f"{self.repo}/file.txt", "edited\n")
+        for name, size in (("a.bin", 45 * MB), ("b.bin", 40 * MB), ("c.bin", 46 * MB), ("z.bin", 15 * MB)):
+            write_sparse(f"{self.repo}/{name}", size)
+        message = self.back_up()
+        self.assertIn("c.bin (未追跡ファイルの合計100MB・20000件の枠に入らない)", message)
+        self.assertNotIn("a.bin", message)
+        self.assertEqual(sorted(self.saved()), [f"worktree/{n}" for n in ("a.bin", "b.bin", "file.txt", "z.bin")])
+
+    def test_untracked_files_are_saved_smallest_first_up_to_the_number_allowed(self):
+        write(f"{self.repo}/file.txt", "edited\n")
+        for name, size in (("a.txt", 3), ("b.txt", 1), ("c.txt", 4), ("d.txt", 2)):
+            write(f"{self.repo}/{name}", "x" * size)
+        with self.hook_with("MAX_UNTRACKED_FILES", "2"):
+            message = self.back_up()
+        self.assertEqual(sorted(self.saved()), [f"worktree/{n}" for n in ("b.txt", "d.txt", "file.txt")])
+        self.assertIn("c.txt (未追跡ファイルの合計100MB・2件の枠に入らない), a.txt (", message)
+
+    def test_a_file_out_of_the_index_but_in_the_folder_is_saved_once(self):
+        git(self.repo, "rm", "-q", "--cached", "file.txt")
+        write(f"{self.repo}/file.txt", "edited\n")
+        for _ in range(2):
+            self.assertEqual(self.back_up(), "")
+        self.assertEqual(self.saved(), {"worktree/file.txt": b"edited\n"})
+        self.assertEqual(len(self.records()), 1)
+
+
+class UntrackedLastTest(BackupCase):
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", make_repo(f"{self.home}/source"), "sub")
+        git(self.repo, "commit", "-qm", "sub")
+        self.sub = f"{self.repo}/sub"
+        for root in (self.repo, self.sub):
+            write(f"{root}/staged.txt", "staged\n")
+            git(root, "add", "staged.txt")
+            write(f"{root}/file.txt", "edited\n")
+            write(f"{root}/new.txt", "untracked\n")
+        self.tracked = {"worktree/file.txt": b"edited\n", "worktree/staged.txt": b"staged\n"}
+
+    def test_tracked_changes_stay_saved_when_the_untracked_files_fail(self):
+        for words in ("ls-files -o", "update-index --add"):
+            with self.subTest(words):
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.replace_git(words, "echo broken >&2; exit 1")
+                message = self.back_up(session=words)
+                for root in (self.repo, self.sub):
+                    self.assertRegex(message, f"{root}: 未追跡ファイルの退避に失敗: .*broken")
+                    self.assertEqual(self.saved(root), self.tracked)
+                    self.assertIn("未追跡ファイル", self.restore(self.records(root)[-1]["id"]).stdout)
+                self.back_up()
+                self.assertEqual(len(self.records()), 1)  # no copy of it on every call
+
+        self.env["PATH"] = os.environ["PATH"]
+        self.assertEqual(self.back_up(), "")
+        for root in (self.repo, self.sub):
+            self.assertEqual(self.saved(root), {**self.tracked, "worktree/new.txt": b"untracked\n"})
+
+    def test_tracked_changes_stay_saved_when_the_time_is_up(self):
+        self.replace_git("ls-files -o", "exec sleep 20")
+        with self.hook_with("TIME_LIMIT", "2.0"):
+            message = self.back_up()
+        for root in (self.repo, self.sub):
+            self.assertIn(f"{root}: 未追跡ファイルの退避に失敗: 2秒で終わらなかった", message)
+            self.assertEqual(self.saved(root), self.tracked)
+        self.assertEqual(glob.glob(f"{self.state}/tmp-*"), [])
+
 
 class FailureTest(BackupCase):
+    @unittest.skipIf(os.getuid() == 0, "root reads every file")
+    def test_a_warning_is_not_repeated_for_a_different_number_of_files(self):
+        for i in range(8):
+            write(f"{self.repo}/{i}.txt", "x\n")
+            os.chmod(f"{self.repo}/{i}.txt", 0)
+            self.assertEqual(" ほか" in self.back_up(session="s"), i == 5, i)
+
     @unittest.skipIf(os.getuid() == 0, "root writes everywhere")
     def test_an_unwritable_store_is_reported_once_per_session(self):
         write(f"{self.repo}/file.txt", "edited\n")
@@ -374,11 +476,67 @@ class StoreTest(BackupCase):
         write(f"{self.repo}/file.txt", "edited\n")
         self.back_up()
         [today] = os.listdir(self.state)
-        day = {age: time.strftime("%Y%m%d", time.localtime(time.time() - age * 86400)) for age in (29, 31)}
-        for name in day.values():
-            shutil.copytree(f"{self.state}/{today}", f"{self.state}/{name}")
+        for age in (29, 31):
+            shutil.copytree(f"{self.state}/{today}", f"{self.state}/{day(age)}")
         self.back_up()
-        self.assertEqual(sorted(os.listdir(self.state)), [day[29], today])
+        self.assertEqual(sorted(os.listdir(self.state)), [day(29), today])
+
+    def test_the_oldest_days_are_deleted_over_5_gb(self):
+        write(f"{self.repo}/file.txt", "edited\n")
+        self.back_up()
+        # Only an old day has the change: it must be saved anew, not found there and then deleted.
+        os.rename(f"{self.state}/{day(0)}", f"{self.state}/{day(4)}")
+        for age, size in ((4, 2 * GB), (3, 1 * GB), (2, 2 * GB), (0, 2 * GB)):
+            write_sparse(f"{self.state}/{day(age)}/other/objects/pack/x.pack", size)
+        self.assertEqual(self.back_up(), "")
+        self.assertEqual(sorted(os.listdir(self.state)), [day(3), day(2), day(0)])
+        self.assertEqual(self.saved(), {"worktree/file.txt": b"edited\n"})
+
+    def test_today_over_5_gb_stops_only_the_untracked_files(self):
+        write_sparse(f"{self.state}/{day(1)}/other/objects/pack/x.pack", 1)
+        write_sparse(f"{self.state}/{day(0)}/other/objects/pack/x.pack", 5 * GB + 1)
+        write(f"{self.repo}/file.txt", "edited\n")
+        self.assertEqual(self.back_up(), "")
+        write(f"{self.repo}/file.txt", "edited again\n")
+        write(f"{self.repo}/new.txt", "untracked\n")
+        self.assertIn("今日の退避だけで保存先の上限5GBを超えた", self.back_up())
+        self.assertEqual(os.listdir(self.state), [day(0)])
+        self.assertEqual(self.saved(), {"worktree/file.txt": b"edited again\n"})
+
+    def test_what_a_killed_hook_left_is_deleted(self):
+        for name, age in (("tmp-killed", 3700), ("tmp-running", 60)):
+            write(f"{self.state}/{name}/index", "x")
+            os.utime(f"{self.state}/{name}", (time.time() - age,) * 2)
+        self.back_up()
+        self.assertEqual(os.listdir(self.state), ["tmp-running"])
+
+    def test_untracked_files_are_followed_from_one_backup_to_the_next(self):
+        # The index kept from the last backup must not hide an edit, nor stand for a file it no longer saves.
+        git(self.repo, "config", "core.ignoreStat", "true")
+        names = ("edited", "gone", "tracked", "folder", "back", "same")
+        for name in names:
+            write(f"{self.repo}/{name}", f"one {name}\n")
+        self.back_up()
+        os.rename(f"{self.state}/{day(0)}", f"{self.state}/{day(1)}")
+        write(f"{self.repo}/edited", "two\n")
+        for name in ("gone", "folder"):
+            os.remove(f"{self.repo}/{name}")
+        write(f"{self.repo}/folder/inner", "two\n")
+        write(f"{self.repo}/.git/info/exclude", "back\n")
+        git(self.repo, "add", "tracked")
+        self.assertEqual(self.back_up(), "")
+        self.assertNotIn("worktree/back", self.saved())
+        write(f"{self.repo}/.git/info/exclude", "")
+        shutil.rmtree(f"{self.state}/{day(1)}")
+        self.assertEqual(self.back_up(), "")
+        self.assertEqual(self.saved(), {"worktree/edited": b"two\n", "worktree/folder/inner": b"two\n",
+                                        **{f"worktree/{n}": f"one {n}\n".encode() for n in ("tracked", "back", "same")}})
+
+    def test_many_files(self):
+        for i in range(150):
+            write(f"{self.repo}/new{i}.txt", f"{i}\n")
+        self.assertEqual(self.back_up(), "")
+        self.assertEqual(self.saved(), {f"worktree/new{i}.txt": f"{i}\n".encode() for i in range(150)})
 
     def test_a_change_older_than_30_days_is_saved_anew(self):
         write(f"{self.repo}/file.txt", "edited\n")
