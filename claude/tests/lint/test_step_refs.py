@@ -3,7 +3,7 @@
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
 A step's number moves when a step is added above it, and a reference such
-as `pull-request`の「作成」の7 or 3に戻る then points at another step without any error.
+as "`pull-request`の「作成」の7" or "3に戻る" then points at another step without any error.
 So a file names the section (`pull-request`の「作成」) or the step's label
 (the text before the colon in "3. 拾うもの: ...") instead. tests/ is not read,
 as the tests hold sample references.
@@ -30,9 +30,9 @@ COUNTERS = (
 )
 # One or two digits: a skill has no step 100, and a longer number is a value.
 NUMBER = rf"\d{{1,2}}(?:[〜~・-]\d{{1,2}})*(?!\d|[〜~・./:-]\d| ?(?:{'|'.join(COUNTERS)}))"
-# What is done with a step: go to it (3へ進む, 1からやり直す) or use its outcome (3で求めた). Setting (10に戻す), counting
-# (1から始める) and dividing (3で割る) are done with a value.
-STEP_VERBS = r"[へに](?:進[まみむもん]|[戻移][らりるれっ]|従)|から(?:続け|やり直|洗い出し直)|で(?!割)[一-龠]"
+# What is done with a step: go to it (3へ進む, 1からやり直す) or use its outcome (3で求めた). A value is set (10に戻す,
+# 3で固定), counted from (1から始める), divided by (3で割る), judged enough (4で十分) or stopped at (5で打ち切る).
+STEP_VERBS = r"[へに](?:進[まみむもん]|[戻移][らりるれっ]|従)|から(?:続け|やり直|洗い出し直)|で(?!割|固定|統一|十分|打ち切)[一-龠]"
 TEXT_FILES = (".md", ".py", ".sh", ".json")
 
 
@@ -43,7 +43,7 @@ def step_number(files: list[str]) -> re.Pattern:
     return re.compile(
         rf"(?:」の?|`(?:{documents})`の) ?{NUMBER}|(?:手順|ステップ)の? ?{NUMBER}"
         rf"|(?<!\d)\d{{1,2}}(?:番|つ)目の(?:手順|ステップ)|\b[Ss]teps? \d{{1,2}}(?!\d)"
-        rf"|(?<![^\s、。(（:：ぁ-ん])\d{{1,2}}(?:[〜~・-]\d{{1,2}})*(?:{STEP_VERBS})"
+        rf"|(?<![A-Za-z] )(?<![^\s、。(（:：ぁ-ん])(?!0)\d{{1,2}}(?:[〜~・-]\d{{1,2}})*(?:{STEP_VERBS})"
     )
 
 
@@ -101,6 +101,13 @@ class StepRefsTest(unittest.TestCase):
             ("番号は1から始める。", False),
             ("合計を3で割る。", False),
             ("バージョン1.2に戻る。", False),
+            ("ROS 2で動作を確かめる。", False),
+            ("フックは exit 2で止める。", False),
+            ("失敗数が0に戻る。", False),
+            ("合計は3で固定。", False),
+            ("並列数は4で十分。", False),
+            ("上限は5で打ち切る。", False),
+            ("幅は2で統一する。", False),
         ]
         for text, fails in cases:
             with self.subTest(text):
