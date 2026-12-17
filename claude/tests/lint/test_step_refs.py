@@ -3,7 +3,7 @@
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
 A step's number moves when a step is added above it, and a reference such
-as `pull-request`の「作成」の7 then points at another step without any error.
+as `pull-request`の「作成」の7 or 3に戻る then points at another step without any error.
 So a file names the section (`pull-request`の「作成」) or the step's label
 (the text before the colon in "3. 拾うもの: ...") instead. tests/ is not read,
 as the tests hold sample references.
@@ -30,16 +30,20 @@ COUNTERS = (
 )
 # One or two digits: a skill has no step 100, and a longer number is a value.
 NUMBER = rf"\d{{1,2}}(?:[〜~・-]\d{{1,2}})*(?!\d|[〜~・./:-]\d| ?(?:{'|'.join(COUNTERS)}))"
+# What is done with a step: go to it (3へ進む, 1からやり直す) or use its outcome (3で求めた). Setting (10に戻す), counting
+# (1から始める) and dividing (3で割る) are done with a value.
+STEP_VERBS = r"[へに](?:進[まみむもん]|[戻移][らりるれっ]|従)|から(?:続け|やり直|洗い出し直)|で(?!割)[一-龠]"
 TEXT_FILES = (".md", ".py", ".sh", ".json")
 
 
 def step_number(files: list[str]) -> re.Pattern:
-    """Matches 「作成」の7, `<skill, agent or .md file>`の5〜7, 手順3, 3番目の手順, step 4; not a value such as `timeout`の10."""
+    """Matches 「作成」の7, 「作成」7, `<skill, agent or .md file>`の5〜7, 手順3, 3番目の手順, 3に戻る, 1・2で確認した, step 4; not a value such as `timeout`の10."""
     names = [u[1] for u in map(unit, files) if u and u[0] in ("skill", "agent")]
     documents = "|".join([*map(re.escape, sorted(set(names))), r"[^`]*\.md"])
     return re.compile(
-        rf"(?:」|`(?:{documents})`)の ?{NUMBER}|(?:手順|ステップ)の? ?{NUMBER}"
+        rf"(?:」の?|`(?:{documents})`の) ?{NUMBER}|(?:手順|ステップ)の? ?{NUMBER}"
         rf"|(?<!\d)\d{{1,2}}(?:番|つ)目の(?:手順|ステップ)|\b[Ss]teps? \d{{1,2}}(?!\d)"
+        rf"|(?<![^\s、。(（:：ぁ-ん])\d{{1,2}}(?:[〜~・-]\d{{1,2}})*(?:{STEP_VERBS})"
     )
 
 
@@ -74,6 +78,16 @@ class StepRefsTest(unittest.TestCase):
             ("`task-workflow`の手順2に戻る。", True),
             ("3番目の手順に戻る。", True),
             ("See step 3 of the skill.", True),
+            ("worktreeを「準備」2で取り出し直す。", True),
+            ("スクリプトが失敗したら3へ進む。", True),
+            ("3に戻る。", True),
+            ("確かめたら、4に移る。", True),
+            ("結果を記録する(1に従う)。", True),
+            ("直ったとき: 2から続ける。", True),
+            ("反映して1からやり直す。", True),
+            ("結果を踏まえて2から洗い出し直す。", True),
+            ("3で求めた予算で実行する。", True),
+            ("1・2で確認した範囲を書く。", True),
             ("`pull-request`の「作成」で画像を貼る。", False),
             ("`reflect`の「拾うもの」を読む。", False),
             ("各行は「日付 / 状態」の5列。", False),
@@ -82,6 +96,11 @@ class StepRefsTest(unittest.TestCase):
             ("`timeout`の10を変える。", False),
             ("手順1回につき1件を記録する。", False),
             ("Save at training step 100.", False),
+            ("「準備」2回で終える。", False),
+            ("`timeout`を10に戻す。", False),
+            ("番号は1から始める。", False),
+            ("合計を3で割る。", False),
+            ("バージョン1.2に戻る。", False),
         ]
         for text, fails in cases:
             with self.subTest(text):
