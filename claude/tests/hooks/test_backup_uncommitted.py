@@ -276,6 +276,95 @@ class WhichRepositoriesTest(BackupCase):
                 self.assertEqual(self.back_up(command, cwd), "")
                 self.assertEqual(len(self.records(sub)), 1)
 
+    def check_found(self, commands: list[str]) -> None:
+        sub = make_repo(os.path.join(self.outside, "c3"))
+        write(f"{sub}/file.txt", "edited\n")
+        for command in commands:
+            with self.subTest(command):
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.assertEqual(self.back_up(command, self.home), "")
+                self.assertEqual(len(self.records(sub)), 1)
+
+    def test_paths_that_are_assigned(self):
+        self.check_found([
+            "W=outside/c3; python3 x.py",
+            "W=~/outside/c3 python3 x.py",
+            "W='outside/c3'; python3 x.py",
+            "ARGS=\"-v outside/c3\"; python3 x.py",
+            "bash -c 'W=outside/c3; python3 x.py'",
+            "cd outside; W=c3; python3 x.py",
+        ])
+
+    def test_paths_that_use_a_variable(self):
+        self.env["OUTSIDE"] = self.outside
+        self.check_found([
+            f"W={self.outside}; git -C $W/c3 status",
+            f"W={self.outside}; git -C \"${{W}}/c3\" status",
+            f"W={self.home}; D=$W/outside; python3 x.py --repo=$D/c3",
+            f"W={self.outside}; cd $W && python3 x.py c3",
+            f"export W={self.outside}; bash -c 'cd $W/c3 && python3 x.py'",
+            f"D=c3; ARGS=\"-v {self.outside}/$D\"; python3 x.py $ARGS",
+            f"if true; then W={self.outside}; else W=/nowhere; fi; python3 x.py $W/c3",
+            "python3 x.py $OUTSIDE/c3",
+            "python3 x.py $PWD/outside/c3",
+            f"W={self.outside}; python3 x.py $W/c3; echo " + "$(echo " * 10 + "x" + ")" * 10,  # too deep to parse
+        ])
+
+    def test_variables_are_not_learned_by_running_anything(self):
+        sub = make_repo(os.path.join(self.outside, "c3"))
+        write(f"{sub}/file.txt", "edited\n")
+        for command in ("W=$(touch ran; echo outside); ls $W/c3", "W=`touch ran`; ls $W/c3", "ls $UNSET_HERE/outside/c3"):
+            with self.subTest(command):
+                self.assertEqual(self.back_up(command, self.home), "")
+                self.assertFalse(os.path.exists(f"{self.home}/ran"))
+                self.assertEqual(self.records(sub), [])
+
+    def test_values_that_would_grow_without_end(self):
+        write(f"{self.repo}/file.txt", "edited\n")
+        for command in ("P=xx; " + "P=$P$P; " * 60 + "ls $P", "".join(f"P=$P:{i}; " for i in range(300)) + "ls $P$P$P$P"):
+            with self.subTest(command[:20]):
+                shutil.rmtree(self.state, ignore_errors=True)
+                start = time.monotonic()
+                self.assertEqual(self.back_up(command), "")
+                self.assertLess(time.monotonic() - start, 5)
+                self.assertEqual(len(self.records()), 1)
+
+    def check_quick(self, command: str) -> None:
+        shutil.rmtree(self.state, ignore_errors=True)
+        start = time.monotonic()
+        self.assertEqual(self.back_up(command), "")
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(len(self.records()), 1)
+
+    def test_a_cd_and_back_repeated_with_a_new_value(self):
+        for i in range(50):
+            write(f"{self.repo}/d{i}/file.txt", "new\n")
+        for times in (6, 20, 50):
+            with self.subTest(times):
+                self.check_quick("; ".join(f"D=d{i}; cd $D; make; cd .." for i in range(times)))
+
+    def test_cds_that_lead_to_ever_more_places(self):
+        for name in ("a", "b"):
+            os.symlink(".", f"{self.repo}/{name}")
+        self.check_quick("cd a; cd b; " * 20)
+
+    def test_a_cd_back_from_a_link(self):
+        # The shell goes back to the folder of the link, a program given the path to that of its target.
+        sub = make_repo(os.path.join(self.outside, "c3"))
+        write(f"{sub}/file.txt", "edited\n")
+        os.makedirs(f"{self.outside}/target")
+        os.symlink(f"{self.outside}/target", f"{self.repo}/link")
+        write(f"{self.repo}/file.txt", "edited\n")
+        self.assertEqual(self.back_up("cd link; cd ..; python3 x.py c3"), "")
+        self.assertEqual((len(self.records()), len(self.records(sub))), (1, 1))
+
+    def test_a_name_that_holds_a_dollar_sign(self):
+        self.env["PART"] = "x"
+        sub = make_repo(os.path.join(self.outside, "lit$PART"))
+        write(f"{sub}/file.txt", "edited\n")
+        self.assertEqual(self.back_up("rm -r 'outside/lit$PART'", self.home), "")
+        self.assertEqual(len(self.records(sub)), 1)
+
     def test_repositories_the_command_does_not_name_are_left_out(self):
         write(f"{self.repo}/file.txt", "edited\n")
         self.assertEqual(self.back_up("ls", self.outside), "")

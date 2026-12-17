@@ -11,12 +11,16 @@ extracts, even after the repository itself is gone.
 
 Saved: changed tracked files, staged content and untracked files of the
 repositories that hold the cwd or an existing path named in the command, and
-of the submodules and nested repositories inside them. Tracked files come
-first, in every repository, so that they stay saved when the untracked ones
-fail or run out of time. The exception is a nested repository in an untracked
-folder that neither the cwd nor the command leads to: it is only found by
-listing the untracked files of the one around it, so when that fails or runs
-out of time, nothing of it is saved. Ignored files are not saved, nor
+of the submodules and nested repositories inside them. A path may be the value
+of an assignment, or use $VAR or ${VAR} with a value from an assignment in the
+command or from the environment; nothing is run to learn a value. Paths not
+found within SEARCH_LIMIT are left out.
+
+Tracked files come first, in every repository, so that they stay saved when the
+untracked ones fail or run out of time. The exception is a nested repository in
+an untracked folder that neither the cwd nor the command leads to: it is only
+found by listing the untracked files of the one around it, so when that fails
+or runs out of time, nothing of it is saved. Ignored files are not saved, nor
 untracked ones over MAX_UNTRACKED_BYTES; of the rest, the smallest are, up to
 MAX_UNTRACKED_TOTAL_BYTES and MAX_UNTRACKED_FILES per repository.
 
@@ -35,6 +39,7 @@ it comes back after a backup that worked.
 import errno
 import glob
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -45,7 +50,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 
@@ -69,6 +74,15 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 GITLINK = "160000"
 UNTRACKED_INDEX = "untracked.index"
 UNTRACKED_PENDING = "未追跡ファイル(追跡中の変更を保存した後、処理が途中で終わった)"
+SEPARATORS = re.compile(r"[\s;&|()<>'\"`]+")
+# Assignments are read from the text, quoted scripts and heredocs included: runnable_words leaves them out.
+ASSIGNMENT = re.compile(r"""(?<![\w$./-])([A-Za-z_]\w*)=((?:"[^"]*"|'[^']*'|\\.|[^\s;&|()<>"'`\\])+)""")
+VARIABLE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})")
+# Bounds on expansion: a longer text is no path, and P=$P$P in a row would grow without end.
+MAX_PATH_LENGTH = 4096
+MAX_EXPANSIONS = 32
+# Seconds to look for paths: cds between folders that hold folders of the same names can lead to ever more places.
+SEARCH_LIMIT = 0.5
 # Settings under which git would run other programs, write to .git or refuse a file.
 GIT_OPTIONS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false",
                "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.attributesFile=/dev/null",
@@ -102,23 +116,77 @@ def nul_joined(paths: list[str]) -> bytes:
     return b"\0".join(map(os.fsencode, paths))
 
 
-def named_paths(cwd: str, command: str) -> list[str]:
-    """The cwd and every existing path among the command's words, also as seen from where its cds lead."""
+def expanded(text: str, values: dict[str, dict[str, None]]) -> list[str]:
+    """text with its variables replaced, once for each value they may have. One without a known value stays."""
+    if len(text) > MAX_PATH_LENGTH or "$" not in text:
+        return [text]
+    names = [name for name in dict.fromkeys(a or b for a, b in VARIABLE.findall(text)) if values.get(name)]
+    results = []
+    for chosen in itertools.islice(itertools.product(*(values[name] for name in names)), MAX_EXPANSIONS):
+        value = dict(zip(names, chosen))
+        result = VARIABLE.sub(lambda m: value.get(m[1] or m[2], m[0]), text)
+        if len(result) <= MAX_PATH_LENGTH:
+            results.append(result)
+    return results
+
+
+def assigned_values(cwd: str, command: str) -> tuple[dict[str, dict[str, None]], dict[str, None]]:
+    """The values each variable may have anywhere in the command, up to MAX_EXPANSIONS, and every value it assigns.
+    The dicts' keys are ordered sets."""
+    values = {name: {value: None} for name, value in {**os.environ, "PWD": cwd}.items()}
+    assigned = {}
+    for name, raw in ASSIGNMENT.findall(command):
+        found = expanded(re.sub(r"\\(.)|[\"']", lambda m: m[1] or "", raw), values)
+        assigned.update(dict.fromkeys(found))
+        known = values.setdefault(name, {})
+        known.update(dict.fromkeys(found[:MAX_EXPANSIONS - len(known)]))
+    return values, assigned
+
+
+def with_parts(texts: Iterable[str]) -> list[str]:
+    """The texts and the words in each, since bash splits a value that holds several."""
+    return list(dict.fromkeys(part for text in texts for part in (text, *SEPARATORS.split(text))))
+
+
+def named_texts(cwd: str, command: str) -> Iterator[tuple[bool, list[str]]]:
+    """What each of the command's words, and then the values it assigns, may stand for, and whether it is a cd's."""
     try:
         shell_commands.start_clock()
         commands = [[w.value for w in argv] for argv in shell_commands.runnable_words(command)]
     except Exception:
-        commands = [re.split(r"[\s;&|()<>'\"`]+", command)]  # unreadable as shell, but the paths in it still count
-    bases, paths = [cwd], [cwd]
+        commands = [SEPARATORS.split(command)]  # unreadable as shell, but the paths in it still count
+    values, assigned = assigned_values(cwd, command)
     for words in commands:
         for word in words:
-            for text in filter(None, (word, word.partition("=")[2])):  # --repo=path
-                for base in list(bases):
-                    path = os.path.join(base, os.path.expanduser(text))
-                    if os.path.lexists(path):
-                        paths.append(path)
-                        if words[0] in ("cd", "pushd") and path not in bases:
-                            bases.append(path)
+            texts = expanded(word, values)
+            # The word itself stays: in single quotes a $ is part of the name.
+            yield words[0] in ("cd", "pushd"), texts if texts == [word] else [word, *with_parts(texts)]
+    for value in assigned:
+        yield False, with_parts([value, *expanded(value, values)])
+
+
+def named_paths(cwd: str, command: str) -> list[str]:
+    """The cwd and the existing paths among the command's words and the values it assigns, also as seen from where
+    its cds lead. Of several ways its cds spell a place, one is used. After SEARCH_LIMIT, those found so far."""
+    paths = [cwd]
+    # By both ways to read a "..", which differ after a link: places equal in both lead to the same repositories.
+    bases = {(os.path.abspath(cwd), os.path.realpath(cwd)): cwd}
+    tried = {}  # how many of the bases each text was looked up from
+    limit = None
+    for is_cd, texts in named_texts(cwd, command):
+        limit = limit or time.monotonic() + SEARCH_LIMIT  # the parsing before the first text has its own limit
+        if time.monotonic() > limit:  # also here, since replacing variables takes time even in words already tried
+            return paths
+        for text in filter(None, (t for whole in texts for t in (whole, whole.partition("=")[2]))):  # --repo=path
+            start, tried[is_cd, text] = tried.get((is_cd, text), 0), len(bases)
+            for base in list(bases.values())[start:]:
+                if time.monotonic() > limit:
+                    return paths
+                path = os.path.join(base, os.path.expanduser(text))
+                if os.path.lexists(path):
+                    paths.append(path)
+                    if is_cd:
+                        bases.setdefault((os.path.abspath(path), os.path.realpath(path)), path)
     return paths
 
 

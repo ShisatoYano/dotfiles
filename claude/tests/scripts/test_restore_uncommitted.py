@@ -85,14 +85,25 @@ class RestoreUncommittedTest(BackupCase):
             write(f"{self.repo}/{name}", name)
         self.back_up()
         os.chmod(pack, 0o600)
-        with open(pack, "r+b") as f:
-            f.seek(16)
-            f.write(b"\xff" * 8)
-        out = os.path.join(self.home, "out")
-        r = self.restore(self.records()[-1]["id"], out)
-        self.assertEqual(r.returncode, 1)
-        self.assertRegex(r.stdout, r"damaged\.txt  追加: 取り出せなかった")
-        self.assertEqual(read_all(out), {"worktree/a.txt": b"a.txt", "worktree/z.txt": b"z.txt"})
+        # The first object follows a 12-byte header. Its size is 4 bits of the first byte and 7 of each later
+        # one, as long as the top bit is set: 3 << 4 in the first byte says blob.
+        damages = {
+            "its data": (16, 8, b"\xff" * 8),
+            "a size over the memory": (12, 8, b"\xbf" + b"\xff" * 6 + b"\x7f"),
+            # Its own size takes 2 bytes; the data after it stays whole.
+            "a size git would stream": (12, 2, b"\xb0\x80\x80\x80\x11"),
+        }
+        with open(pack, "rb") as f:
+            whole = f.read()
+        for what, (offset, length, damage) in damages.items():
+            with self.subTest(what):
+                with open(pack, "wb") as f:
+                    f.write(whole[:offset] + damage + whole[offset + length:])
+                out = os.path.join(self.home, what)
+                r = self.restore(self.records()[-1]["id"], out)
+                self.assertEqual((r.returncode, r.stderr), (1, ""))
+                self.assertRegex(r.stdout, r"damaged\.txt  追加: 取り出せなかった")
+                self.assertEqual(read_all(out), {"worktree/a.txt": b"a.txt", "worktree/z.txt": b"z.txt"})
 
     def test_an_unknown_id(self):
         self.assertEqual(self.restore("20200101-000000-000000-abcd").returncode, 2)
