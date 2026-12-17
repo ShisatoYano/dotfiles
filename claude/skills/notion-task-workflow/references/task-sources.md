@@ -7,11 +7,12 @@
 上から順に見て、最初に決まったものを使う。
 
 1. 渡された入力が Notion の URL なら`notion`、GitHub の Issue の番号や URL なら`github`
-2. 対象リポジトリの`CLAUDE.md`にタスク管理の場所が書かれていればそれ
-3. `~/.claude/task-sources.json`の対応(`{"<owner>/<repo>を小文字にしたもの>": "notion" | "github" | "none"}`)。値が辞書なら、その`source`を出どころとして読む。dotfiles に入らない手元のファイルなので、非公開リポジトリの名前を書いてよい
-4. どれでも決まらなければ、`AskUserQuestion`で「Notion / GitHub Issues / 管理なし」を選んでもらい、選んだ結果を3に書くかを確認して、承認されたら書く
+2. 既存のタスク(Issue・Notion ページ)を指していない口頭の依頼なら`none`。URL や番号が無くても、タスク名などで既存のタスクを指していれば、ここでは決めずに次へ進む
+3. 対象リポジトリの`CLAUDE.md`にタスク管理の場所が書かれていればそれ
+4. `~/.claude/task-sources.json`の対応(`{"<owner>/<repo>を小文字にしたもの>": "notion" | "github" | "none"}`)。値が辞書なら、その`source`を出どころとして読む。dotfiles に入らない手元のファイルなので、非公開リポジトリの名前を書いてよい
+5. どれでも決まらなければ、`AskUserQuestion`で「Notion / GitHub Issues / 管理なし」を選んでもらい、選んだ結果を`~/.claude/task-sources.json`に書くかを確認して、承認されたら書く
 
-`none`(管理なし)は口頭の依頼と同じに扱い、下表の記録・完了・起票は行わない。範囲外の課題は報告だけする。
+`none`(管理なし)なら、下表の記録・完了・起票は行わない。範囲外の課題は報告だけする。
 
 ## 出どころごとの操作
 
