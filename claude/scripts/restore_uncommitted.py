@@ -37,13 +37,18 @@ def records() -> list[dict]:
     return sorted(found, key=lambda r: r["id"], reverse=True)
 
 
+def unsaved_count(record: dict) -> int:
+    """How many things could not be saved. The record names only the first ones; older records name all and lack the count."""
+    return record.get("unsaved_count", len(record["unsaved"]))
+
+
 def print_list(found: list[dict], show_all: bool) -> None:
     shown = found if show_all else found[:DEFAULT_LISTED]
     for r in shown:
         counts = " ".join(f"{name}{n}" for status, name in STATUS.items() if (n := sum(f[0] == status for f in r["files"])))
         notes = [counts or "作業ツリーの変更なし"]
         notes += [f"ステージ済み{len(r['staged'])}"] if r["staged"] else []
-        notes += [f"退避できなかったもの{len(r['unsaved'])}"] if r["unsaved"] else []
+        notes += [f"退避できなかったもの{unsaved_count(r)}"] if r["unsaved"] else []
         print(f"{r['id']}  {r['root']}  ({', '.join(notes)})\n    直後のコマンド: {' '.join(r['command'].split())[:100]}")
     if len(found) > len(shown):
         print(f"ほか{len(found) - len(shown)}件(--all で全部)")
@@ -144,6 +149,8 @@ def show(record: dict, folder: str | None) -> int:
                 print(f"{line}、今のリポジトリ: {'無い' if now is None else '同じ中身' if now == data else '違う中身'}")
     for reason in record["unsaved"]:
         print(f"  退避できなかった: {reason}")
+    if (more := unsaved_count(record) - len(record["unsaved"])) > 0:
+        print(f"  退避できなかった: ほか{more}件(名前は記録に無い)")
     if folder:
         print(f"取り出した先: {folder}(リポジトリには書き戻していない)")
     return failed

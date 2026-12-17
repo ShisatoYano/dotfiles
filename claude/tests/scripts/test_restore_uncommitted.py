@@ -47,6 +47,28 @@ class RestoreUncommittedTest(BackupCase):
         self.assertRegex(shown, r"worktree/deleted-later\.txt  追加、今のリポジトリ: 無い")
         self.assertRegex(shown, r"worktree/removed\.txt  削除: 退避した時点で削除されていた")
 
+    def test_the_unsaved_are_counted_beyond_those_the_record_names(self):
+        for i in range(8):
+            write(f"{self.repo}/new{i}.txt", "x\n")
+        with self.hook_with("MAX_UNTRACKED_FILES", "1"), self.hook_with("MAX_RECORDED_UNSAVED", "3"):
+            self.back_up()
+        self.assertIn("退避できなかったもの7)", self.restore().stdout)
+        shown = self.restore(self.records()[-1]["id"]).stdout
+        self.assertRegex(shown, r"退避できなかった: new5\.txt .*\n  退避できなかった: ほか4件")
+        self.assertNotIn("new4.txt", shown)
+
+    def test_a_record_from_before_the_count(self):
+        for i in range(8):
+            write(f"{self.repo}/new{i}.txt", "x\n")
+        with self.hook_with("MAX_UNTRACKED_FILES", "1"):
+            self.back_up()
+        self.forget_the_count()
+        self.assertIn("退避できなかったもの7)", self.restore().stdout)
+        shown = self.restore(self.records()[-1]["id"]).stdout
+        self.assertEqual(shown.count("退避できなかった: new"), 7)
+        self.assertNotIn("ほか", shown)
+        self.assertEqual(self.saved(), {"worktree/new0.txt": b"x\n"})
+
     def test_existing_files_and_the_repository_are_not_written(self):
         write(f"{self.repo}/file.txt", "edited\n")
         self.back_up()
