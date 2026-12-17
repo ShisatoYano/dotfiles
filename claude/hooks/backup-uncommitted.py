@@ -11,8 +11,10 @@ extracts, even after the repository itself is gone.
 
 Saved: changed tracked files, staged content and untracked files of the
 repositories that hold the cwd or an existing path named in the command, and
-of the submodules and nested repositories inside them. Ignored files, and
-untracked ones over MAX_UNTRACKED_BYTES, are not.
+of the submodules and nested repositories inside them. A path may be the value
+of an assignment, or use $VAR or ${VAR} with a value from an assignment in the
+command or from the environment; nothing is run to learn a value. Ignored
+files, and untracked ones over MAX_UNTRACKED_BYTES, are not.
 
 Layout: STATE_DIR/<day>/<repository>/ holds one <id>.json per backup and the
 git objects they share. A day is deleted as a whole after RETENTION_DAYS.
@@ -24,6 +26,7 @@ it comes back after a backup that worked.
 """
 import glob
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -45,6 +48,13 @@ TIME_LIMIT = 10.0
 MAX_LISTED = 5
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 GITLINK = "160000"
+SEPARATORS = re.compile(r"[\s;&|()<>'\"`]+")
+# Assignments are read from the text, quoted scripts and heredocs included: runnable_words leaves them out.
+ASSIGNMENT = re.compile(r"""(?<![\w$./-])([A-Za-z_]\w*)=((?:"[^"]*"|'[^']*'|\\.|[^\s;&|()<>"'`\\])+)""")
+VARIABLE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})")
+# Bounds on expansion: a longer text is no path, and P=$P$P in a row would grow without end.
+MAX_PATH_LENGTH = 4096
+MAX_EXPANSIONS = 32
 # Settings under which git would run other programs, write to .git or refuse a file.
 GIT_OPTIONS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false",
                "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.attributesFile=/dev/null"]
@@ -74,17 +84,50 @@ def nul_joined(paths: list[str]) -> bytes:
     return b"\0".join(map(os.fsencode, paths))
 
 
+def expanded(text: str, values: dict[str, dict[str, None]]) -> list[str]:
+    """text with its variables replaced, once for each value they may have. One without a known value stays."""
+    if len(text) > MAX_PATH_LENGTH or "$" not in text:
+        return [text]
+    names = [name for name in dict.fromkeys(a or b for a, b in VARIABLE.findall(text)) if values.get(name)]
+    results = []
+    for chosen in itertools.islice(itertools.product(*(values[name] for name in names)), MAX_EXPANSIONS):
+        value = dict(zip(names, chosen))
+        result = VARIABLE.sub(lambda m: value.get(m[1] or m[2], m[0]), text)
+        if len(result) <= MAX_PATH_LENGTH:
+            results.append(result)
+    return results
+
+
+def assigned_values(cwd: str, command: str) -> tuple[dict[str, dict[str, None]], dict[str, None]]:
+    """The values each variable may have, up to MAX_EXPANSIONS, and every value the command assigns.
+    Which one holds at a given place is not worked out, since branches and subshells decide it. The dicts' keys
+    are ordered sets."""
+    values = {name: {value: None} for name, value in {**os.environ, "PWD": cwd}.items()}
+    assigned = {}
+    for name, raw in ASSIGNMENT.findall(command):
+        found = expanded(re.sub(r"\\(.)|[\"']", lambda m: m[1] or "", raw), values)
+        assigned.update(dict.fromkeys(found))
+        known = values.setdefault(name, {})
+        known.update(dict.fromkeys(found[:MAX_EXPANSIONS - len(known)]))
+    return values, assigned
+
+
 def named_paths(cwd: str, command: str) -> list[str]:
-    """The cwd and every existing path among the command's words, also as seen from where its cds lead."""
+    """The cwd and every existing path among the command's words and the values it assigns, also as seen from
+    where its cds lead."""
     try:
         shell_commands.start_clock()
         commands = [[w.value for w in argv] for argv in shell_commands.runnable_words(command)]
     except Exception:
-        commands = [re.split(r"[\s;&|()<>'\"`]+", command)]  # unreadable as shell, but the paths in it still count
+        commands = [SEPARATORS.split(command)]  # unreadable as shell, but the paths in it still count
+    values, assigned = assigned_values(cwd, command)
     bases, paths = [cwd], [cwd]
-    for words in commands:
+    for words in [*commands, ["", *assigned]]:
         for word in words:
-            for text in filter(None, (word, word.partition("=")[2])):  # --repo=path
+            texts = expanded(word, values)
+            if texts != [word] or words[0] == "":  # bash splits a value that holds several words
+                texts = dict.fromkeys(part for text in texts for part in (text, *SEPARATORS.split(text)))
+            for text in filter(None, (t for whole in texts for t in (whole, whole.partition("=")[2]))):  # --repo=path
                 for base in list(bases):
                     path = os.path.join(base, os.path.expanduser(text))
                     if os.path.lexists(path):
