@@ -4,8 +4,8 @@
 
 ## 手順
 
-1. メインのセッションが、PR の情報と既存レビュー・会話コメント(`gh pr view <番号> --json number,title,url,author,body,additions,deletions,changedFiles,reviews,comments`)、インラインコメント(`gh api repos/<owner/repo>/pulls/<番号>/comments --paginate`)、CI(`gh pr checks`)、つながった Issue(`gh issue view`)、差分(`gh pr diff`)を一時ディレクトリのファイルに書き出し、添付を`python3 ~/dotfiles/claude/scripts/pr_attachments.py <owner/repo> <番号> <outdir> > <outdir>.json`で取り(結果の JSON に、どの本文の何の前にあった添付か、取れなかった理由が入る)、その JSON も含めて作業役にローカルのパスで渡す(作業役は gh を使えず、添付の署名付き URL は5分で切れるため)
-2. 作業役が、渡されたものから PR の目的と範囲を読み、PR の概要を書く: 番号・タイトル・URL・作者、何のための変更か、何をどう変えたか(本文の説明と差分が違えばその箇所も)、規模、作者が確かめたこと、CI と既存レビューの状態、添付ごとに何が写っているか(動画・GIF は JSON の`sheet`と`frames`の画像で見る)
+1. メインのセッションが、PR の情報と既存レビュー・会話コメント(`gh pr view <番号> --json number,title,url,author,state,isDraft,body,additions,deletions,changedFiles,reviews,comments`)、インラインコメント(`gh api repos/<owner/repo>/pulls/<番号>/comments --paginate`)、CI(`gh pr checks`)、つながった Issue(`gh issue view`)、差分(`gh pr diff`)を一時ディレクトリのファイルに書き出し、添付を`python3 ~/dotfiles/claude/scripts/pr_attachments.py <owner/repo> <番号> <outdir> > <outdir>.json`で取り(結果の JSON に、どの本文の何の前にあった添付か、取れなかった理由が入る)、その JSON も含めて作業役にローカルのパスで渡す(作業役は gh を使えず、添付の署名付き URL は5分で切れるため)
+2. 作業役が、渡されたものから PR の目的と範囲を読み、PR の概要を書く: 番号・タイトル・URL・作者・状態(オープン・ドラフト・マージ済み・クローズ)、何のための変更か、何をどう変えたか(本文の説明と差分が違えばその箇所も)、規模、作者が確かめたこと、CI と既存レビューの状態、添付ごとに何が写っているか(動画・GIF は JSON の`sheet`と`frames`の画像で見る)
 3. 差分を目的と範囲に照らして読み、指摘を下書きする。作者も良いコードを目指していて、自分の認識が誤っていることもある前提で、作者ではなくコードについて書く。指摘は次の3種類に分けてコメントに種類を書き、どれにも理由と根拠(path:line、仕様・一次情報)を付ける
    - 修正が必要: 再現でき、問題だと言い切れるもの。再現の手順と出力を付け、起きる条件・理由・直してほしいことをぼかさずに書く
    - 確認したい: 事実は確かめたが、意図や背景は作者しか知らないもの。見たことと気になった理由を書き、決めつけずに意図を尋ねる。コードや仕様を読めば分かることは、尋ねずに先に調べる

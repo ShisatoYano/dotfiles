@@ -35,7 +35,7 @@ flowchart LR
   tw -->|"分け方・載せる証拠、作成・CI・オープン"| pr["pull-request"]
   tw -->|"書き終えたら (文書作成・調査のカテゴリ)"| wc["writing-check"]
   pr -->|"PR本文に入れるリンク、完了"| notion
-  pr -->|"CI の失敗を直す「修正」"| tw
+  pr -->|"CI の失敗を直す「修正」、指摘への対応で直す「作業」から"| tw
   notion -->|"進捗の記録の書き方"| pickup
   pickup -->|"全体のレビューのやり直し"| reviewer
 ```
