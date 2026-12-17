@@ -20,9 +20,11 @@ import sys
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import BinaryIO
 
 STATE_DIR = os.path.expanduser("~/.local/state/claude-code/uncommitted-backups")
 DEFAULT_LISTED = 20
+CHUNK_BYTES = 1024 * 1024
 STATUS = {"A": "追加", "M": "変更", "T": "種類の変更", "D": "削除"}
 
 
@@ -55,6 +57,15 @@ def staged_apart(record: dict) -> list[list[str]]:
     return [f for f in record["staged"] if worktree.get(f[3]) != (f[1], f[2])]
 
 
+def read_up_to(stream: BinaryIO, size: int) -> bytes:
+    """Like stream.read(size), but a damaged size, which can exceed the memory, costs only what really comes."""
+    chunks = []
+    while size > 0 and (chunk := stream.read(min(size, CHUNK_BYTES))):
+        chunks.append(chunk)
+        size -= len(chunk)
+    return b"".join(chunks)
+
+
 @contextmanager
 def blob_reader(store: str) -> Iterator[Callable[[str], bytes]]:
     """A function that reads a blob of the store, through one git process for all of them."""
@@ -69,7 +80,7 @@ def blob_reader(store: str) -> Iterator[Callable[[str], bytes]]:
         batch.stdin.flush()
         header = batch.stdout.readline().split()
         if len(header) == 3:
-            data = batch.stdout.read(int(header[2]))
+            data = read_up_to(batch.stdout, int(header[2]))
             if batch.stdout.read(1):
                 return data
         if header[1:] != [b"missing"]:  # git ends at a damaged blob; the next one gets a new process
