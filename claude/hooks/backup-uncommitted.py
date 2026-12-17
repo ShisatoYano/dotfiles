@@ -13,8 +13,9 @@ Saved: changed tracked files, staged content and untracked files of the
 repositories that hold the cwd or an existing path named in the command, and
 of the submodules and nested repositories inside them. A path may be the value
 of an assignment, or use $VAR or ${VAR} with a value from an assignment in the
-command or from the environment; nothing is run to learn a value. Ignored
-files, and untracked ones over MAX_UNTRACKED_BYTES, are not.
+command or from the environment; nothing is run to learn a value. Paths not
+found within SEARCH_LIMIT are left out. Ignored files, and untracked ones over
+MAX_UNTRACKED_BYTES, are not.
 
 Layout: STATE_DIR/<day>/<repository>/ holds one <id>.json per backup and the
 git objects they share. A day is deleted as a whole after RETENTION_DAYS.
@@ -35,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 import shell_commands
@@ -55,6 +57,8 @@ VARIABLE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})")
 # Bounds on expansion: a longer text is no path, and P=$P$P in a row would grow without end.
 MAX_PATH_LENGTH = 4096
 MAX_EXPANSIONS = 32
+# Seconds to look for paths: cds between folders that hold folders of the same names can lead to ever more places.
+SEARCH_LIMIT = 0.5
 # Settings under which git would run other programs, write to .git or refuse a file.
 GIT_OPTIONS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false",
                "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.attributesFile=/dev/null"]
@@ -99,9 +103,8 @@ def expanded(text: str, values: dict[str, dict[str, None]]) -> list[str]:
 
 
 def assigned_values(cwd: str, command: str) -> tuple[dict[str, dict[str, None]], dict[str, None]]:
-    """The values each variable may have, up to MAX_EXPANSIONS, and every value the command assigns.
-    Which one holds at a given place is not worked out, since branches and subshells decide it. The dicts' keys
-    are ordered sets."""
+    """The values each variable may have anywhere in the command, up to MAX_EXPANSIONS, and every value it assigns.
+    The dicts' keys are ordered sets."""
     values = {name: {value: None} for name, value in {**os.environ, "PWD": cwd}.items()}
     assigned = {}
     for name, raw in ASSIGNMENT.findall(command):
@@ -112,28 +115,50 @@ def assigned_values(cwd: str, command: str) -> tuple[dict[str, dict[str, None]],
     return values, assigned
 
 
-def named_paths(cwd: str, command: str) -> list[str]:
-    """The cwd and every existing path among the command's words and the values it assigns, also as seen from
-    where its cds lead."""
+def with_parts(texts: Iterable[str]) -> list[str]:
+    """The texts and the words in each, since bash splits a value that holds several."""
+    return list(dict.fromkeys(part for text in texts for part in (text, *SEPARATORS.split(text))))
+
+
+def named_texts(cwd: str, command: str) -> Iterator[tuple[bool, list[str]]]:
+    """What each of the command's words, and then the values it assigns, may stand for, and whether it is a cd's."""
     try:
         shell_commands.start_clock()
         commands = [[w.value for w in argv] for argv in shell_commands.runnable_words(command)]
     except Exception:
         commands = [SEPARATORS.split(command)]  # unreadable as shell, but the paths in it still count
     values, assigned = assigned_values(cwd, command)
-    bases, paths = [cwd], [cwd]
-    for words in [*commands, ["", *assigned]]:
+    for words in commands:
         for word in words:
             texts = expanded(word, values)
-            if texts != [word] or words[0] == "":  # bash splits a value that holds several words
-                texts = dict.fromkeys(part for text in texts for part in (text, *SEPARATORS.split(text)))
-            for text in filter(None, (t for whole in texts for t in (whole, whole.partition("=")[2]))):  # --repo=path
-                for base in list(bases):
-                    path = os.path.join(base, os.path.expanduser(text))
-                    if os.path.lexists(path):
-                        paths.append(path)
-                        if words[0] in ("cd", "pushd") and path not in bases:
-                            bases.append(path)
+            # The word itself stays: in single quotes a $ is part of the name.
+            yield words[0] in ("cd", "pushd"), texts if texts == [word] else [word, *with_parts(texts)]
+    for value in assigned:
+        yield False, with_parts([value, *expanded(value, values)])
+
+
+def named_paths(cwd: str, command: str) -> list[str]:
+    """The cwd and the existing paths among the command's words and the values it assigns, also as seen from where
+    its cds lead. Of several ways its cds spell a place, one is used. After SEARCH_LIMIT, those found so far."""
+    paths = [cwd]
+    # By both ways to read a "..", which differ after a link: places equal in both lead to the same repositories.
+    bases = {(os.path.abspath(cwd), os.path.realpath(cwd)): cwd}
+    tried = {}  # how many of the bases each text was looked up from
+    limit = None
+    for is_cd, texts in named_texts(cwd, command):
+        limit = limit or time.monotonic() + SEARCH_LIMIT  # the parsing before the first text has its own limit
+        if time.monotonic() > limit:  # also here, since replacing variables takes time even in words already tried
+            return paths
+        for text in filter(None, (t for whole in texts for t in (whole, whole.partition("=")[2]))):  # --repo=path
+            start, tried[is_cd, text] = tried.get((is_cd, text), 0), len(bases)
+            for base in list(bases.values())[start:]:
+                if time.monotonic() > limit:
+                    return paths
+                path = os.path.join(base, os.path.expanduser(text))
+                if os.path.lexists(path):
+                    paths.append(path)
+                    if is_cd:
+                        bases.setdefault((os.path.abspath(path), os.path.realpath(path)), path)
     return paths
 
 
