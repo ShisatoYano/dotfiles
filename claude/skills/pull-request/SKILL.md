@@ -21,7 +21,7 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 
 1. 変更がコミットされていることを確かめる
 2. 本文はテンプレートがあれば、コメントに書かれた必須事項も含めて従う。無ければ`## Why`・`## What changed`・`## Scope`(対象の範囲と対象外にしたもの)・`## Tradeoffs`(採らなかった案のうち、書かないとレビュアーが尋ねてくるものだけ)・`## Blast Radius`・`## Verification`をこの順に下書きし、書くことの無い見出しは省く。レビュアーが1分で読める長さ(目安40行未満)にする
-3. どちらの場合も、`notion-task-workflow`の`references/task-sources.md`の「PR本文に入れるリンク」を入れる
+3. どちらの場合も、本文に入れるリンクは`notion-task-workflow`の`references/task-sources.md`の「PR本文に入れるリンク」に従う
 4. `## Verification`(テンプレートなら確認結果の欄)には、テストの意図の表の行ごとに、無ければ完了条件ごとに、実行したコマンド・証拠・判定を書く。テスト結果は CI の結果だけで数えない。合意した証拠を判断基準と並べて載せ、図を見て判断したなら判断に使った図(ベースラインと重ねたものがあればそれ)も載せる
 5. 図なしと合意したなら、本文に`<!-- no-figure: <理由> -->`を書く(`ask-pr-evidence.py`が、画像もこの宣言も無い`gh pr create`で確認を挟むため)。図が多い・ログや表が長いときは、本文には判断に要るものだけを載せ、残りは PR コメントに置いて本文から参照する
 6. 画像は作成の前に`references/github-image-upload.md`で URL にして本文に入れる(作成時のチェックで落ちないため)

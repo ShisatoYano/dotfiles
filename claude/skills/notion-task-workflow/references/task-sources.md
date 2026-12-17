@@ -12,7 +12,7 @@
 4. `~/.claude/task-sources.json`の対応(`{"<owner>/<repo>を小文字にしたもの>": "notion" | "github" | "none"}`)。値が辞書なら、その`source`を出どころとして読む。dotfiles に入らない手元のファイルなので、非公開リポジトリの名前を書いてよい
 5. どれでも決まらなければ、`AskUserQuestion`で「Notion / GitHub Issues / 管理なし」を選んでもらい、選んだ結果を`~/.claude/task-sources.json`に書くかを確認して、承認されたら書く
 
-`none`(管理なし)なら、下表の記録・完了・起票は行わない。範囲外の課題は報告だけする。
+`none`(管理なし)なら、下表の記録・完了・起票は行わず、PR本文のリンクも入れない。範囲外の課題は報告だけする。
 
 ## 出どころごとの操作
 
