@@ -14,7 +14,7 @@ repositories that hold the cwd or an existing path named in the command, and
 of the submodules and nested repositories inside them. A path may be the value
 of an assignment, or use $VAR or ${VAR} with a value from an assignment in the
 command or from the environment; nothing is run to learn a value. Paths not
-found within SEARCH_LIMIT are left out.
+found within SEARCH_LIMIT are left out, and the user is told that some may be.
 
 Tracked files come first, in every repository, so that they stay saved when the
 untracked ones fail or run out of time. The exception is a nested repository in
@@ -22,7 +22,8 @@ an untracked folder that neither the cwd nor the command leads to: it is only
 found by listing the untracked files of the one around it, so when that fails
 or runs out of time, nothing of it is saved. Ignored files are not saved, nor
 untracked ones over MAX_UNTRACKED_BYTES; of the rest, the smallest are, up to
-MAX_UNTRACKED_TOTAL_BYTES and MAX_UNTRACKED_FILES per repository.
+MAX_UNTRACKED_TOTAL_BYTES and MAX_UNTRACKED_FILES per repository. A record
+names the first MAX_RECORDED_UNSAVED of what could not be saved, and counts all.
 
 Layout: STATE_DIR/<day>/<repository>/ holds one <id>.json per backup, the git
 objects they share and an index of the untracked files last saved, by which
@@ -69,6 +70,8 @@ ABANDONED_SECONDS = 3600
 # Below the hook's timeout in settings.json: a timed-out hook's output is discarded, so it could not say it failed.
 TIME_LIMIT = 10.0
 MAX_LISTED = 5
+# The names of all the untracked files left out can take tens of MB, in every record.
+MAX_RECORDED_UNSAVED = 100
 PACKERS = 4
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 GITLINK = "160000"
@@ -165,9 +168,10 @@ def named_texts(cwd: str, command: str) -> Iterator[tuple[bool, list[str]]]:
         yield False, with_parts([value, *expanded(value, values)])
 
 
-def named_paths(cwd: str, command: str) -> list[str]:
+def named_paths(cwd: str, command: str) -> tuple[list[str], bool]:
     """The cwd and the existing paths among the command's words and the values it assigns, also as seen from where
-    its cds lead. Of several ways its cds spell a place, one is used. After SEARCH_LIMIT, those found so far."""
+    its cds lead. Of several ways its cds spell a place, one is used. After SEARCH_LIMIT, those found so far.
+    Also whether the search was finished."""
     paths = [cwd]
     # By both ways to read a "..", which differ after a link: places equal in both lead to the same repositories.
     bases = {(os.path.abspath(cwd), os.path.realpath(cwd)): cwd}
@@ -176,18 +180,18 @@ def named_paths(cwd: str, command: str) -> list[str]:
     for is_cd, texts in named_texts(cwd, command):
         limit = limit or time.monotonic() + SEARCH_LIMIT  # the parsing before the first text has its own limit
         if time.monotonic() > limit:  # also here, since replacing variables takes time even in words already tried
-            return paths
+            return paths, False
         for text in filter(None, (t for whole in texts for t in (whole, whole.partition("=")[2]))):  # --repo=path
             start, tried[is_cd, text] = tried.get((is_cd, text), 0), len(bases)
             for base in list(bases.values())[start:]:
                 if time.monotonic() > limit:
-                    return paths
+                    return paths, False
                 path = os.path.join(base, os.path.expanduser(text))
                 if os.path.lexists(path):
                     paths.append(path)
                     if is_cd:
                         bases.setdefault((os.path.abspath(path), os.path.realpath(path)), path)
-    return paths
+    return paths, True
 
 
 def enclosing_repository(path: str) -> str | None:
@@ -199,10 +203,12 @@ def enclosing_repository(path: str) -> str | None:
     return os.path.realpath(path)
 
 
-def repositories(cwd: str, command: str) -> list[str]:
+def repositories(cwd: str, command: str) -> tuple[list[str], bool]:
+    """The repositories of the named paths, and whether the search for those was finished."""
+    paths, finished = named_paths(cwd, command)
     # A link belongs to one repository and what it points to may belong to another.
-    places = {p for path in named_paths(cwd, command) for p in (os.path.abspath(path), os.path.realpath(path))}
-    return sorted({root for p in places if (root := enclosing_repository(p))})
+    places = {p for path in paths for p in (os.path.abspath(path), os.path.realpath(path))}
+    return sorted({root for p in places if (root := enclosing_repository(p))}), finished
 
 
 def without_attributes(common: str, mirror: str) -> str:
@@ -333,6 +339,11 @@ def store_blobs(root: str, blobs: set[str], store: str, env: dict) -> None:
             list(pool.map(pack, parts))
 
 
+def unsaved_part(unsaved: list[str]) -> dict:
+    """What a record says of the things that could not be saved."""
+    return {"unsaved": unsaved[:MAX_RECORDED_UNSAVED], "unsaved_count": len(unsaved)}
+
+
 class Backup:
     """The backup of one repository, in two steps, so that every repository's tracked files come before any untracked ones."""
 
@@ -376,7 +387,7 @@ class Backup:
         self.errors = stage_tracked(root, env, self.report_nested)
         self.files = changes(root, base, env)
         if not (self.in_last("files", self.files) and self.in_last("staged", self.staged)):
-            self.write({"files": self.files, "staged": self.staged, "unsaved": [*self.errors, UNTRACKED_PENDING]})
+            self.write({"files": self.files, "staged": self.staged, **unsaved_part([UNTRACKED_PENDING, *self.errors])})
         self.tracked_saved = True
         self.untracked, self.not_chosen, nested = list_untracked(root, env)
         self.report_nested(nested)
@@ -394,8 +405,10 @@ class Backup:
         files = {f[3]: f for f in self.files}
         files |= {path: ["M" if path in files else "A", *entry, path] for path, entry in found.items()}
         unsaved = self.errors + refused + self.not_chosen
-        content = {"files": sorted(files.values(), key=lambda f: os.fsencode(f[3])), "staged": self.staged, "unsaved": unsaved}
-        if any(content.values()) and content != {k: self.last.get(k) for k in content}:
+        content = {"files": sorted(files.values(), key=lambda f: os.fsencode(f[3])), "staged": self.staged,
+                   **unsaved_part(unsaved)}
+        last = {"unsaved_count": len(self.last.get("unsaved", [])), **self.last}  # older records lack the count
+        if any(content.values()) and content != {k: last.get(k) for k in content}:
             if found and full:
                 raise GitError(f"今日の退避だけで保存先の上限{MAX_STATE_BYTES >> 30}GBを超えた")
             self.write(content, index if found else None)
@@ -431,8 +444,8 @@ class Backup:
 
 
 def back_up_all(cwd: str, command: str, full: bool) -> dict[str, str]:
-    """Back up every repository concerned, and those inside them; return a line for each, empty if all was saved.
-    full: the store has no room for untracked files."""
+    """Back up every repository concerned, and those inside them; return a line for each, empty if all was saved,
+    and under "" one for the search for them, empty if it was finished. full: the store has no room for untracked files."""
     problems = {}
 
     def attempt(backup: Backup, step: Callable[[], list[str] | None]) -> bool:
@@ -466,7 +479,10 @@ def back_up_all(cwd: str, command: str, full: bool) -> dict[str, str]:
                 started.append(pool.submit(attempt, backups[root], backups[root].save_tracked))
 
     with ThreadPoolExecutor(8) as pool:
-        for root in repositories(cwd, command):
+        roots, finished = repositories(cwd, command)
+        problems[""] = "" if finished else (
+            f"コマンドに書かれたパスの一部を退避できていない可能性がある: パス探しが{SEARCH_LIMIT}秒で終わらなかった")
+        for root in roots:
             start(root)
         # The list grows meanwhile, but always before the repository that a new one is in is done.
         worked = [future.result() for future in started]
@@ -541,7 +557,7 @@ def main() -> int:
         data = json.load(sys.stdin)
         session = data.get("session_id", "")
         full = prune()
-        problems = {"": "", **back_up_all(data["cwd"], data["tool_input"]["command"], full)}
+        problems = back_up_all(data["cwd"], data["tool_input"]["command"], full)
     except Exception as e:
         problems = {"": f"退避に失敗: {type(e).__name__}: {e}"}
     problems = unseen(session, problems)

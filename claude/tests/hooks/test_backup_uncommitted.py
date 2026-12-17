@@ -26,6 +26,7 @@ RESTORE = os.path.join(HOOKS_DIR, os.pardir, "scripts", "restore_uncommitted.py"
 SETTINGS = os.path.join(HOOKS_DIR, os.pardir, "settings.json")
 MB = 1024 * 1024
 GB = 1024 * MB
+SEARCH_CUT = "コマンドに書かれたパスの一部を退避できていない可能性がある"
 
 
 def write(path: str, text: str) -> None:
@@ -105,6 +106,15 @@ class BackupCase(unittest.TestCase):
             with open(path) as f:
                 found.append(json.load(f))
         return sorted((r for r in found if r["root"] == (repo or self.repo)), key=lambda r: r["id"])
+
+    def forget_the_count(self) -> None:
+        """Make the records like those from before they had unsaved_count."""
+        for path in glob.glob(os.path.join(self.state, "*", "*", "*.json")):
+            with open(path) as f:
+                record = json.load(f)
+            record.pop("unsaved_count", None)
+            with open(path, "w") as f:
+                json.dump(record, f)
 
     def saved(self, repo: str | None = None) -> dict[str, bytes]:
         """What the restore command extracts from the last backup of repo."""
@@ -321,18 +331,18 @@ class WhichRepositoriesTest(BackupCase):
 
     def test_values_that_would_grow_without_end(self):
         write(f"{self.repo}/file.txt", "edited\n")
-        for command in ("P=xx; " + "P=$P$P; " * 60 + "ls $P", "".join(f"P=$P:{i}; " for i in range(300)) + "ls $P$P$P$P"):
-            with self.subTest(command[:20]):
-                shutil.rmtree(self.state, ignore_errors=True)
-                start = time.monotonic()
-                self.assertEqual(self.back_up(command), "")
-                self.assertLess(time.monotonic() - start, 5)
-                self.assertEqual(len(self.records()), 1)
+        with self.subTest("P=$P$P"):
+            self.check_quick("P=xx; " + "P=$P$P; " * 60 + "ls $P")
+        # The whole search takes seconds; the low limit has it cut short on a fast machine too.
+        with self.subTest("P=$P:i"), self.hook_with("SEARCH_LIMIT", "0.01"):
+            self.check_quick("".join(f"P=$P:{i}; " for i in range(300)) + "ls $P$P$P$P", SEARCH_CUT)
 
-    def check_quick(self, command: str) -> None:
+    def check_quick(self, command: str, shown: str = "") -> None:
         shutil.rmtree(self.state, ignore_errors=True)
         start = time.monotonic()
-        self.assertEqual(self.back_up(command), "")
+        message = self.back_up(command)
+        self.assertIn(shown, message)
+        self.assertEqual(bool(message), bool(shown), message)
         self.assertLess(time.monotonic() - start, 5)
         self.assertEqual(len(self.records()), 1)
 
@@ -346,7 +356,7 @@ class WhichRepositoriesTest(BackupCase):
     def test_cds_that_lead_to_ever_more_places(self):
         for name in ("a", "b"):
             os.symlink(".", f"{self.repo}/{name}")
-        self.check_quick("cd a; cd b; " * 20)
+        self.check_quick("cd a; cd b; " * 20, SEARCH_CUT)
 
     def test_a_cd_back_from_a_link(self):
         # The shell goes back to the folder of the link, a program given the path to that of its target.
@@ -495,6 +505,16 @@ class FailureTest(BackupCase):
             os.chmod(f"{self.repo}/{i}.txt", 0)
             self.assertEqual(" ほか" in self.back_up(session="s"), i == 5, i)
 
+    def test_a_search_cut_short_is_reported_once_until_one_is_finished(self):
+        write(f"{self.repo}/file.txt", "edited\n")
+        for limit, session, shown in (("-1.0", "s1", True), ("-1.0", "s1", False), ("-1.0", "s2", True),
+                                      ("60.0", "s1", False), ("-1.0", "s1", True)):
+            with self.hook_with("SEARCH_LIMIT", limit):
+                message = self.back_up("cat file.txt", session=session)
+            self.assertEqual(SEARCH_CUT in message, shown, (limit, session))
+            self.assertEqual(bool(message), shown, message)
+        self.assertEqual(self.saved(), {"worktree/file.txt": b"edited\n"})
+
     @unittest.skipIf(os.getuid() == 0, "root writes everywhere")
     def test_an_unwritable_store_is_reported_once_per_session(self):
         write(f"{self.repo}/file.txt", "edited\n")
@@ -560,6 +580,48 @@ class StoreTest(BackupCase):
             self.back_up()
             self.assertEqual(len(self.records()), count)
         self.assertEqual(self.saved(), {"worktree/file.txt": b"one\n"})
+
+    def test_a_record_names_only_the_first_of_the_unsaved_and_counts_all(self):
+        for i in range(8):
+            write(f"{self.repo}/new{i}.txt", "x\n")
+        with self.hook_with("MAX_UNTRACKED_FILES", "1"), self.hook_with("MAX_RECORDED_UNSAVED", "3"):
+            self.assertIn(" ほか2件", self.back_up())
+            [record] = self.records()
+            self.assertEqual([name.split()[0] for name in record["unsaved"]], ["new7.txt", "new6.txt", "new5.txt"])
+            self.assertEqual(record["unsaved_count"], 7)
+            self.back_up()
+            self.assertEqual(self.records(), [record])
+            write(f"{self.repo}/new8.txt", "x\n")
+            self.back_up()
+            self.assertEqual([r["unsaved_count"] for r in self.records()], [7, 8])
+
+    def test_a_record_without_the_count_is_not_made_again(self):
+        for i in range(3):
+            write(f"{self.repo}/new{i}.txt", "x\n")
+        for limit in ("1", "20_000"):  # with and without something unsaved
+            with self.subTest(limit), self.hook_with("MAX_UNTRACKED_FILES", limit):
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.back_up()
+                self.forget_the_count()
+                self.back_up()
+                self.assertEqual(len(self.records()), 1)
+
+    @unittest.skipIf(os.getuid() == 0, "root reads every file")
+    def test_the_untracked_files_still_to_come_are_named_before_many_unsaved(self):
+        for i in range(4):
+            write(f"{self.repo}/new{i}.txt", "x\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "more")
+        write(f"{self.repo}/file.txt", "edited\n")
+        for i in range(4):
+            write(f"{self.repo}/new{i}.txt", "edited\n")
+            os.chmod(f"{self.repo}/new{i}.txt", 0)
+        self.replace_git("ls-files -o", "echo broken >&2; exit 1")
+        with self.hook_with("MAX_RECORDED_UNSAVED", "3"):
+            self.back_up()
+        [record] = self.records()
+        self.assertEqual((len(record["unsaved"]), record["unsaved_count"]), (3, 5))
+        self.assertIn("未追跡ファイル", record["unsaved"][0])
 
     def test_backups_are_deleted_after_30_days(self):
         write(f"{self.repo}/file.txt", "edited\n")
