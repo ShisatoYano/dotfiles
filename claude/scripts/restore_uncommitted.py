@@ -58,7 +58,8 @@ def staged_apart(record: dict) -> list[list[str]]:
 
 
 def read_up_to(stream: BinaryIO, size: int) -> bytes:
-    """Like stream.read(size), but a damaged size, which can exceed the memory, costs only what really comes."""
+    """Like stream.read(size), but takes no more memory than the bytes that come before the stream ends, since a
+    damaged size can exceed the memory."""
     chunks = []
     while size > 0 and (chunk := stream.read(min(size, CHUNK_BYTES))):
         chunks.append(chunk)
@@ -74,8 +75,10 @@ def blob_reader(store: str) -> Iterator[Callable[[str], bytes]]:
     def read(blob: str) -> bytes:
         nonlocal batch
         if not batch:
-            batch = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, env={**env, "GIT_OBJECT_DIRECTORY": store})
+            # Over core.bigFileThreshold git streams a blob, and then loops forever when its size is damaged.
+            batch = subprocess.Popen(["git", "-c", "core.bigFileThreshold=1000g", "cat-file", "--batch"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     env={**env, "GIT_OBJECT_DIRECTORY": store})
         batch.stdin.write(f"{blob}\n".encode())
         batch.stdin.flush()
         header = batch.stdout.readline().split()
