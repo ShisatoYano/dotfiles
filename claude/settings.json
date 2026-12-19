@@ -208,5 +208,6 @@
   },
   "feedbackDrafts": "off",
   "autoMemoryEnabled": false,
-  "theme": "auto"
+  "theme": "auto",
+  "remoteControlAtStartup": true
 }
