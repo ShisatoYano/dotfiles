@@ -25,7 +25,7 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 4. `## Verification`(テンプレートなら確認結果の欄)には、テストの意図の表の行ごとに、無ければ完了条件ごとに、実行したコマンド・証拠・判定を書く。テスト結果は CI の結果だけで数えない。合意した証拠を判断基準と並べて載せ、図を見て判断したなら判断に使った図(ベースラインと重ねたものがあればそれ)も載せる
 5. 図なしと合意したなら、本文に`<!-- no-figure: <理由> -->`を書く(`ask-pr-evidence.py`が、画像もこの宣言も無い`gh pr create`で確認を挟むため)。図が多い・ログや表が長いときは、本文には判断に要るものだけを載せ、残りは PR コメントに置いて本文から参照する
 6. 画像は作成の前に`references/github-image-upload.md`で URL にして本文に入れる
-7. 本文のファイルを、変更を見た`reviewer`に`SendMessage`で渡し、事実と件数を元の記録と照らさせて誤りを直し、直した文も同じ`reviewer`に照らし直させる。それから`git -C <ブランチを作ったリポジトリのパス> push -u origin <branch>`で push し、そのリポジトリを cwd にして`gh pr create --draft --head <branch> --body-file <file>`でドラフトの PR を作る。どちらもほかのコマンドとつながずに実行し、`<file>`は変数を使わないパスで書く(hook が確認なしで通すのはこの形だけのため)。ドラフトの作成はユーザーに確認せずに行う。積んだ PR は`references/pr-split.md`の「積んだ PR の出し方」に従う
+7. 本文のファイルを、変更を見た`reviewer`に`SendMessage`で渡し、事実と件数を元の記録と照らさせて誤りを直し、直した文も同じ`reviewer`に照らし直させる。それから`git -C <ブランチを作ったリポジトリのパス> push -u origin <branch>`で push し、そのリポジトリを cwd にして`gh pr create --draft --head <branch> --body-file <file>`でドラフトの PR を作る。どちらもほかのコマンドとつながずに実行し、`<file>`は変数を使わないパスで書く(この形なら hook が確認なしで通すため)。ドラフトの作成はユーザーに確認せずに行う。積んだ PR は`references/pr-split.md`の「積んだ PR の出し方」に従う
 8. 作った PR の URL とタイトル・本文をそのまま報告し、貼った画像のパスと見出しを添える
 
 ## CI とオープン
