@@ -144,7 +144,6 @@ BLOCKED = [
     ("rm -r of a word with {} after pushd", "pushd /home/user && rm -r a{}b"),
     ("rm -r run by find -exec after cd", f"cd {SCRATCH}/s && find . -exec rm -rf {{}} +"),
     ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
-    # A link made in the same command doesn't exist yet when the hook resolves the target.
     ("rm -r through a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
     ("rm -r under a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/sub"),
     ("rm -r of a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L"),
