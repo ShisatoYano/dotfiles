@@ -97,18 +97,23 @@ class AuditReminderTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def make_dotfiles(self, added: int) -> str:
-        """~/dotfiles whose origin/main adds `added` lines under claude/ to the returned commit."""
+    def make_dotfiles(self, added: int, deleted: int = 0) -> str:
+        """~/dotfiles whose origin/main adds `added` and deletes `deleted` lines under claude/ from the returned commit."""
         repo = os.path.join(self.home, "dotfiles")
         os.makedirs(os.path.join(repo, "claude"))
         git(repo, "init", "-q", "-b", "main")
-        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+        old = os.path.join(repo, "claude", "old.md")
+        with open(old, "w") as f:
+            f.write("y\n" * deleted)
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "base")
         base = git(repo, "rev-parse", "HEAD")
+        os.remove(old)
         with open(os.path.join(repo, "claude", "a.md"), "w") as f:
             f.write("x\n" * added)
         with open(os.path.join(repo, "outside.md"), "w") as f:
             f.write("x\n" * 5000)
-        git(repo, "add", ".")
+        git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "add")
         git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         return base
@@ -135,11 +140,11 @@ class AuditReminderTest(unittest.TestCase):
                 self.assertIn(self.record, out)
 
     def test_counts_only_lines_added_under_claude(self):
-        # 1,000 is the provisional threshold; lines outside claude/ are not settings.
-        for added, asks in ((1000, False), (1001, True)):
-            with self.subTest(added=added):
+        # 1,000 is the provisional threshold; lines outside claude/ are not settings, nor are deleted lines.
+        for added, deleted, asks in ((1000, 0, False), (1001, 0, True), (1000, 500, False)):
+            with self.subTest(added=added, deleted=deleted):
                 shutil.rmtree(os.path.join(self.home, "dotfiles"), ignore_errors=True)
-                self.write_record(self.make_dotfiles(added) + "\n")
+                self.write_record(self.make_dotfiles(added, deleted) + "\n")
                 out = self.start()
                 self.assertEqual(self.ASK in out, asks, out)
                 if asks:
@@ -154,12 +159,29 @@ class AuditReminderTest(unittest.TestCase):
                 out = self.start()
                 self.assertNotIn("全体点検", out)
                 self.assertIn("タスクを始めるときは`task-workflow`", out)
+        # A record must never reach git as an option: --output=x would write a file.
+        self.assertEqual(git(os.path.join(self.home, "dotfiles"), "status", "--porcelain"), "")
         git(os.path.join(self.home, "dotfiles"), "update-ref", "-d", "refs/remotes/origin/main")
         self.write_record(git(os.path.join(self.home, "dotfiles"), "rev-list", "--max-parents=0", "HEAD"))
         self.assertNotIn("全体点検", self.start())
         shutil.rmtree(os.path.join(self.home, "dotfiles"))
         os.remove(self.record)
         self.assertNotIn("全体点検", self.start())
+
+    def test_unreadable_record_keeps_the_rest_of_the_output(self):
+        # An audit-reminder failure must not drop the note path and entry points with it.
+        self.make_dotfiles(5000)
+        for kind in ("directory", "bad bytes"):
+            with self.subTest(kind):
+                if kind == "directory":
+                    os.makedirs(self.record)
+                else:
+                    os.rmdir(self.record)
+                    with open(self.record, "wb") as f:
+                        f.write(b"\xff\xfe\n")
+                out = self.start()
+                self.assertNotIn("全体点検", out)
+                self.assertIn("タスクを始めるときは`task-workflow`", out)
 
     def test_only_new_starts_ask(self):
         # After compaction the task is already under way; asking before it starts is too late.
