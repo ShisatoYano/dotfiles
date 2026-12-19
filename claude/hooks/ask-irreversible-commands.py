@@ -42,12 +42,12 @@ rm with -r/-R/--recursive (alone, in a group such as -rf, or --recursive cut
 to a prefix such as --rec, which GNU rm takes) passes when every target is
 under /tmp/claude-<uid>/ (the scratchpad), after symlinks and .. are
 resolved, and asks when one is outside it or there is none (xargs rm -rf
-adds them from its input). It is blocked when a target or flag is built from
-an expansion, glob or braces (a word before -- that starts with one may be
--r), or a target is relative after a cd, pushd or popd (before them it is
-read from the hook's cwd). A command word built from an expansion ($RM, $X)
-is judged as rm when it spells rm or gets a recursive flag, and asks where
-rm would be blocked.
+adds them from its input) or one is the {} that find -exec fills in. It is
+blocked when a target or flag is built from an expansion, glob or braces (a
+word before -- that starts with one may be -r), or a target is relative
+after a cd, pushd or popd (before them it is read from the hook's cwd). A
+command word built from an expansion ($RM, $X) is judged as rm when it
+spells rm or gets a recursive flag, and asks where rm would be blocked.
 
 git branch asks with -D, or -d/--delete with -f/--force; git tag with
 -d/--delete. A long option counts in any prefix git's parse-options takes
@@ -59,8 +59,8 @@ word built from an expansion that is followed by those ($GIT branch -D).
 (git worktree remove --force is blocked by block-discard-changes.py.)
 
 Commands are read the way bash runs them (shell_commands.runnable_words:
-subshells, braces, &, wrappers such as env, xargs, sh -c and $(...)
-included), so text that merely mentions a command, such as a commit
+subshells, braces, &, wrappers such as env, xargs, find -exec, sh -c and
+$(...) included), so text that merely mentions a command, such as a commit
 message, doesn't ask.
 
 Printing permissionDecision "ask" on stdout prompts the user even in auto
@@ -310,6 +310,9 @@ def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
     for word in targets:
         if word.unsafe:
             return BLOCK, f"rm -r target built from an expansion or glob: {word.value}"
+        if "{}" in word.value:  # find -exec fills it in
+            verdict = (ASK, "rm -r whose targets are not in the command")
+            continue
         path = os.path.expanduser(word.value)
         if not os.path.isabs(path):
             if cwd is None:
