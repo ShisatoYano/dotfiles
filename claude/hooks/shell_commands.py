@@ -27,7 +27,6 @@ WRAPPERS = {"env": "uCS", "command": "", "exec": "a", "nohup": "", "nice": "n",
 XARGS_SHORT = set("adEILnPsj")
 XARGS_LONG = {"arg-file", "delimiter", "eof", "replace", "max-lines", "max-args",
               "max-procs", "max-chars", "process-slot-var", "jobs"}
-# find's actions that run the command after them, up to a ; or a + after {}.
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", "<", ">>", ">&", ">|", ">")
 ANSI_C_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)", re.S)
@@ -489,19 +488,20 @@ def xargs_command(argv: list[Word], k: int) -> int:
 
 def find_commands(argv: list[Word], k: int, end: int) -> list[tuple[int, int]]:
     """Start and end of each command the find at argv[k] runs with -exec, -execdir,
-    -ok or -okdir, up to argv[end]; a command ends before its ; or the + after {}."""
-    found, j = [], k + 1
-    while j < end:
-        if argv[j].value not in FIND_EXEC:
-            j += 1
+    -ok or -okdir, up to argv[end]; a command ends before its ; or the + after {}.
+    Each such word starts one, even inside another's command or as a test's value
+    (-name -exec), and one with no end runs nothing, since find rejects it."""
+    found = []
+    for i in range(k + 1, end):
+        if argv[i].value not in FIND_EXEC:
             continue
-        start = j = j + 1
+        j = start = i + 1
         while j < end and argv[j].value != ";" and not (
             argv[j].value == "+" and j > start and argv[j - 1].value == "{}"
         ):
             j += 1
-        found.append((start, j))
-        j += 1
+        if j < end:
+            found.append((start, j))
     return found
 
 

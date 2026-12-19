@@ -310,13 +310,13 @@ def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
     for word in targets:
         if word.unsafe:
             return BLOCK, f"rm -r target built from an expansion or glob: {word.value}"
-        if "{}" in word.value:  # find -exec fills it in
+        path = os.path.expanduser(word.value)
+        if not os.path.isabs(path) and cwd is None:
+            return BLOCK, f"rm -r relative target after cd: {word.value}"
+        if "{}" in word.value:  # find -exec or xargs -I{} may fill it in
             verdict = (ASK, "rm -r whose targets are not in the command")
             continue
-        path = os.path.expanduser(word.value)
         if not os.path.isabs(path):
-            if cwd is None:
-                return BLOCK, f"rm -r relative target after cd: {word.value}"
             path = os.path.join(cwd, path)
         if not os.path.realpath(path).startswith(scratch + "/"):
             verdict = (ASK, f"rm -r outside the scratchpad: {word.value}")

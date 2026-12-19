@@ -83,7 +83,9 @@ ASKED = [
     ("rm -r run by find -ok", "find /home/user -ok rm -rf {} \\;"),
     ("rm -r run by the second -exec", "find /home/user -name x -exec ls {} \\; -exec rm -rf {} +"),
     ("rm -r run by find -exec through a wrapper", "find /home/user -name x -exec sudo rm -rf {} +"),
-    ("rm -r run by find -exec after cd", f"cd {SCRATCH}/s && find . -exec rm -rf {{}} +"),
+    ("rm -r run by an -exec after a test's -exec value", "find /home/user -name -exec -exec rm -rf {} +"),
+    ("rm -r run by an -exec after a test's -ok value", "find /home/user -path -ok -exec rm -rf {} +"),
+    ("heredoc to a find -exec with no end", "find . -exec cat <<'EOF'\nrm -rf /home/user/x\nEOF"),
     ("rm -r of an absolute path with .. after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
     ("branch -d --force", "git branch -d --force foo"),
     ("branch --delete --force", "git branch --delete --force foo"),
@@ -136,6 +138,11 @@ BLOCKED = [
     ("rm -r relative after a cd that may fail before ;", f"cd {SCRATCH}/s/x; rm -rf y"),
     ("rm -r with .. after cd", f"cd {SCRATCH}/s && rm -rf ../../../home/x"),
     ("rm -r relative after pushd", f"pushd {SCRATCH}/s && rm -rf y"),
+    ("rm -r of {} after cd", "cd /home/user && rm -rf {}"),
+    ("rm -r of a word with {} after cd", "cd /home/user && rm -rf x{}"),
+    ("rm -r of {} from xargs -I after cd", "cd /home/user && ls | xargs -I{} rm -rf {}"),
+    ("rm -r of a word with {} after pushd", "pushd /home/user && rm -r a{}b"),
+    ("rm -r run by find -exec after cd", f"cd {SCRATCH}/s && find . -exec rm -rf {{}} +"),
     ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
 ]
 
