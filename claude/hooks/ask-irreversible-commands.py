@@ -47,7 +47,11 @@ blocked when a target or flag is built from an expansion, glob or braces (a
 word before -- that starts with one may be -r), or a target is relative
 after a cd, pushd or popd (before them it is read from the hook's cwd). A
 command word built from an expansion ($RM, $X) is judged as rm when it
-spells rm or gets a recursive flag, and asks where rm would be blocked.
+spells rm or gets a recursive flag, and asks where rm would be blocked. A
+recursive rm is also blocked when the same command makes a link (ln, or cp
+with -s or --symbolic-link cut to a prefix such as --sy), before or after it
+(a loop runs it again): the link doesn't exist yet when its target is
+resolved. Run apart, the link is followed.
 
 git branch asks with -D, or -d/--delete with -f/--force; git tag with
 -d/--delete. A long option counts in any prefix git's parse-options takes
@@ -89,6 +93,7 @@ RM_BLOCK_GUIDANCE = (
     "消す先を確かめられない rm は止めます。 (matched: {reason})\n"
     "作り直しのために消すのなら、消さずに新しい名前のフォルダ(`mktemp -d` など)を使ってください。"
     "消す必要があるなら、変数・cd・glob・波括弧を使わない絶対パスで書き直してください(スクラッチパッドの下なら確認なしで通ります)。"
+    "リンクを作るコマンド(ln・cp -s)と rm -r は、別の Bash 呼び出しに分ければ作ったリンクを辿って判定します。"
     "スクラッチパッドの外を消す必要があるなら、ユーザーに `!` での実行を頼み、同じ削除を別の書き方ですり抜けようとしないでください。"
 )
 
@@ -149,6 +154,8 @@ GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--ex
                     "--super-prefix", "--config-env"}
 
 GH_WORD = re.compile(r"(?<![A-Za-z0-9_])gh(?![A-Za-z0-9_-])")
+# cp's short options that take a value, so a group stops at them (cp -tdirs is no -s).
+CP_VALUE = set("St")
 RM_WORD = re.compile(r"(?<![A-Za-z0-9_])rm(?![A-Za-z0-9_-])")
 
 PASS, ASK, BLOCK = 0, 1, 2
@@ -297,12 +304,38 @@ def has_rm_recursive(args: list) -> bool:
     return any(rm_recursive(word.value) for word in rm_words(args)[1])
 
 
-def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
+def makes_link(argv: list) -> bool:
+    """ln, or cp with -s in a group or --symbolic-link cut to a prefix GNU cp takes (--sy)."""
+    plain = shell_commands.plain_name(argv[0])
+    if plain == "ln":
+        return True
+    if plain != "cp":
+        return False
+    for word in argv[1:]:
+        value = word.value
+        if value == "--":
+            break
+        if value.startswith("--"):
+            name = value[2:].partition("=")[0]
+            if len(name) >= 2 and "symbolic-link".startswith(name):
+                return True
+        elif value.startswith("-") and value != "-":
+            for c in value[1:]:
+                if c == "s":
+                    return True
+                if c in CP_VALUE:
+                    break  # the rest of the group is the flag's value
+    return False
+
+
+def judge_rm(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
     before, options, targets = rm_words(argv[1:])
     if any(may_be_flag(word) for word in before):
         return BLOCK, "rm argument may become flags"
     if not any(rm_recursive(word.value) for word in options):
         return PASS, ""
+    if links:
+        return BLOCK, "rm -r in the same command as ln or cp -s, whose link isn't made yet"
     if not targets:
         return ASK, "rm -r whose targets are not in the command"
     scratch = os.path.realpath(f"/tmp/claude-{os.getuid()}")
@@ -379,7 +412,9 @@ def judge_git(argv: list) -> tuple[int, str]:
 def judge(command: str, cwd: str) -> tuple[int, str]:
     best = (PASS, "")
     cwd_known: str | None = cwd
-    for argv in shell_commands.runnable_words(command):
+    commands = shell_commands.runnable_words(command)
+    links = any(makes_link(argv) for argv in commands)
+    for argv in commands:
         name = argv[0]
         plain = shell_commands.plain_name(name)
         if plain in ("cd", "pushd", "popd"):
@@ -394,7 +429,7 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
         # A name built from an expansion ($RM, $X) is taken as rm when it gets a
         # recursive flag, and judged as git: that asks only for branch/tag deletes.
         if plain == "rm" or (expansion and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
-            level, reason = judge_rm(argv, cwd_known)
+            level, reason = judge_rm(argv, cwd_known, links)
             verdicts.append((level if plain == "rm" else min(level, ASK), reason))
         if plain == "git" or expansion:
             verdicts.append(judge_git(argv))

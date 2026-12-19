@@ -13,7 +13,7 @@ import os
 import tempfile
 import unittest
 
-from .hook_runner import bash, hook_path, run_hook
+from .hook_runner import bash, hook_path, run_hook, run_hook_process
 
 HOOK = hook_path("ask-irreversible-commands.py", "ASK_IRREVERSIBLE_COMMANDS_HOOK")
 SCRATCH = f"/tmp/claude-{os.getuid()}"
@@ -144,6 +144,16 @@ BLOCKED = [
     ("rm -r of a word with {} after pushd", "pushd /home/user && rm -r a{}b"),
     ("rm -r run by find -exec after cd", f"cd {SCRATCH}/s && find . -exec rm -rf {{}} +"),
     ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
+    # A link made in the same command doesn't exist yet when the hook resolves the target.
+    ("rm -r through a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
+    ("rm -r under a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/sub"),
+    ("rm -r of a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L"),
+    ("rm -r after ln -sfn and ;", f"ln -sfn /home/user {SCRATCH}/s/L; rm -rf {SCRATCH}/s/L/x"),
+    ("rm -r through a link cp -s makes", f"cp -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
+    ("rm -r through a link cp -as makes", f"cp -as /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
+    ("rm -r through a link cp --symbolic-link makes", f"cp --symbolic-link /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
+    ("rm -r through a link cp --sy makes", f"cp --sy /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
+    ("rm -r before ln in a loop", f"for i in 1 2; do rm -rf {SCRATCH}/s/L/x; ln -sfn /home/user {SCRATCH}/s/L; done"),
 ]
 
 # Reads, and the writes left to the other hooks. (why, command)
@@ -210,6 +220,9 @@ PASSED = [
     ("find -exec ls", "find . -exec ls -l {} +"),
     ("-exec as another command's argument", "echo -exec rm -rf /home/user/x"),
     ("[ with substitutions", '[ "$(gh pr view 1 --json headRefOid)" = "$(git rev-parse HEAD)" ]'),
+    ("cp without -s, then rm -r in the scratchpad", f"cp -a /home/user/x {SCRATCH}/s/y && rm -rf {SCRATCH}/s/y"),
+    ("cp -t whose value has an s, then rm -r", f"cp -t{SCRATCH}/s /home/user/x && rm -rf {SCRATCH}/s/y"),
+    ("ln, then rm without -r", f"ln -s /home/user/x {SCRATCH}/s/L && rm -f {SCRATCH}/s/L"),
 ]
 
 
@@ -257,3 +270,8 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
         out = os.path.join(self._tmp.name, "out")
         os.symlink("/home", out)
         self.assertEqual(self.verdict(f"rm -r {out}/x"), "ask")
+
+    def test_rm_with_a_link_made_in_the_same_command_tells_to_split_them(self):
+        r = run_hook_process(HOOK, bash(f"ln -s /home {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/x", self._tmp.name), self._tmp.name)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("別の Bash 呼び出し", r.stderr)
