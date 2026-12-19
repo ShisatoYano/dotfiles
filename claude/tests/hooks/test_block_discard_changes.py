@@ -63,6 +63,9 @@ PASSED = [
     ("switch -c takes the rest as the branch name", "git switch -cfix"),
     ("switch -c's value may look like a flag", "git switch -c -f"),
     ("plain switch keeps changes", "git switch feat"),
+    # The block message for git checkout <branch or commit> points at these two.
+    ("switch after a cd keeps changes", "cd . && git switch feat"),
+    ("switch --detach to a commit keeps changes", "cd . && git switch --detach HEAD"),
     ("reset without --hard", "git reset HEAD file.txt"),
     ("stash list is read-only", "git stash list"),
     ("worktree remove refuses a dirty worktree without --force", "git worktree remove wt"),

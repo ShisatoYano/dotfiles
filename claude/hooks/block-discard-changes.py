@@ -36,6 +36,11 @@ GUIDANCE = (
     "`!git restore ...` などをユーザー自身に実行してもらってください。"
 )
 
+CHECKOUT_GUIDANCE = (
+    "\nブランチに切り替えるなら `git switch <ブランチ>`、コミットを取り出すなら"
+    " `git switch --detach <コミット>` で書き直せば止まりません。"
+)
+
 UNPARSED_GUIDANCE = (
     "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして止めました。 (error: {error})\n"
     "コマンドを短く分けて実行し直してください。それでも止まる場合は、対象と理由をユーザーに伝え、"
@@ -210,7 +215,8 @@ def main() -> int:
         shell_commands.start_clock()
         reason = find_discard(command, data.get("cwd") or os.getcwd())
         if reason:
-            print(GUIDANCE.format(reason=reason), file=sys.stderr)
+            hint = CHECKOUT_GUIDANCE if reason.startswith("git checkout") else ""
+            print(GUIDANCE.format(reason=reason) + hint, file=sys.stderr)
             return 2
         return 0
     except Exception as e:
