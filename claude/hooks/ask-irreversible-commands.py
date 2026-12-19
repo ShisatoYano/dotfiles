@@ -76,8 +76,7 @@ import sys
 ASK_GUIDANCE = (
     "やり直せない操作のため、ユーザーの承認が必要です。 (matched: {reason})\n"
     "対象と影響を確認してから承認してください。"
-    "読み取りだけのつもりなら、gh は view・list などの読み取りのサブコマンドや gh api の GET で、"
-    "rm -r はスクラッチパッド(/tmp/claude-<uid>/)の下の、変数を使わない絶対パスで実行し直すと確認なしで通ります。"
+    "gh で読み取りだけのつもりなら、view・list などの読み取りのサブコマンドや gh api の GET で実行し直すと確認なしで通ります。"
 )
 
 BLOCK_GUIDANCE = (
@@ -279,30 +278,22 @@ def rm_recursive(value: str) -> bool:
     return value.startswith("-") and value != "-" and ("r" in value or "R" in value)
 
 
+def rm_words(args: list) -> tuple[list, list, list]:
+    """rm's words before --, its options (GNU rm reads them anywhere before --) and its targets."""
+    end = next((k for k, word in enumerate(args) if word.value == "--"), len(args))
+    options = [word for word in args[:end] if word.value.startswith("-") and word.value != "-"]
+    return args[:end], options, [word for word in args[:end] if word not in options] + args[end + 1 :]
+
+
 def has_rm_recursive(args: list) -> bool:
-    for word in args:
-        if word.value == "--":
-            return False
-        if rm_recursive(word.value):
-            return True
-    return False
+    return any(rm_recursive(word.value) for word in rm_words(args)[1])
 
 
 def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
-    recursive, targets, i = False, [], 1
-    while i < len(argv):
-        word, value = argv[i], argv[i].value
-        i += 1
-        if value == "--":
-            targets.extend(argv[i:])
-            break
-        if may_be_flag(word):
-            return ASK, "rm argument may become flags"
-        if value.startswith("-") and value != "-":
-            recursive = recursive or rm_recursive(value)
-        else:
-            targets.append(word)
-    if not recursive:
+    before, options, targets = rm_words(argv[1:])
+    if any(may_be_flag(word) for word in before):
+        return ASK, "rm argument may become flags"
+    if not any(rm_recursive(word.value) for word in options):
         return PASS, ""
     if not targets:
         return ASK, "rm -r whose targets are not in the command"
@@ -382,16 +373,17 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
         if plain in ("cd", "pushd", "popd"):
             cwd_known = None
             continue
+        expansion = name.unsafe and name.value not in ("[", "[[")  # a lone [ is no glob
         verdicts = []
         if plain == "gh" or (
-            name.unsafe and (GH_WORD.search(name.value) or (len(argv) > 1 and argv[1].value in GH_GROUPS | {"api"}))
+            expansion and (GH_WORD.search(name.value) or (len(argv) > 1 and argv[1].value in GH_GROUPS | {"api"}))
         ):
             verdicts.append(judge_gh(argv))
         # A name built from an expansion ($RM, $X) is taken as rm when it gets a
         # recursive flag, and judged as git: that asks only for branch/tag deletes.
-        if plain == "rm" or (name.unsafe and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
+        if plain == "rm" or (expansion and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
             verdicts.append(judge_rm(argv, cwd_known))
-        if plain == "git" or name.unsafe:
+        if plain == "git" or expansion:
             verdicts.append(judge_git(argv))
         for level, reason in verdicts:
             if level > best[0]:
