@@ -1,17 +1,19 @@
 """Tests for session-notes.py: what it tells Claude after compaction and on a
-fresh start, and the note format and entry points it names on every start.
+fresh start, the note format and entry points it names on every start, and
+when it asks for a whole-settings audit.
 
-Principles: 原則外
+Principles: 原則外, except the audit reminder: 原則3「追加の前に削除ができないかを検討する」
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
 import os
+import shutil
 import tempfile
 import time
 import unittest
 
-from .hook_runner import hook_path, run_hook_process
+from .hook_runner import git, hook_path, run_hook_process
 
 HOOK = hook_path("session-notes.py", "SESSION_NOTES_HOOK_UNDER_TEST")
 
@@ -81,3 +83,87 @@ class SessionNotesTest(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn(f"作業メモの書式: {fmt}", r.stdout)
                 self.assertIn("タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`", r.stdout)
+
+
+class AuditReminderTest(unittest.TestCase):
+    ASK = "全体点検(全体が目的・原則・設計思想から外れていないか)をするかユーザーに聞いて"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = self._tmp.name
+        self.record = os.path.join(self.home, ".local/state/claude-code/principle-audit/last-audit")
+        os.makedirs(os.path.dirname(self.record))
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def make_dotfiles(self, added: int) -> str:
+        """~/dotfiles whose origin/main adds `added` lines under claude/ to the returned commit."""
+        repo = os.path.join(self.home, "dotfiles")
+        os.makedirs(os.path.join(repo, "claude"))
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+        base = git(repo, "rev-parse", "HEAD")
+        with open(os.path.join(repo, "claude", "a.md"), "w") as f:
+            f.write("x\n" * added)
+        with open(os.path.join(repo, "outside.md"), "w") as f:
+            f.write("x\n" * 5000)
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "add")
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        return base
+
+    def start(self, source: str = "startup"):
+        r = run_hook_process(HOOK, {"session_id": "s1", "source": source, "cwd": "/work/a"}, self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def write_record(self, text: str) -> None:
+        with open(self.record, "w") as f:
+            f.write(text)
+
+    def test_asks_when_there_is_no_record(self):
+        # Without a record the growth cannot be measured, so the first audit is offered.
+        self.make_dotfiles(1)
+        for text in (None, "", "\n"):
+            with self.subTest(record=text):
+                if text is not None:
+                    self.write_record(text)
+                out = self.start()
+                self.assertIn("全体点検の記録が無いので", out)
+                self.assertIn(self.ASK, out)
+                self.assertIn(self.record, out)
+
+    def test_counts_only_lines_added_under_claude(self):
+        # 1,000 is the provisional threshold; lines outside claude/ are not settings.
+        for added, asks in ((1000, False), (1001, True)):
+            with self.subTest(added=added):
+                shutil.rmtree(os.path.join(self.home, "dotfiles"), ignore_errors=True)
+                self.write_record(self.make_dotfiles(added) + "\n")
+                out = self.start()
+                self.assertEqual(self.ASK in out, asks, out)
+                if asks:
+                    self.assertIn("`claude/`に1,001行足されたので", out)
+
+    def test_silent_when_git_cannot_tell(self):
+        # A broken setup must not pass for a missing record, nor hide the rest of the output.
+        self.make_dotfiles(5000)
+        for record in ("0" * 40, "--output=x", "not a commit"):
+            with self.subTest(record=record):
+                self.write_record(record)
+                out = self.start()
+                self.assertNotIn("全体点検", out)
+                self.assertIn("タスクを始めるときは`task-workflow`", out)
+        git(os.path.join(self.home, "dotfiles"), "update-ref", "-d", "refs/remotes/origin/main")
+        self.write_record(git(os.path.join(self.home, "dotfiles"), "rev-list", "--max-parents=0", "HEAD"))
+        self.assertNotIn("全体点検", self.start())
+        shutil.rmtree(os.path.join(self.home, "dotfiles"))
+        os.remove(self.record)
+        self.assertNotIn("全体点検", self.start())
+
+    def test_only_new_starts_ask(self):
+        # After compaction the task is already under way; asking before it starts is too late.
+        self.make_dotfiles(1)
+        for source in ("startup", "clear", "resume", "fork", "compact"):
+            with self.subTest(source):
+                self.assertEqual(self.ASK in self.start(source), source != "compact")
