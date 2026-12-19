@@ -15,6 +15,7 @@ from .hook_runner import bash, hook_path, run_hook_process
 
 PR_HOOK = hook_path("block-pr-write-actions.py", "BLOCK_PR_WRITE_ACTIONS_HOOK")
 PUSH_HOOK = hook_path("block-git-push.py", "BLOCK_GIT_PUSH_HOOK")
+RM_HOOK = hook_path("ask-irreversible-commands.py", "ASK_IRREVERSIBLE_COMMANDS_HOOK")
 
 # (why, hook, blocked command, text the message must contain)
 CASES = [
@@ -23,6 +24,9 @@ CASES = [
     ("write the merge pin as a literal sha", PR_HOOK, "gh pr merge 1 --squash --match-head-commit $SHA", "16進の値をそのまま"),
     ("keep variables after the gh pr action", PR_HOOK, "gh pr --repo $R view 1", "アクションの後ろに置いて"),
     ("push with git -C instead of cd", PUSH_HOOK, "cd repo && git push", "git -C <path> push"),
+    ("make a new folder instead of removing one", RM_HOOK, 'rm -rf "$D"', "mktemp -d"),
+    ("rewrite rm with an absolute path", RM_HOOK, 'rm -rf "$D"', "絶対パスで書き直して"),
+    ("leave rm outside the scratchpad to the user", RM_HOOK, 'rm -rf "$D"', "`!` での実行を頼み"),
 ]
 
 

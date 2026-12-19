@@ -75,40 +75,9 @@ ASKED = [
     ("rm -r of the scratchpad's root", f"rm -r {SCRATCH}"),
     ("rm -r with .. out of the scratchpad", f"rm -r {SCRATCH}/../etc"),
     ("rm -r with one target outside", f"rm -r {SCRATCH}/s/x /home/user/x"),
-    ("rm -r of a glob", f"rm -r {SCRATCH}/s/*"),
-    ("rm -r of a variable", 'rm -r "$D"'),
     ("rm -r of ~", "rm -rf ~/x"),
-    ("rm flags from a variable", "rm $FLAGS /home/user/x"),
-    ("rm whose first word may be -r", 'rm "$A" /home/user/x'),
     ("rm -r with targets from xargs", "find . -name x | xargs rm -rf"),
-    ("rm -r of a relative path after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
-    ("rm -r relative after cd", "cd /home/user && rm -r x"),
-    # A cd before rm, or a variable in its targets, asks whatever it leads to.
-    ("cd that may fail before ;, then the old cwd", f"cd {SCRATCH}/s/x; rm -rf y"),
-    ("cd that may fail before a newline", f"cd {SCRATCH}/s/x\nrm -rf y"),
-    ("rm after cd ||", f"cd {SCRATCH}/s/x || rm -rf y"),
-    ("&& after || may run without the cd", f"true || cd {SCRATCH}/s/x && rm -rf y"),
-    ("cd to ~, kept unread", "cd ~/data && rm -rf y"),
-    ("cd that CDPATH may redirect", f"cd {SCRATCH}/s/x && cd sub && rm -rf y"),
-    ("cd by builtin", f"cd {SCRATCH}/s/x && builtin cd /home && rm -rf y"),
-    ("command word from an expansion may be cd", f"cd {SCRATCH}/s/x && $C /home && rm -rf y"),
-    ("cd in a function", f"f() {{ cd /home; }}; cd {SCRATCH}/s/x && f && rm -rf y"),
-    ("cd in a { } group", f"cd {SCRATCH}/s/x && {{ cd /home; }} && rm -rf y"),
-    ("variable from a substitution", "T=$(mktemp -d); rm -rf $T"),
-    ("variable outside the scratchpad", "D=/home/yano; rm -rf $D/x"),
-    ("variable assigned again", f"D={SCRATCH}/s/x; D=/home/yano; rm -rf $D"),
-    ("variable with no value in the command", f"D={SCRATCH}/s; rm -rf $E/x"),
-    ("variable with .. out of the scratchpad", f"D={SCRATCH}/s; rm -rf $D/../../../home/x"),
-    ("relative .. out of the scratchpad after cd", f"cd {SCRATCH}/s && rm -rf ../../../home/x"),
-    ("variable assigned only if something before worked", f"true && D={SCRATCH}/s/x; rm -rf $D"),
-    ("variable set by read", f"D={SCRATCH}/s/x; read D; rm -rf $D"),
-    ("variable set by for", f"D={SCRATCH}/s/x; for D in /home; do :; done; rm -rf $D"),
-    ("variable set by eval", f"D={SCRATCH}/s/x; eval D=/home; rm -rf $D"),
-    ("variable set in a function", f"D={SCRATCH}/s/x; f() {{ D=/home; }}; f; rm -rf $D"),
-    ("value split into two targets", f"D='{SCRATCH}/s/x /home/yano'; rm -rf $D"),
-    ("IFS splits the value", f"D={SCRATCH}/s/x; IFS=/; rm -rf $D"),
-    ("$ in single quotes is no variable", f"D={SCRATCH}/s/x; rm -rf '$D'\"$D\""),
-    ("variable that is a flag", f"D=-r; rm $D {SCRATCH}/s/x /home/x"),
+    ("rm -r of an absolute path with .. after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
     ("branch -d --force", "git branch -d --force foo"),
     ("branch --delete --force", "git branch --delete --force foo"),
     ("branch -df", "git branch -df foo"),
@@ -138,6 +107,7 @@ ASKED = [
     # A command name built from an expansion.
     ("rm named by a variable", "$RM -rf /x"),
     ("rm named by an assigned variable", "X=rm; $X -rf /home/yano/x"),
+    ("rm named by a variable asks where rm is blocked", "$RM -rf $D"),
     ("git named by a variable", "$GIT branch -D x"),
     ("git named by an assigned variable", "G=git; $G branch -D x"),
     ("git subcommand from a variable with -D", "git $SUB -D x"),
@@ -147,6 +117,19 @@ ASKED = [
 
 BLOCKED = [
     ("repo delete", "gh repo delete o/r --yes"),
+    # rm whose targets can't be read, wherever they lead.
+    ("rm -r of a variable", 'rm -r "$D"'),
+    ("rm -r of a variable assigned again", f"D={SCRATCH}/s/x; D=/home/yano; rm -rf $D"),
+    ("rm -r of a substitution", "T=$(mktemp -d); rm -rf $T"),
+    ("rm -r of a glob", f"rm -r {SCRATCH}/s/*"),
+    ("rm -r of braces", f"rm -r {SCRATCH}/s/{{a,b}}"),
+    ("rm flags from a variable", "rm $FLAGS /home/user/x"),
+    ("rm whose first word may be -r", 'rm "$A" /home/user/x'),
+    ("rm -r relative after cd", "cd /home/user && rm -r x"),
+    ("rm -r relative after a cd that may fail before ;", f"cd {SCRATCH}/s/x; rm -rf y"),
+    ("rm -r with .. after cd", f"cd {SCRATCH}/s && rm -rf ../../../home/x"),
+    ("rm -r relative after pushd", f"pushd {SCRATCH}/s && rm -rf y"),
+    ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
 ]
 
 # Reads, and the writes left to the other hooks. (why, command)
@@ -229,7 +212,7 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
             with self.subTest(why, command=command):
                 self.assertEqual(self.verdict(command), "ask")
 
-    def test_repo_delete_is_blocked(self):
+    def test_repo_delete_and_unread_rm_are_blocked(self):
         for why, command in BLOCKED:
             with self.subTest(why, command=command):
                 self.assertEqual(self.verdict(command), "block")
