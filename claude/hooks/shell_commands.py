@@ -27,6 +27,7 @@ WRAPPERS = {"env": "uCS", "command": "", "exec": "a", "nohup": "", "nice": "n",
 XARGS_SHORT = set("adEILnPsj")
 XARGS_LONG = {"arg-file", "delimiter", "eof", "replace", "max-lines", "max-args",
               "max-procs", "max-chars", "process-slot-var", "jobs"}
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 REDIRECTS = ("<<<", "<<-", "<<", "<>", "<&", "<", ">>", ">&", ">|", ">")
 ANSI_C_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)", re.S)
 ANSI_C_SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f",
@@ -485,6 +486,25 @@ def xargs_command(argv: list[Word], k: int) -> int:
     return -1
 
 
+def find_commands(argv: list[Word], k: int, end: int) -> list[tuple[int, int]]:
+    """Start and end of each command the find at argv[k] runs with -exec, -execdir,
+    -ok or -okdir, up to argv[end]; a command ends before its ; or the + after {}.
+    Each such word starts one, even inside another's command or as a test's value
+    (-name -exec), and one with no end runs nothing, since find rejects it."""
+    found = []
+    for i in range(k + 1, end):
+        if argv[i].value not in FIND_EXEC:
+            continue
+        j = start = i + 1
+        while j < end and argv[j].value != ";" and not (
+            argv[j].value == "+" and j > start and argv[j - 1].value == "{}"
+        ):
+            j += 1
+        if j < end:
+            found.append((start, j))
+    return found
+
+
 def after_wrapper(argv: list[Word], k: int) -> int:
     """Index of the command a wrapper (env, nice, timeout...) at argv[k] runs."""
     wrapper = argv[k].value.rsplit("/", 1)[-1]
@@ -560,18 +580,23 @@ def plain_name(word: Word) -> str:
     return "" if word.unsafe else word.value.rsplit("/", 1)[-1]
 
 
-def run_positions(argv: list[Word]) -> list[int]:
-    """Where commands start in argv: after assignments and reserved words, through
-    wrappers (env, timeout...), and what xargs/parallel run."""
+def run_positions(argv: list[Word]) -> list[tuple[int, int]]:
+    """Where commands start in argv and where they end: after assignments and
+    reserved words, through wrappers (env, timeout...), what xargs/parallel run,
+    and what find runs with -exec and the like, which ends at its ; or +."""
     name = next(
         (k for k, w in enumerate(argv) if not (ASSIGNMENT.match(w.value) or w.value in RESERVED)),
         len(argv),
     )
-    positions = command_positions(argv, name)
+    runs = [(k, len(argv)) for k in command_positions(argv, name)]
     for k, word in enumerate(argv):
         if word.value.rsplit("/", 1)[-1] in ("xargs", "parallel"):
-            positions += command_positions(argv, xargs_command(argv, k))
-    return positions
+            runs += [(j, len(argv)) for j in command_positions(argv, xargs_command(argv, k))]
+    for k, end in runs:  # runs grows here, so a find that find -exec runs is read too
+        if k < end and plain_name(argv[k]) == "find":
+            for start, stop in find_commands(argv, k, end):
+                runs += [(j, stop) for j in command_positions(argv[:stop], start)]
+    return runs
 
 
 def shell_operands(argv: list[Word], k: int) -> tuple[str, int]:
@@ -644,8 +669,9 @@ def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: 
 
 def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False) -> list[list[Word]]:
     """Every simple command bash may run from src, as Words starting at the command
-    name, in order, nested ones after. The Words keep what bash may do to them
-    (expansion, word splitting, braces, globs). Nested text is read only
+    name (through wrappers, xargs and find -exec), in order, nested ones after; a
+    command find -exec runs ends before its ; or +. The Words keep what bash may
+    do to them (expansion, word splitting, braces, globs). Nested text is read only
     where bash runs it: substitutions, the string of sh -c / eval / env -S, a heredoc
     or here-string unless a DATA_ONLY command gets it, and what a shell reads down a
     pipeline. Quoted text other commands get (a commit message, grep's pattern)
@@ -660,11 +686,10 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     commands, pieces, pipes = split_commands_detailed(src)
     result: list[list[Word]] = []
     texts = [(p.text, False) for p in pieces if p.kind == "substitution"]
-    positions = [[k for k in run_positions(argv) if k < len(argv)] for argv in commands]
+    runs = [[argv[k:end] for k, end in run_positions(argv) if k < end] for argv in commands]
 
     def stdin_shell(index: int) -> bool:
-        argv = commands[index]
-        return any(plain_name(argv[k]) in SHELLS and reads_stdin(argv, k) for k in positions[index])
+        return any(plain_name(words[0]) in SHELLS and reads_stdin(words, 0) for words in runs[index])
 
     # A command feeds a shell when a later stage of its pipeline reads commands from stdin.
     feeds_shell = [False] * len(commands)
@@ -679,12 +704,14 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     for index, argv in enumerate(commands):
         Clock.check_time()
         receiver = ""
-        for k in positions[index]:
-            name = receiver = plain_name(argv[k])
-            args = [w.value for w in argv[k + 1 :]]
-            result.append(argv[k:])
+        for words in runs[index]:
+            name = plain_name(words[0])
+            if words[-1] is argv[-1]:  # find stays the receiver of what its -exec commands share
+                receiver = name
+            args = [w.value for w in words[1:]]
+            result.append(words)
             if name in SHELLS:
-                script = shell_script(argv, k)
+                script = shell_script(words, 0)
                 if script is not None:
                     texts.append((script, False))
             elif name == "eval":

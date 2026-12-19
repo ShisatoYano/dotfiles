@@ -77,6 +77,15 @@ ASKED = [
     ("rm -r with one target outside", f"rm -r {SCRATCH}/s/x /home/user/x"),
     ("rm -r of ~", "rm -rf ~/x"),
     ("rm -r with targets from xargs", "find . -name x | xargs rm -rf"),
+    ("rm -r run by find -exec ;", "find /home/user -name x -exec rm -rf {} \\;"),
+    ("rm -r run by find -exec +", "find /home/user -name x -exec rm -rf {} +"),
+    ("rm -r run by find -execdir", "find /home/user -execdir rm -rf {} +"),
+    ("rm -r run by find -ok", "find /home/user -ok rm -rf {} \\;"),
+    ("rm -r run by the second -exec", "find /home/user -name x -exec ls {} \\; -exec rm -rf {} +"),
+    ("rm -r run by find -exec through a wrapper", "find /home/user -name x -exec sudo rm -rf {} +"),
+    ("rm -r run by an -exec after a test's -exec value", "find /home/user -name -exec -exec rm -rf {} +"),
+    ("rm -r run by an -exec after a test's -ok value", "find /home/user -path -ok -exec rm -rf {} +"),
+    ("heredoc to a find -exec with no end", "find . -exec cat <<'EOF'\nrm -rf /home/user/x\nEOF"),
     ("rm -r of an absolute path with .. after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
     ("branch -d --force", "git branch -d --force foo"),
     ("branch --delete --force", "git branch --delete --force foo"),
@@ -129,6 +138,11 @@ BLOCKED = [
     ("rm -r relative after a cd that may fail before ;", f"cd {SCRATCH}/s/x; rm -rf y"),
     ("rm -r with .. after cd", f"cd {SCRATCH}/s && rm -rf ../../../home/x"),
     ("rm -r relative after pushd", f"pushd {SCRATCH}/s && rm -rf y"),
+    ("rm -r of {} after cd", "cd /home/user && rm -rf {}"),
+    ("rm -r of a word with {} after cd", "cd /home/user && rm -rf x{}"),
+    ("rm -r of {} from xargs -I after cd", "cd /home/user && ls | xargs -I{} rm -rf {}"),
+    ("rm -r of a word with {} after pushd", "pushd /home/user && rm -r a{}b"),
+    ("rm -r run by find -exec after cd", f"cd {SCRATCH}/s && find . -exec rm -rf {{}} +"),
     ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
 ]
 
@@ -191,6 +205,10 @@ PASSED = [
     ("a variable command without rm or git flags", '$EDITOR "$F"'),
     ("git subcommand from a quoted variable without -d/-D", 'git "$SUB" --stat'),
     ("[ is a command, not a glob", "[ -f $R/x ] && echo y"),
+    ("find -exec grep", "find . -name '*.py' -exec grep -l foo {} +"),
+    ("find -exec cat", "find . -exec cat {} \\;"),
+    ("find -exec ls", "find . -exec ls -l {} +"),
+    ("-exec as another command's argument", "echo -exec rm -rf /home/user/x"),
     ("[ with substitutions", '[ "$(gh pr view 1 --json headRefOid)" = "$(git rev-parse HEAD)" ]'),
 ]
 
@@ -226,6 +244,10 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
         self.assertEqual(self.verdict("rm -r x", f"{SCRATCH}/s/w"), "pass")
         self.assertEqual(self.verdict("rm -r ../../../x", f"{SCRATCH}/s/w"), "ask")
         self.assertEqual(self.verdict("rm -r x", "/home/user"), "ask")
+
+    def test_rm_run_by_find_exec_asks_in_the_scratchpad(self):
+        # Its targets are what find finds, which the command doesn't name.
+        self.assertEqual(self.verdict(f"find {SCRATCH}/s -exec rm -rf {{}} +", f"{SCRATCH}/s/w"), "ask")
 
     def test_targets_are_judged_by_their_real_path(self):
         into = os.path.join(self._tmp.name, "into")
