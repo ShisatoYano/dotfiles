@@ -2,7 +2,7 @@
 """PreToolUse hook (matcher: Bash) that asks the user before Bash commands
 that can't be taken back: every gh command that is not a read, a recursive
 rm outside the scratchpad, `git branch -D` and `git tag -d`. `gh repo delete`
-is blocked.
+and a recursive rm whose targets can't be read are blocked.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
@@ -39,14 +39,15 @@ write to a pull request or issue asks here too; block-pr-write-actions.py
 blocks the ones it doesn't allow, and a block wins over an ask.
 
 rm with -r/-R/--recursive (alone, in a group such as -rf, or --recursive cut
-to a prefix such as --rec, which GNU rm takes) passes only when
-every target is under /tmp/claude-<uid>/ (the scratchpad), after symlinks
-and .. are resolved; a relative target is read from the hook's cwd unless a
-cd, pushd or popd comes first. It asks when a target or flag is built from
+to a prefix such as --rec, which GNU rm takes) passes when every target is
+under /tmp/claude-<uid>/ (the scratchpad), after symlinks and .. are
+resolved, and asks when one is outside it or there is none (xargs rm -rf
+adds them from its input). It is blocked when a target or flag is built from
 an expansion, glob or braces (a word before -- that starts with one may be
--r), and when there is no target (xargs rm -rf adds them from its input). A
-command word built from an expansion ($RM, $X) is judged as rm when it
-spells rm or gets a recursive flag.
+-r), or a target is relative after a cd, pushd or popd (before them it is
+read from the hook's cwd). A command word built from an expansion ($RM, $X)
+is judged as rm when it spells rm or gets a recursive flag, and asks where
+rm would be blocked.
 
 git branch asks with -D, or -d/--delete with -f/--force; git tag with
 -d/--delete. A long option counts in any prefix git's parse-options takes
@@ -76,13 +77,19 @@ import sys
 ASK_GUIDANCE = (
     "やり直せない操作のため、ユーザーの承認が必要です。 (matched: {reason})\n"
     "対象と影響を確認してから承認してください。"
-    "読み取りだけのつもりなら、gh は view・list などの読み取りのサブコマンドや gh api の GET で、"
-    "rm -r はスクラッチパッド(/tmp/claude-<uid>/)の下の、変数を使わない絶対パスで実行し直すと確認なしで通ります。"
+    "gh で読み取りだけのつもりなら、view・list などの読み取りのサブコマンドや gh api の GET で実行し直すと確認なしで通ります。"
 )
 
 BLOCK_GUIDANCE = (
     "gh repo delete は禁止されています。 (matched: {reason})\n"
     "リポジトリの削除は取り消せないため、対象と理由をユーザーに伝え、ユーザー自身に実行してもらってください。"
+)
+
+RM_BLOCK_GUIDANCE = (
+    "消す先を確かめられない rm は止めます。 (matched: {reason})\n"
+    "作り直しのために消すのなら、消さずに新しい名前のフォルダ(`mktemp -d` など)を使ってください。"
+    "消す必要があるなら、変数・cd・glob・波括弧を使わない絶対パスで書き直してください(スクラッチパッドの下なら確認なしで通ります)。"
+    "スクラッチパッドの外を消す必要があるなら、ユーザーに `!` での実行を頼み、同じ削除を別の書き方ですり抜けようとしないでください。"
 )
 
 UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、やり直せない操作を含みうるとして承認を求めます。 (error: {error})"
@@ -279,45 +286,38 @@ def rm_recursive(value: str) -> bool:
     return value.startswith("-") and value != "-" and ("r" in value or "R" in value)
 
 
+def rm_words(args: list) -> tuple[list, list, list]:
+    """rm's words before --, its options (GNU rm reads them anywhere before --) and its targets."""
+    end = next((k for k, word in enumerate(args) if word.value == "--"), len(args))
+    options = [word for word in args[:end] if word.value.startswith("-") and word.value != "-"]
+    return args[:end], options, [word for word in args[:end] if word not in options] + args[end + 1 :]
+
+
 def has_rm_recursive(args: list) -> bool:
-    for word in args:
-        if word.value == "--":
-            return False
-        if rm_recursive(word.value):
-            return True
-    return False
+    return any(rm_recursive(word.value) for word in rm_words(args)[1])
 
 
 def judge_rm(argv: list, cwd: str | None) -> tuple[int, str]:
-    recursive, targets, i = False, [], 1
-    while i < len(argv):
-        word, value = argv[i], argv[i].value
-        i += 1
-        if value == "--":
-            targets.extend(argv[i:])
-            break
-        if may_be_flag(word):
-            return ASK, "rm argument may become flags"
-        if value.startswith("-") and value != "-":
-            recursive = recursive or rm_recursive(value)
-        else:
-            targets.append(word)
-    if not recursive:
+    before, options, targets = rm_words(argv[1:])
+    if any(may_be_flag(word) for word in before):
+        return BLOCK, "rm argument may become flags"
+    if not any(rm_recursive(word.value) for word in options):
         return PASS, ""
     if not targets:
         return ASK, "rm -r whose targets are not in the command"
     scratch = os.path.realpath(f"/tmp/claude-{os.getuid()}")
+    verdict = (PASS, "")
     for word in targets:
         if word.unsafe:
-            return ASK, f"rm -r target built from an expansion or glob: {word.value}"
+            return BLOCK, f"rm -r target built from an expansion or glob: {word.value}"
         path = os.path.expanduser(word.value)
         if not os.path.isabs(path):
             if cwd is None:
-                return ASK, f"rm -r relative target after cd: {word.value}"
+                return BLOCK, f"rm -r relative target after cd: {word.value}"
             path = os.path.join(cwd, path)
         if not os.path.realpath(path).startswith(scratch + "/"):
-            return ASK, f"rm -r outside the scratchpad: {word.value}"
-    return PASS, ""
+            verdict = (ASK, f"rm -r outside the scratchpad: {word.value}")
+    return verdict
 
 
 def long_option(value: str, options: set) -> str | None:
@@ -382,16 +382,18 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
         if plain in ("cd", "pushd", "popd"):
             cwd_known = None
             continue
+        expansion = name.unsafe and name.value not in ("[", "[[")  # a lone [ is no glob
         verdicts = []
         if plain == "gh" or (
-            name.unsafe and (GH_WORD.search(name.value) or (len(argv) > 1 and argv[1].value in GH_GROUPS | {"api"}))
+            expansion and (GH_WORD.search(name.value) or (len(argv) > 1 and argv[1].value in GH_GROUPS | {"api"}))
         ):
             verdicts.append(judge_gh(argv))
         # A name built from an expansion ($RM, $X) is taken as rm when it gets a
         # recursive flag, and judged as git: that asks only for branch/tag deletes.
-        if plain == "rm" or (name.unsafe and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
-            verdicts.append(judge_rm(argv, cwd_known))
-        if plain == "git" or name.unsafe:
+        if plain == "rm" or (expansion and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
+            level, reason = judge_rm(argv, cwd_known)
+            verdicts.append((level if plain == "rm" else min(level, ASK), reason))
+        if plain == "git" or expansion:
             verdicts.append(judge_git(argv))
         for level, reason in verdicts:
             if level > best[0]:
@@ -431,7 +433,8 @@ def main() -> int:
         shell_commands.start_clock()
         level, reason = judge(command, data.get("cwd") or os.getcwd())
         if level == BLOCK:
-            print(BLOCK_GUIDANCE.format(reason=reason), file=sys.stderr)
+            guidance = RM_BLOCK_GUIDANCE if reason.startswith("rm") else BLOCK_GUIDANCE
+            print(guidance.format(reason=reason), file=sys.stderr)
             return 2
         if level == ASK:
             ask(ASK_GUIDANCE.format(reason=reason))

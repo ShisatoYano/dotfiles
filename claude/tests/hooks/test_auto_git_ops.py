@@ -88,3 +88,16 @@ class AutoGitOpsTest(JournalCase):
         self.assertEqual(self.verdict(PR, f"gh pr create --draft {body} --head carried-over"), "pass")
         self.assertEqual(self.verdict(PR, f"gh pr create {body}"), "ask")
         self.assertEqual(self.verdict(PR, "gh pr create --draft --title t --body x"), "ask")
+
+    def test_the_forms_pull_request_tells_to_use_are_allowed(self):
+        # pull-request「作成」7: each alone, push by git -C <repo>, the body file named without a variable.
+        self.make_session_branch_with_claude_commit()
+        body = os.path.join(self.home, "body.md")
+        with open(body, "w") as f:
+            f.write("<!-- no-figure: docs only -->\n")
+        push = f"git -C '{self.repo}' push -u origin feat/a"
+        create = f"gh pr create --draft --head feat/a --title t --body-file {body}"
+        self.assertEqual(self.verdict(PUSH, push, cwd=self.home), "allow")
+        self.assertEqual(self.verdict(PR, create), "allow")
+        self.assertNotEqual(self.verdict(PUSH, f"{push} | tail -1", cwd=self.home), "allow")
+        self.assertNotEqual(self.verdict(PR, f"B={body}; {create.replace(body, '$B')}"), "allow")

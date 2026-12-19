@@ -71,17 +71,13 @@ ASKED = [
     ("rm -R", "rm -R /home/user/x"),
     ("rm --recursive", "rm --recursive /home/user/x"),
     ("rm -fr", "rm -fr /home/user/x"),
+    ("rm -r after its target", "rm /home/user/x -r"),
     ("rm -r of the scratchpad's root", f"rm -r {SCRATCH}"),
     ("rm -r with .. out of the scratchpad", f"rm -r {SCRATCH}/../etc"),
     ("rm -r with one target outside", f"rm -r {SCRATCH}/s/x /home/user/x"),
-    ("rm -r of a glob", f"rm -r {SCRATCH}/s/*"),
-    ("rm -r of a variable", 'rm -r "$D"'),
     ("rm -r of ~", "rm -rf ~/x"),
-    ("rm flags from a variable", "rm $FLAGS /home/user/x"),
-    ("rm whose first word may be -r", 'rm "$A" /home/user/x'),
     ("rm -r with targets from xargs", "find . -name x | xargs rm -rf"),
-    ("rm -r of a relative path after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
-    ("rm -r relative after cd", "cd /home/user && rm -r x"),
+    ("rm -r of an absolute path with .. after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
     ("branch -d --force", "git branch -d --force foo"),
     ("branch --delete --force", "git branch --delete --force foo"),
     ("branch -df", "git branch -df foo"),
@@ -111,6 +107,7 @@ ASKED = [
     # A command name built from an expansion.
     ("rm named by a variable", "$RM -rf /x"),
     ("rm named by an assigned variable", "X=rm; $X -rf /home/yano/x"),
+    ("rm named by a variable asks where rm is blocked", "$RM -rf $D"),
     ("git named by a variable", "$GIT branch -D x"),
     ("git named by an assigned variable", "G=git; $G branch -D x"),
     ("git subcommand from a variable with -D", "git $SUB -D x"),
@@ -120,6 +117,19 @@ ASKED = [
 
 BLOCKED = [
     ("repo delete", "gh repo delete o/r --yes"),
+    # rm whose targets can't be read, wherever they lead.
+    ("rm -r of a variable", 'rm -r "$D"'),
+    ("rm -r of a variable assigned again", f"D={SCRATCH}/s/x; D=/home/yano; rm -rf $D"),
+    ("rm -r of a substitution", "T=$(mktemp -d); rm -rf $T"),
+    ("rm -r of a glob", f"rm -r {SCRATCH}/s/*"),
+    ("rm -r of braces", f"rm -r {SCRATCH}/s/{{a,b}}"),
+    ("rm flags from a variable", "rm $FLAGS /home/user/x"),
+    ("rm whose first word may be -r", 'rm "$A" /home/user/x'),
+    ("rm -r relative after cd", "cd /home/user && rm -r x"),
+    ("rm -r relative after a cd that may fail before ;", f"cd {SCRATCH}/s/x; rm -rf y"),
+    ("rm -r with .. after cd", f"cd {SCRATCH}/s && rm -rf ../../../home/x"),
+    ("rm -r relative after pushd", f"pushd {SCRATCH}/s && rm -rf y"),
+    ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
 ]
 
 # Reads, and the writes left to the other hooks. (why, command)
@@ -180,6 +190,8 @@ PASSED = [
     ("gist clone copies to this machine", "gh gist clone abc"),
     ("a variable command without rm or git flags", '$EDITOR "$F"'),
     ("git subcommand from a quoted variable without -d/-D", 'git "$SUB" --stat'),
+    ("[ is a command, not a glob", "[ -f $R/x ] && echo y"),
+    ("[ with substitutions", '[ "$(gh pr view 1 --json headRefOid)" = "$(git rev-parse HEAD)" ]'),
 ]
 
 
@@ -200,7 +212,7 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
             with self.subTest(why, command=command):
                 self.assertEqual(self.verdict(command), "ask")
 
-    def test_repo_delete_is_blocked(self):
+    def test_repo_delete_and_unread_rm_are_blocked(self):
         for why, command in BLOCKED:
             with self.subTest(why, command=command):
                 self.assertEqual(self.verdict(command), "block")
