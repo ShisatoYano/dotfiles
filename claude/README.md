@@ -54,7 +54,7 @@ flowchart LR
 - 作業役に push・PR・gh をさせない決まりは、hook があっても `worker.md` に残す。hook はドラフト PR の作成を止めないため
 - エージェントの `tools` に Grep と Glob を書かない。今使っている Claude Code のビルドに無いため
 - gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため
-- ブランチの切り替えと worktree の作成には、確認の hook を付けない。Bash で実行したものは `git-ops-journal.py` が記録し、`report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため。EnterWorktree ツールで作った worktree は記録も報告もされない
+- ブランチの切り替えと worktree の作成には、確認の hook を付けない。作業フォルダのリポジトリか、`git -C` に直接書いたパスで行ったものは `git-ops-journal.py` が記録し、`report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため。`cd` や変数を挟んだものと、EnterWorktree ツールで作った worktree は記録も報告もされない
 - スクリプトの中から呼ばれた破棄(`git reset --hard`・`git clean`・ファイルの削除)は、止めずに戻せるようにする。`block-discard-changes.py` はコマンドの文字列しか見ないので、`backup-uncommitted.py` が Bash の直前に未コミットの変更をリポジトリの外へ退避し、`restore_uncommitted.py` で取り出す。スクリプトの中身まで検査する方式を試すと、例文に書かれた git コマンドを誤って止め、組み立てた引数や `shutil.rmtree` は通したため
 - テストは hook やスクリプトの隣に置かず、`tests/` に集める。1つのコマンドですべて流すため
 
