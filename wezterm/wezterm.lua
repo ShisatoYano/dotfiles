@@ -9,6 +9,6 @@ require("config.cmdpicker").setup(config)
 require("config.tab_title").setup(config)
 require("config.sessions").setup(config)
 require("config.workspaces").setup(config) -- Leader+n/w/W: ワークスペースの作成・切り替え・後片付け
-require("config.overlay").setup(config) -- Leader+G/D/P/e: lazygit/lazydocker/gh dash/スクロールバックのnvimをズームペインで開く
+require("config.overlay").setup(config) -- Leader+G/D/P/e/o: lazygit/lazydocker/gh dash/スクロールバックのnvim/空のnvimをズームペインで開く
 
 return config
