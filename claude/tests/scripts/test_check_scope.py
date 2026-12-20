@@ -304,6 +304,48 @@ class CheckScopeTest(unittest.TestCase):
         r = subprocess.run([sys.executable, SCRIPT, "--base", "main", "**"], cwd=os.path.join(self.repo, "src"), capture_output=True, text=True)
         self.assertEqual(sections(r.stdout)["d"], ["src/app.py:2 breakpoint()", "src/trial.py:1 breakpoint()"])
 
+    def test_lost_markdown_lines_are_listed_unless_moved_or_agreed(self):
+        # Why: a worker dropped rules nobody agreed to remove; moved and agreed lines are not losses.
+        self.commit("docs/rules.md", "# Rules\n\n- keep\n- moved\n- agreed\n- lost\n---\n")
+        self.commit("docs/手順.md", "1. 日本語の行\n")
+        self.commit("src/app.py", "x = 1\nold code\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit("docs/rules.md", "# Rules\n\n- keep\n")
+        self.commit("docs/other.md", "Text with moved inside.\n")
+        self.commit("docs/手順.md", "1. 別の行\n")
+        self.commit("src/app.py", "x = 1\n")
+        removals = os.path.join(self.repo, ".git", "removals.txt")
+        write(self.repo, ".git/removals.txt", "docs/rules.md:5\n")
+        expected = ["docs/rules.md:6 - lost", "docs/手順.md:1 1. 日本語の行"]
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        worktree = os.path.join(elsewhere.name, "wt")
+        git(self.repo, "worktree", "add", "-q", "--detach", worktree)
+        runs = {
+            "top": (self.repo, []),
+            "subdirectory": (os.path.join(self.repo, "docs"), []),
+            "--repo from elsewhere": (elsewhere.name, ["--repo", os.path.join(self.repo, "src")]),
+            "another worktree": (worktree, []),
+        }
+        for name, (cwd, repo_args) in runs.items():
+            with self.subTest(name):
+                r = subprocess.run(
+                    [sys.executable, SCRIPT, *repo_args, "--base", base, "--removals", removals, "**"],
+                    cwd=cwd, capture_output=True, text=True,
+                )
+                self.assertEqual((r.returncode, sections(r.stdout)["e"]), (0, expected), r.stderr)
+
+    def test_lost_markdown_lines_on_another_head_and_in_a_deleted_file(self):
+        self.commit("docs/gone.md", "only here\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "rm", "-q", "docs/gone.md", "docs/readme.md")
+        git(self.repo, "commit", "-q", "-m", "drop")
+        write(self.repo, ".git/removals.txt", "docs/readme.md\n")
+        git(self.repo, "checkout", "-q", "main")
+        removals = os.path.join(self.repo, ".git", "removals.txt")
+        _, out = self.run_script("--base", base, "--head", "work", "--removals", removals, "**")
+        self.assertEqual(out["e"], ["docs/gone.md:1 only here"])
+
     def test_main_against_itself_is_an_error(self):
         self.commit("src/app.py", "x = 2\n")
         git(self.repo, "checkout", "-q", "main")

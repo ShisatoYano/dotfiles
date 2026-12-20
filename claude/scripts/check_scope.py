@@ -12,12 +12,19 @@ alone, such as Rust's #[ignore] or an early return.
 (d) lists added lines that look like debugging leftovers (breakpoints,
 console.log, std::cout, dbg!, TODO/FIXME/XXX). Also candidates, not a
 verdict: plain print() is left out because scripts print on purpose.
+(e) lists lines removed from Markdown files (*.md, *.markdown) whose text,
+without its list or heading marker, is in no Markdown file after the change
+and which --removals does not list. Lines with no letter or digit (blank,
+rules, fences) are left out. Line numbers are the base's.
 
 Exits 1 when (a) is not empty, 2 when git fails or there is nothing to check
 (no commit in <base>..<head> and, when --head is HEAD, no uncommitted
 change), 0 otherwise.
 
-    check_scope.py --base origin/main [--head HEAD] [--repo .] 'claude/hooks/**' 'docs/*.md'
+    check_scope.py --base origin/main [--head HEAD] [--repo .] [--removals FILE] 'claude/hooks/**' 'docs/*.md'
+
+FILE lists the agreed removals, one per line, by the base's path and lines:
+docs/a.md (the whole file), docs/a.md:12 or docs/a.md:12-20.
 
 Globs match repository-relative paths: `*` and `?` stay within one path
 segment, `**` spans any number of segments. A leading ./ is dropped, . covers
@@ -73,6 +80,8 @@ DEBUG_TRACE = re.compile(
     r"|\bdbg!\s*\("
     r"|\b(?:TODO|FIXME|XXX)\b"
 )
+MARKDOWN = (":(top,glob,icase)**/*.md", ":(top,glob,icase)**/*.markdown")
+MARKER = re.compile(r"^\s*(?:[-*+>]|\d+[.)]|#+)\s+")
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -201,6 +210,54 @@ def removed_texts(diff: str) -> set[str]:
     return found
 
 
+def removed_lines(diff: str):
+    """(base line number, text) of each line a -U0 diff removes."""
+    old = 0
+    in_hunk = False
+    for line in diff.splitlines():
+        if m := HUNK.match(line):
+            in_hunk = True
+            old = int(m.group(1))
+        elif in_hunk and line.startswith("-"):
+            yield old, line[1:]
+            old += 1
+
+
+def markdown_after(repo: str, head: str, on_head: bool) -> str:
+    """Every line of the Markdown files on head (the working tree, untracked files included, when head is HEAD)."""
+    where = ["--untracked"] if on_head else [head]
+    args = ["git", "-c", "core.quotePath=false", "-C", repo, "grep", "-I", "-h", "--no-line-number", "--no-column", "--no-color", "-e", ""]
+    r = subprocess.run([*args, *where, "--", *MARKDOWN], capture_output=True, text=True, errors="replace")
+    if r.returncode > 1:  # 1 is no Markdown file at all
+        raise GitError(f"git grep: {r.stderr.strip()}")
+    return r.stdout
+
+
+def read_removals(path: str) -> dict[str, set[int] | None]:
+    """The agreed removals by path: a set of base line numbers, or None for the whole file."""
+    agreed: dict[str, set[int] | None] = {}
+    with open(path, encoding="utf-8") as f:
+        for entry in filter(None, (line.strip() for line in f)):
+            m = re.fullmatch(r"(.+):(\d+)(?:-(\d+))?", entry)
+            if not m:
+                agreed[entry] = None
+            elif agreed.get(m[1], set()) is not None:
+                agreed.setdefault(m[1], set()).update(range(int(m[2]), int(m[3] or m[2]) + 1))
+    return agreed
+
+
+def lost_markdown_lines(path: str, lines, after: str, agreed: dict) -> list[str]:
+    found = []
+    for n, text in lines:
+        bare = MARKER.sub("", text).strip()
+        if not re.search(r"\w", bare) or bare in after:
+            continue
+        if path in agreed and (agreed[path] is None or n in agreed[path]):
+            continue
+        found.append(f"{path}:{n} {text.strip()}")
+    return found
+
+
 def debug_trace_candidates(path: str, lines, removed: set[str]) -> list[str]:
     # A line the branch removed elsewhere was moved or reindented, so it is the base's, not this branch's.
     return [f"{path}:{n} {text.strip()}" for n, text in lines if DEBUG_TRACE.search(text) and text.strip() not in removed]
@@ -216,9 +273,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--base", required=True, help="ref the branch started from")
     parser.add_argument("--head", default="HEAD", help="ref to check (default: HEAD)")
     parser.add_argument("--repo", default=".", help="path to the repository (default: .)")
+    parser.add_argument("--removals", metavar="FILE", help="agreed removals, one path[:N[-M]] per line")
     parser.add_argument("globs", nargs="+", metavar="GLOB", help="files the work order allows")
     args = parser.parse_args(argv)
 
+    try:
+        agreed = read_removals(args.removals) if args.removals else {}
+    except OSError as e:
+        print(f"--removals: {e}", file=sys.stderr)
+        return 2
     try:
         changed = committed_changes(args.repo, args.base, args.head)
         on_head = args.head == "HEAD"
@@ -261,6 +324,14 @@ def main(argv: list[str]) -> int:
             else:
                 diff = git(args.repo, *diff_args, "-U0", "--", literal(path))
                 traces += debug_trace_candidates(path, added_lines(diff), removed)
+        lost = []
+        changed_markdown = [p for p in sorted(set(changed) | set(uncommitted)) if p.lower().endswith((".md", ".markdown"))]
+        if changed_markdown:
+            after = markdown_after(args.repo, args.head, on_head)
+            for path in changed_markdown:
+                if path not in untracked:
+                    diff = git(args.repo, *diff_args, "-U0", "--", literal(path))
+                    lost += lost_markdown_lines(path, removed_lines(diff), after, agreed)
     except GitError as e:
         print(e, file=sys.stderr)
         return 2
@@ -278,6 +349,8 @@ def main(argv: list[str]) -> int:
     print("".join(f"  {c}\n" for c in candidates), end="")
     print(f"(d) added lines that look like debugging leftovers ({len(traces)}):")
     print("".join(f"  {t}\n" for t in traces), end="")
+    print(f"(e) removed Markdown lines found nowhere after the change and not in --removals ({len(lost)}):")
+    print("".join(f"  {t}\n" for t in lost), end="")
     return 1 if out_committed else 0
 
 
