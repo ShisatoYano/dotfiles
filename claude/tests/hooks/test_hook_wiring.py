@@ -51,6 +51,7 @@ PRE_TOOL_USE = {
     "block-discard-changes.py": ["Bash"],
     "ask-irreversible-commands.py": ["Bash"],
     "ask-pr-evidence.py": ["Bash"],
+    "block-reviewer-background.py": ["Bash"],
     "ask-mcp-writes.py": ["mcp__claude_ai_Gmail__send_message", "mcp__notion__notion-update-page", "mcp__newsrv__do_thing"],
 }
 
