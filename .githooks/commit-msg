@@ -24,12 +24,10 @@ GIT_WRITTEN = re.compile(r'Merge |Revert "|Reapply "|(fixup|squash|amend)! ')
 
 
 def strips_comments() -> bool:
-    """Whether cleanup, run after this hook, drops '#' lines. git sets GIT_EDITOR=: for hooks when no editor ran."""
-    with open(f"/proc/{os.getppid()}/cmdline", "rb") as f:
-        args = f.read().decode(errors="replace").split("\0")
-    flags = [a[10:] if a.startswith("--cleanup=") else v for a, v in zip(args, args[1:]) if a == "--cleanup" or a.startswith("--cleanup=")]
-    mode = flags[-1] if flags else subprocess.run(["git", "config", "commit.cleanup"], capture_output=True, text=True).stdout.strip()
-    return mode == "strip" or mode in ("", "default") and os.environ.get("GIT_EDITOR") != ":"
+    """Whether cleanup, run after this hook, drops '#' lines: after an editor (git sets GIT_EDITOR=: for hooks when none
+    ran), unless commit.cleanup keeps them. --cleanup is not seen: `-m` with --cleanup=strip keeps '#' lines here."""
+    mode = subprocess.run(["git", "config", "commit.cleanup"], capture_output=True, text=True).stdout.strip()
+    return os.environ.get("GIT_EDITOR") != ":" and mode not in ("verbatim", "whitespace", "scissors")
 
 
 def subject(message: str, strip: bool) -> str:

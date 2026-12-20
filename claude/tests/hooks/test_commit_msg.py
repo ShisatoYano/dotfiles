@@ -150,15 +150,17 @@ class TestInRepo(unittest.TestCase):
                 self.assertEqual(self.commit(where, "chore: 🤖 Remove a file"), 0)
 
     def test_cleanup(self):
-        """The subject is the first line git keeps: '#' lines go only when cleanup strips them."""
+        """'#' lines go only after an editor, unless commit.cleanup keeps them. --cleanup is not seen (accepted limit)."""
         msg = os.path.join(self.tmp, "msg")
         with open(msg, "w", encoding="utf-8") as f:
             f.write("# lead\nfeat: 🎸 File\n")
         for subject, args, rc in [("# chore: 🔥 Hidden", (), 1), ("#wip", ("-m", "feat: 🎸 Body"), 1),
-                                  (None, ("--file", msg), 1), (None, (), 0), (None, ("--cleanup=verbatim",), 1),
-                                  ("#wip", ("-m", "feat: 🎸 Body", "--cleanup=strip"), 0)]:
+                                  (None, ("--file", msg), 1), (None, (), 0), (None, ("--cleanup=verbatim",), 0),
+                                  ("#wip", ("-m", "feat: 🎸 Body", "--cleanup=strip"), 1)]:
             with self.subTest(subject=subject, args=args):
                 self.assertEqual(self.commit("top", subject, *args) != 0, bool(rc))
+        git(self.repo, "config", "commit.cleanup", "verbatim")
+        self.assertNotEqual(self.commit("top", None), 0)
 
     def test_merge(self):
         self.assertEqual(self.commit("worktree", "feat: 🎸 Add a hook"), 0)
