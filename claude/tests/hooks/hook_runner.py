@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from typing import Literal, NamedTuple, get_args
 
 HOOKS_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "hooks"))
 
@@ -69,3 +70,58 @@ def make_repo(path: str, branches: tuple[str, ...] = ()) -> str:
     git(path, "push", "-q", "origin", "--all")
     git(path, "fetch", "-q", "origin")
     return path
+
+
+# Which hook tests must run every pair: claude/tests/lint/test_location_matrix.py.
+SPELLINGS = (".", "./", ".git", "relative", "absolute", "file-url", "remote-dot", "insteadof")
+PlaceName = Literal["top", "sub", "-C", "worktree", "bare"]
+PLACES = get_args(PlaceName)
+
+
+class Place(NamedTuple):
+    name: PlaceName
+    cwd: str
+    git: str  # how the command calls git there
+    repo: str  # the repository git works on: its main worktree, or the bare repository itself
+
+
+def location_places(base: str) -> list[Place]:
+    """Make, under base, a repository with a subfolder, a second worktree and a bare one; return a place in each.
+    Each has the remote "self" whose URL is "." and the insteadOf alias "me:" for itself."""
+    repo = make_repo(os.path.join(base, "r"))
+    os.makedirs(os.path.join(repo, "sub"))
+    worktree = os.path.join(base, "wt")
+    git(repo, "worktree", "add", "-q", "-b", "wt", worktree)
+    bare = repo + ".git"
+    git(bare, "symbolic-ref", "HEAD", "refs/heads/main")
+    for own in (repo, bare):
+        git(own, "config", "remote.self.url", ".")
+        git(own, "config", f"url.{own}.insteadOf", "me:")
+    return [
+        Place("top", repo, "git", repo),
+        Place("sub", os.path.join(repo, "sub"), "git", repo),
+        Place("-C", base, "git -C r/sub", repo),
+        Place("worktree", worktree, "git", repo),
+        Place("bare", bare, "git", bare),
+    ]
+
+
+def spell(place: Place, spelling: str) -> str:
+    """How spelling names place's own repository; git reads a relative path from the top of the worktree, or in a
+    bare repository from the cwd."""
+    return {
+        "relative": os.path.join("..", os.path.basename(place.repo)),
+        "absolute": place.repo,
+        "file-url": "file://" + place.repo,
+        "remote-dot": "self",
+        "insteadof": "me:",
+    }.get(spelling, spelling)
+
+
+def location_cases(base: str) -> list[tuple[Place, str, str]]:
+    """Every (place, spelling, how it is spelled there)."""
+    return [(p, s, spell(p, s)) for p in location_places(base) for s in SPELLINGS]
+
+
+def has_branch(repo: str, branch: str) -> bool:
+    return subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True).returncode == 0

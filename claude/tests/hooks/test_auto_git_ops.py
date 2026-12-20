@@ -6,13 +6,16 @@ Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
 import os
+import unittest
 
-from .hook_runner import HOOKS_DIR, git, run_hook
+from .hook_runner import HOOKS_DIR, PLACES, git, location_places, run_hook
 from .test_git_ops_journal import SESSION, JournalCase
 
 PUSH = os.path.join(HOOKS_DIR, "block-git-push.py")
 PR = os.path.join(HOOKS_DIR, "ask-pr-evidence.py")
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+# Known misses: from another worktree, as session_branches matches the top of the worktree the branch was made in.
+ALLOW_MISSES = {("worktree", "block-git-push.py"), ("worktree", "ask-pr-evidence.py")}
 
 
 class AutoGitOpsTest(JournalCase):
@@ -101,3 +104,35 @@ class AutoGitOpsTest(JournalCase):
         self.assertEqual(self.verdict(PR, create), "allow")
         self.assertNotEqual(self.verdict(PUSH, f"{push} | tail -1", cwd=self.home), "allow")
         self.assertNotEqual(self.verdict(PR, f"B={body}; {create.replace(body, '$B')}"), "allow")
+
+    def allow_matrix(self, cases: set) -> list[tuple[tuple[str, str], str]]:
+        """The verdict for each (place, hook) in cases on a session branch made at the top of the repository."""
+        top, *places = location_places(os.path.join(self.home, "loc"))
+        self.run_bash_between_hooks(f"git switch -qc feat && git commit -q --allow-empty -m a -m '{TRAILER}' && git switch -q main", top.cwd)
+        pr = "gh pr create --draft --head feat --title t --body '![a](b)'"
+        results = []
+        for place in [top, *places]:
+            for hook, command in [(PUSH, f"{place.git} push -u origin feat"), (PR, pr)]:
+                if (place.name, os.path.basename(hook)) in cases:
+                    results.append(((place.name, os.path.basename(hook)), self.verdict(hook, command, place.cwd)))
+        return results
+
+    def test_session_branch_is_allowed_from_every_place_in_its_repository(self):
+        # Branches are shared by every worktree. gh has no -C, and the bare repository is another one: not allowed.
+        elsewhere = {("-C", "ask-pr-evidence.py"), ("bare", "block-git-push.py"), ("bare", "ask-pr-evidence.py")}
+        cases = {(p, h) for p in PLACES for h in ("block-git-push.py", "ask-pr-evidence.py")}
+        for case, verdict in self.allow_matrix(cases - ALLOW_MISSES):
+            with self.subTest(case=case, verdict=verdict):
+                self.assertEqual(verdict == "allow", case not in elsewhere)
+
+
+def known_allow_miss(case: tuple[str, str]):
+    @unittest.expectedFailure
+    def test(self):
+        [(_, verdict)] = self.allow_matrix({case})
+        self.assertEqual(verdict, "allow")
+    return test
+
+
+for _case in sorted(ALLOW_MISSES):
+    setattr(AutoGitOpsTest, f"test_known_miss_{_case[0]}_{_case[1].split('.')[0].replace('-', '_')}", known_allow_miss(_case))

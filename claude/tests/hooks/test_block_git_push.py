@@ -10,10 +10,12 @@ Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
 import os
+import shlex
+import subprocess
 import tempfile
 import unittest
 
-from .hook_runner import bash, git, hook_path, make_repo, run_hook
+from .hook_runner import bash, git, hook_path, location_cases, make_repo, run_hook
 
 HOOK = hook_path("block-git-push.py", "BLOCK_GIT_PUSH_HOOK")
 
@@ -186,3 +188,17 @@ class BlockGitPushTest(unittest.TestCase):
     def test_dotfiles_force_push_stays_blocked(self):
         self.assertEqual(self.verdict("git push -f origin main", self.dotfiles), "block")
         self.assertEqual(self.verdict("git push origin --delete feat", self.dotfiles), "block")
+
+    def test_push_into_itself_is_judged_by_where_git_would_write(self):
+        # Expected from git's dry run: blocked when it would write main, else asked. A push git refuses is not judged.
+        env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        for place, spelling, target in location_cases(tempfile.mkdtemp(dir=self.home)):
+            for refspec in ("", " HEAD"):
+                with self.subTest(place=place.name, spelling=spelling, refspec=refspec):
+                    command = f"{place.git} push {shlex.quote(target)}{refspec}"
+                    dry = subprocess.run(f"{place.git} push --porcelain --dry-run {shlex.quote(target)}{refspec}", shell=True,
+                                         cwd=place.cwd, capture_output=True, text=True, env=env)
+                    dests = [line.split("\t")[1].split(":")[1] for line in dry.stdout.splitlines() if line.count("\t") >= 2]
+                    if dry.returncode == 0 and dests:
+                        expected = "block" if {"refs/heads/main", "refs/heads/master"} & set(dests) else "ask"
+                        self.assertEqual(run_hook(HOOK, bash(command, place.cwd), self.home), expected, dests)
