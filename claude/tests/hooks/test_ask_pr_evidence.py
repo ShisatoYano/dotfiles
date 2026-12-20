@@ -47,8 +47,18 @@ READY = [
     ("the second PR is not a draft", "gh pr create -d --title t --body '![plot](https://example.com/a.png)'; gh pr create --title u --body '![plot](https://example.com/a.png)'"),
 ]
 
+# Draft PRs with evidence whose body claims unchanged behavior without the compared marker. (why, command)
+COMPARED_ASKED = [
+    ("as before", "gh pr create -d --title t --body '![p](https://example.com/a.png) rm still asks as before'"),
+    ("same as main in a heredoc", HEREDOC.format(body="![p](https://example.com/a.png)\nThe verdicts are the same as main.")),
+    ("main と同じ in a body file", "gh pr create -d --title t -F same.md"),
+    ("a compared marker without content", "gh pr create -d --title t --body '![p](https://example.com/a.png) unchanged <!-- compared: -->'"),
+]
+
 # (why, command)
 PASSED = [
+    ("a comparison claim with the compared marker",
+     HEREDOC.format(body="![p](https://example.com/a.png)\nas before <!-- compared: compare_hooks.py main HEAD -->")),
     ("an image in the body", "gh pr create --draft --title t --body '![plot](https://example.com/a.png)'"),
     ("-d", "gh pr create -d --title t --body '![plot](https://example.com/a.png)'"),
     ("--draft=true", "gh pr create --draft=true --title t --body '![plot](https://example.com/a.png)'"),
@@ -69,7 +79,8 @@ class AskPrEvidenceTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.home = self._tmp.name
-        for name, text in [("body.md", "## Verification\ntests pass\n"), ("figure.md", "![plot](https://example.com/a.png)\n")]:
+        for name, text in [("body.md", "## Verification\ntests pass\n"), ("figure.md", "![plot](https://example.com/a.png)\n"),
+                           ("same.md", "![plot](https://example.com/a.png)\n判定は main と同じ\n")]:
             with open(os.path.join(self.home, name), "w") as f:
                 f.write(text)
         os.makedirs(os.path.join(self.home, "sub"))
@@ -89,6 +100,11 @@ class AskPrEvidenceTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
 
+    def test_comparison_claim_without_compared_marker_asks(self):
+        for why, command in COMPARED_ASKED:
+            with self.subTest(why):
+                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
+
     def test_draft_pr_with_evidence_or_no_pr_passes(self):
         for why, command in PASSED:
             with self.subTest(why):
@@ -96,14 +112,16 @@ class AskPrEvidenceTest(unittest.TestCase):
 
     def test_message_points_at_a_section_that_exists(self):
         # The message sends Claude to the pull-request skill's section; a renamed section would strand it.
-        r = run_hook_process(HOOK, bash("gh pr create --draft --title t --body x", self.home), self.home)
-        reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-        m = re.search(r"`([a-z-]+)` スキルの「([^」]+)」", reason)
-        self.assertIsNotNone(m, reason)
-        skill, section = m.group(1), m.group(2)
-        with open(os.path.join(HOOKS_DIR, os.pardir, "skills", skill, "SKILL.md"), encoding="utf-8") as f:
-            text = f.read()
-        self.assertIn(f"\n## {section}\n", text)
-        body = text.split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("no-figure", body)
-        self.assertIn("github-image-upload.md", body)
+        for command, words in [("gh pr create --draft --title t --body x", ["no-figure", "github-image-upload.md"]),
+                               (COMPARED_ASKED[0][1], ["compared:", "compare_hooks.py"])]:
+            r = run_hook_process(HOOK, bash(command, self.home), self.home)
+            reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+            m = re.search(r"`([a-z-]+)` スキルの「([^」]+)」", reason)
+            self.assertIsNotNone(m, reason)
+            skill, section = m.group(1), m.group(2)
+            with open(os.path.join(HOOKS_DIR, os.pardir, "skills", skill, "SKILL.md"), encoding="utf-8") as f:
+                text = f.read()
+            self.assertIn(f"\n## {section}\n", text)
+            body = text.split(f"\n## {section}\n", 1)[1].split("\n## ", 1)[0]
+            for word in words:
+                self.assertIn(word, body)

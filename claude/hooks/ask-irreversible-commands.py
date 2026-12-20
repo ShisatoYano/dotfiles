@@ -33,7 +33,7 @@ word splitting or braces may turn into flags (an endpoint in quotes, as in
 as gh when it spells gh or a gh group follows it.
 
 Left to the other hooks, so their verdicts stand: gh pr create/new
-(ask-pr-evidence.py lets a draft with evidence from a session branch through)
+(ask-pr-evidence.py lets some drafts with evidence from a session branch through)
 and gh pr ready/merge/review/comment (block-pr-write-actions.py). A gh api
 write to a pull request or issue asks here too; block-pr-write-actions.py
 blocks the ones it doesn't allow, and a block wins over an ask.
