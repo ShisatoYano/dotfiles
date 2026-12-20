@@ -99,7 +99,7 @@ def path_problems(path: str, repo: str) -> list[str]:
 
 MERMAID = re.compile(r"^```mermaid\n(.*?)^```", re.M | re.S)
 FLOW_NODE = re.compile(r'[\w-]+\["([^"]+)"\]')
-# A note after the name, as in "reflect (手動)", is not part of the name.
+# A note after the name, as in "worker (エージェント)", is not part of the name.
 NODE_NOTE = re.compile(r"\s*\([^)]*\)")
 
 

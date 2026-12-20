@@ -21,12 +21,11 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 
 ### スキル間の流れ
 
-矢印は、スキル・エージェントが本文で相手のスキル・節・ファイル・エージェントを使うこと。description と、相手を主語にした線引きの文(「`task-workflow`が行う」)は矢印にしない。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
+矢印は、スキル・エージェントが本文で相手のスキル・節・ファイル・エージェントを使うこと。description と、相手を主語にした線引きの文(「`task-workflow`が行う」)は矢印にしない。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。
 
 ```mermaid
 flowchart LR
   pickup["session-pickup"] -->|"途中の工程から"| tw["task-workflow"]
-  reflect["reflect (手動)"] -->|"承認した案を1タスクに"| tw
   tw -->|"確認の範囲、実機テストフロー"| test["verification"]
   tw -->|"出どころ、進捗の記録・完了"| notion["notion-task-workflow"]
   tw -->|"方針を立てる前"| design["design"]
