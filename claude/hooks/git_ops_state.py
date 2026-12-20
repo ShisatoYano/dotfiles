@@ -67,6 +67,41 @@ def push_remote(root: str, branch: str | None) -> str:
     return "origin"
 
 
+def common_dir(git_dir_or_cwd: str, explicit: bool = False) -> str | None:
+    """The repository's shared git directory; explicit takes the path as the git directory without searching upward."""
+    args = ["--git-dir", git_dir_or_cwd] if explicit else ["-C", git_dir_or_cwd]
+    try:
+        r = subprocess.run(["git", *args, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return os.path.realpath(r.stdout.strip()) if r.returncode == 0 else None
+
+
+def pushes_into_itself(cwd: str, remote: str) -> bool:
+    """Whether a push from cwd to remote, a path, URL or remote name, writes to cwd's own repository."""
+    own = common_dir(cwd)
+    if own is None:
+        return True  # cwd is no repository, so where it runs is unknown (a cd before it, say)
+    urls = (git(cwd, "config", "--get-all", f"remote.{remote}.pushurl") or git(cwd, "config", "--get-all", f"remote.{remote}.url") or remote).splitlines()
+    for url in urls:
+        if url.startswith("file://"):
+            rest = url[len("file://") :]
+            path = rest[rest.find("/") :] if "/" in rest else rest  # git drops the host
+        elif "://" in url or ":" in url.split("/", 1)[0]:
+            continue  # a network URL, host:path or <helper>::<address>
+        else:
+            path = url
+        path = os.path.join(cwd, os.path.expanduser(path))
+        for suffix in ("/.git", "", ".git/.git", ".git"):  # the order receive-pack tries
+            if os.path.exists(path + suffix):
+                found = common_dir(path + suffix, explicit=True)
+                if found:
+                    if found == own:
+                        return True
+                    break
+    return False
+
+
 def remote_heads(root: str, remote: str) -> dict | None:
     """Branches on the remote itself; the remote-tracking refs are only as fresh as the last fetch."""
     out = git(root, "ls-remote", "--heads", remote, timeout=LS_REMOTE_TIMEOUT)

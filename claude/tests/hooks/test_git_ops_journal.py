@@ -10,6 +10,7 @@ Run from the repository root:
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -161,6 +162,42 @@ class GitOpsJournalTest(JournalCase):
             with self.subTest(command=command):
                 self.run_bash_between_hooks(command)
                 self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
+
+    def test_push_into_itself_and_interactive_rebase_are_journaled(self):
+        # A push to this repository by any path, URL or remote, and the commands a rebase todo runs.
+        git(self.repo, "config", "remote.self.url", ".")
+        git(self.repo, "worktree", "add", "-q", "--detach", "../wt")
+        git(self.repo, "commit", "-qm", "second", "--allow-empty")
+        forms = [
+            ("git push -q .git HEAD:refs/heads/p2", "p2"),
+            ("git push -q self HEAD:refs/heads/p4", "p4"),
+            (f"git push -q {shlex.quote('file://' + os.path.realpath(self.repo))} HEAD:refs/heads/p5", "p5"),
+            ("git push -q ../wt HEAD:refs/heads/p6", "p6"),
+            ("GIT_SEQUENCE_EDITOR=\"sed -i '1i exec git branch p15'\" git rebase -q -i HEAD~1", "p15"),
+            ("git -c sequence.editor=\"sed -i '1i exec git branch p16'\" rebase -q -i HEAD~1", "p16"),
+            ("GIT_SEQUENCE_EDITOR=\"sed -i '1i exec git branch p17'\" git rebase -iq HEAD~1", "p17"),
+            ("GIT_SEQUENCE_EDITOR=\"sed -i '1i exec git branch p18'\" git rebase -q --interactive HEAD~1", "p18"),
+        ]
+        for command, branch in forms:
+            with self.subTest(command=command):
+                r = self.run_bash_between_hooks(command)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
+
+    def test_push_elsewhere_and_plain_rebase_meanwhile_is_not_journaled(self):
+        other = os.path.join(self.home, "wt-other")
+        git(self.repo, "worktree", "add", "-q", "--detach", other)
+        git(self.repo, "commit", "-qm", "second", "--allow-empty")
+        git(self.repo, "config", "remote.mirror.url", self.repo + ".git")
+        commands = [f"git push -q {shlex.quote(self.repo + '.git')} main", f"git push -q {shlex.quote('file://' + self.repo + '.git')} main",
+                    "git push -q mirror main", "git rebase -q -Xtheirs HEAD~1", "git rebase -q -s ort HEAD~1"]
+        for i, command in enumerate(commands):
+            with self.subTest(command=command):
+                theirs = f"theirs{i}"
+                r = self.run_bash_between_hooks(command, meanwhile=lambda: git(other, "switch", "-qc", theirs))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(branch_exists(self.repo, theirs))
+                self.assertNotIn(theirs, [e.get("branch") for e in self.journal()])
 
     def test_branch_another_worktree_creates_meanwhile_is_not_journaled(self):
         other = os.path.join(self.home, "wt-other")

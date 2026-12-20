@@ -27,8 +27,7 @@ import git_ops_state as state
 # git push options that take the next word as their value
 PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 # git commands that create no local branch themselves (their hooks and configured tools aside); an alias
-# or a git-<name> program may, as may the rest. branch, worktree, stash, bisect, rebase, push, remote and
-# submodule create one, or run a command that may, only in some forms; see creates_branch.
+# or a git-<name> program may, as may the rest
 NO_BRANCH_COMMANDS = {
     "add", "am", "annotate", "apply", "archive", "blame", "cat-file", "check-ignore", "cherry",
     "cherry-pick", "clean", "clone", "commit", "config", "count-objects", "describe", "diff", "difftool",
@@ -43,6 +42,8 @@ BRANCH_NO_CREATE_OPTS = {
     "-l", "--list", "--show-current", "-d", "-D", "--delete", "--contains", "--no-contains", "--merged",
     "--no-merged", "--points-at", "-u", "--set-upstream-to", "--unset-upstream", "--edit-description",
 }
+# git rebase short options whose value follows them in the same word or the next
+REBASE_SHORT_OPTS_WITH_ARG = "CSXrsx"
 
 
 class Scan(NamedTuple):
@@ -66,9 +67,29 @@ def push_remote_arg(args: list[str]) -> str | None:
     return None
 
 
-def creates_branch(sub: str, args: list[str]) -> bool:
-    """Whether `git <sub> <args>` may create a local branch. Refs are shared by every worktree,
-    so a branch a parallel session creates meanwhile must not be taken for one this call made."""
+def rebase_runs_commands(args: list[str]) -> bool:
+    """--exec runs a command and -i a todo list an editor may add exec lines to; git takes a long option by
+    any unambiguous prefix (--ex, --in)."""
+    for a in args:
+        if a == "--":
+            break
+        if a.startswith("--"):
+            name = a[2:].split("=", 1)[0]
+            if len(name) >= 2 and ("exec".startswith(name) or "interactive".startswith(name)):
+                return True
+        elif a.startswith("-"):
+            for ch in a[1:]:
+                if ch in "ix":
+                    return True
+                if ch in REBASE_SHORT_OPTS_WITH_ARG:
+                    break
+    return False
+
+
+def creates_branch(sub: str, args: list[str], where: str) -> bool:
+    """Whether `git <sub> <args>` run in where may create a local branch. Refs are shared by every worktree,
+    so a branch a parallel session creates meanwhile must not be taken for one this call made. A branch
+    another program in the same call creates (a script, python) is not seen."""
     if any(ch in a for a in args for ch in "$`*?[{\\"):
         return True  # bash decides the words, not the text
     if sub == "branch":
@@ -82,11 +103,11 @@ def creates_branch(sub: str, args: list[str]) -> bool:
         return any(a in ("run", "foreach") for a in args)
     if sub == "remote":  # a fetch, whose configured refspec may write local branches
         return any(a in ("update", "-f", "--fetch") for a in args)
-    if sub == "rebase":  # --exec runs any command
-        return any(a == "--exec" or a.startswith("--exec=") or (a[:1] == "-" and a[:2] != "--" and "x" in a) for a in args)
-    if sub == "push":  # to a repository by path, which may be this one
-        remote = push_remote_arg(args)
-        return remote is not None and (remote == "." or "/" in remote)
+    if sub == "rebase":
+        return rebase_runs_commands(args)
+    if sub == "push":  # into this repository, by path, URL or a remote's
+        remote = push_remote_arg(args) or state.push_remote(where, state.git(where, "symbolic-ref", "--quiet", "--short", "HEAD"))
+        return state.pushes_into_itself(where, remote)
     return sub not in NO_BRANCH_COMMANDS
 
 
@@ -110,7 +131,7 @@ def scan_command(command: str, cwd: str) -> Scan:
             continue
         sub, args, where = parsed
         dirs.append(where)
-        creates = creates or creates_branch(sub, args)
+        creates = creates or creates_branch(sub, args, where)
         if sub == "push":
             pushes.append((where, push_remote_arg(args)))
     return Scan(dirs, pushes, opens_pr, runs_git, creates)
