@@ -3,7 +3,8 @@ hooks that allow git operations without a prompt.
 
 Changes are diffed from repository snapshots taken before and after a Bash
 call, not parsed from the command, so a failed push or a refused switch leaves
-no entry.
+no entry. The command only decides whether a new branch may be the call's own:
+branches are shared by every worktree, so a parallel session's show up too.
 """
 import json
 import os
@@ -24,9 +25,9 @@ GIT_GLOBAL_OPTS_TAKING_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--names
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
-def git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT) -> str | None:
+def git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT, env: dict | None = None) -> str | None:
     try:
-        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -66,6 +67,49 @@ def push_remote(root: str, branch: str | None) -> str:
     return "origin"
 
 
+def common_dir(git_dir_or_cwd: str, explicit: bool = False) -> str | None:
+    """The repository's shared git directory; explicit takes the path as the git directory without searching upward."""
+    args = ["--git-dir", git_dir_or_cwd] if explicit else ["-C", git_dir_or_cwd]
+    try:
+        r = subprocess.run(["git", *args, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return os.path.realpath(r.stdout.strip()) if r.returncode == 0 else None
+
+
+def push_urls(cwd: str, remote: str) -> list[str]:
+    """Where a push from cwd to remote, a remote's name or a URL, writes, as git resolves it: the push URLs
+    after url.<base>.pushInsteadOf and insteadOf. When git can't tell, the configured URLs or remote itself."""
+    shown = git(cwd, "remote", "show", "-n", "--", remote, env=dict(os.environ, LC_ALL="C"))  # -n: no network; C: untranslated
+    urls = [line[len("  Push  URL: ") :] for line in (shown or "").splitlines() if line.startswith("  Push  URL: ")]
+    return urls or (git(cwd, "config", "--get-all", f"remote.{remote}.pushurl") or git(cwd, "config", "--get-all", f"remote.{remote}.url") or remote).splitlines()
+
+
+def pushes_into_itself(cwd: str, remote: str) -> bool:
+    """Whether a push from cwd to remote, a path, URL or remote name, writes to cwd's own repository."""
+    own = common_dir(cwd)
+    if own is None:
+        return True  # cwd is no repository, so where it runs is unknown (a cd before it, say)
+    base = git(cwd, "rev-parse", "--show-toplevel") or cwd  # git runs from the top of a worktree, from cwd elsewhere (bare)
+    for url in push_urls(cwd, remote):
+        if url.startswith("file://"):
+            rest = url[len("file://") :]
+            path = rest[rest.find("/") :] if "/" in rest else rest  # git drops the host
+        elif "://" in url or ":" in url.split("/", 1)[0]:
+            continue  # a network URL, host:path or <helper>::<address>
+        else:
+            path = url
+        path = os.path.join(base, os.path.expanduser(path))
+        for suffix in ("/.git", "", ".git/.git", ".git"):  # the order receive-pack tries
+            if os.path.exists(path + suffix):
+                found = common_dir(path + suffix, explicit=True)
+                if found:
+                    if found == own:
+                        return True
+                    break
+    return False
+
+
 def remote_heads(root: str, remote: str) -> dict | None:
     """Branches on the remote itself; the remote-tracking refs are only as fresh as the last fetch."""
     out = git(root, "ls-remote", "--heads", remote, timeout=LS_REMOTE_TIMEOUT)
@@ -83,8 +127,11 @@ def is_local_commit(root: str, sha: str) -> bool:
     return git(root, "cat-file", "-e", f"{sha}^{{commit}}") is not None
 
 
-def local_changes(root: str, before: dict, after: dict) -> list[dict]:
-    """Worktrees, branches and switches, in the order their undo commands must run."""
+def local_changes(root: str, before: dict, after: dict, creates_branch: bool = True) -> list[dict]:
+    """Worktrees, branches and switches, in the order their undo commands must run.
+
+    creates_branch: whether the command may create a branch. Branches are shared by every worktree,
+    so without it a new branch is taken for another session's, not this call's."""
     entries = []
     for path in after["worktrees"]:
         if path not in before["worktrees"]:
@@ -92,7 +139,7 @@ def local_changes(root: str, before: dict, after: dict) -> list[dict]:
     b_refs, a_refs = before["refs"], after["refs"]
     created = set()
     for ref, sha in a_refs.items():
-        if ref.startswith("refs/heads/") and ref not in b_refs:
+        if creates_branch and ref.startswith("refs/heads/") and ref not in b_refs:
             name = ref[len("refs/heads/") :]
             created.add(name)
             entries.append({
