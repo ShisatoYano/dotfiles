@@ -13,7 +13,7 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 | `skills/<名前>/tasks/` | 入口のスキル(`task-workflow`)が振り分ける、カテゴリごとの固有の手順と返すもの | カテゴリに共通の流れ | SKILL.md からファイル名で振り分け、作業役には絶対パスで渡す |
 | `skills/synced/`・`skills/.trash/` | claude.ai から同期されるスキルと、Claude Code の退避先(どちらも `.gitignore` 済み) | 手で書くスキル | Claude Code が置く |
 | `agents/<名前>.md` | サブエージェントの定義(作業役 `worker`、レビュー役 `reviewer`)。役割、使えるツール、決まり、返すもの | 呼び出し側の手順 | Agentツールの `subagent_type` で起動する(`~/.claude/agents` へリンク) |
-| `hooks/` | `settings.json` から配線され、Claude Code のイベント(ツール実行の前後・セッション開始・圧縮・停止など)で走るスクリプトと、その補助モジュール | テスト、文書の lint | `settings.json` から実行される |
+| `hooks/` | `settings.json` か `agents/` の frontmatter から配線され、Claude Code のイベント(ツール実行の前後・セッション開始・圧縮・停止など)で走るスクリプトと、その補助モジュール | テスト、文書の lint | `settings.json` から実行される。`agents/` の frontmatter から配線したものは、そのサブエージェントの中だけで実行される |
 | `tests/` | テストを種類ごとのディレクトリに分けて置く。`hooks/` は hook のテスト(`CLAUDE.md` の「やり直せない操作」と照らすものを含む)と `hook_runner.py`、`scripts/` は `scripts/` のテスト、`lint/` は文書の lint と設定の構文 | テスト対象のコード | `python3 -m unittest discover -s claude/tests` |
 | `scripts/` | スキル・エージェントから実行する道具と、手で実行する道具 | スキルの手順そのもの | `~/dotfiles/claude/scripts/<名前>` の絶対パスで実行する |
 | `settings.json`・`statusline-command.sh` | Claude Code の設定とステータスライン | | `~/.claude` へリンクし、Claude Code が読む |
@@ -67,7 +67,7 @@ flowchart LR
 | `guides/` | 他の guides、スキルとその節・ファイル、hook、`scripts/` | guides・`scripts/`・hook の置き場所は絶対パス、スキルの節は「`<スキル>`の「<節名>」」、スキルのファイルは「`<スキル>`の`references/<ファイル>`」、個々の hook はファイル名 | |
 | `skills/<名前>/SKILL.md`・`references/`・`tasks/` | guides、他のスキルとその節・ファイル、エージェント、`CLAUDE.md`、`README.md`、hook、`scripts/` | guides・`scripts/`・`README.md` は絶対パス、他のスキルの節は「`<スキル>`の「<節名>」」、ファイルは「`<スキル>`の`references/<ファイル>`」(`tasks/` も同じ)。エージェントは名前、`CLAUDE.md` は絶対パスか原則N「見出し」、hook はファイル名 | |
 | `hooks/` | guides、スキルとそのファイル、`CLAUDE.md` の節(docstring と止めたときのメッセージで根拠として)、他の hook、`scripts/`、`settings.json`、`statusline-command.sh` | スキルは名前、guides・`scripts/`・スキルのファイルは絶対パス、`CLAUDE.md` は節名を添える、他の hook と設定のファイルはファイル名 | 文書の手順を hook の中に書き写すこと |
-| `agents/` | guides、他のエージェント、`scripts/`、`CLAUDE.md`、`README.md` | エージェントは名前、`scripts/`・`CLAUDE.md` は絶対パス、guides・`README.md` は対象リポジトリの中のパス | |
+| `agents/` | guides、他のエージェント、`scripts/`、`CLAUDE.md`、`README.md`、hook | エージェントは名前、`scripts/`・`CLAUDE.md` は絶対パス、guides・`README.md` は対象リポジトリの中のパス、hook は frontmatter の `hooks` から `settings.json` と同じ絶対パスで呼ぶ | |
 | `scripts/` | スキルのファイル、hook、`settings.json`、`tests/` | スキルのファイル・`settings.json`・`tests/` はリポジトリ直下からのパス、hook はファイル名 | |
 | `settings.json`・`statusline-command.sh` | hook、`scripts/`、`statusline-command.sh` | `settings.json` は絶対パス、`statusline-command.sh` はファイル名 | |
 

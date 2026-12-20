@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (matcher: Bash), run from claude/agents/worker.md's
-frontmatter, that blocks a `git init` or `git clone` that would make a
-repository outside the scratchpad root /tmp/claude-<uid>/.
+"""PreToolUse hook (matcher: Bash) that blocks a `git init` or `git clone`
+that would make a repository outside the scratchpad root /tmp/claude-<uid>/.
+It is wired from a subagent definition's frontmatter, so it runs only inside
+that subagent.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
-Root cause this guards against: a worker whose `mktemp -d` failed went on
+Root cause this guards against: a subagent whose `mktemp -d` failed went on
 with `cd ""`, landed in the home directory and made test repositories there
-(~/r, ~/o.git). A worker makes repositories only for trying things out, so
+(~/r, ~/o.git). A subagent makes repositories only for trying things out, so
 every place git init or git clone writes must be under the scratchpad root,
 after symlinks and .. are resolved (realpath).
 
 Where it writes is read from the hook input's cwd, git's -C (each one in
-turn), --git-dir and --work-tree, init's directory and --separate-git-dir,
+turn), --git-dir and --work-tree, the directory and --separate-git-dir of
+init (and of init-db, its other name),
 and clone's directory, which defaults to the last part of the repository
 URL or path without .git (with .git for --bare and --mirror). Each must be
 known: blocked are an empty path (`cd ""`, `-C ""`), a word bash expands
@@ -50,8 +52,6 @@ UNPARSED_GUIDANCE = (
     "コマンドを短く分けて実行し直してください。それでも止まる場合は、「状態: 相談」で呼び出し元に返してください。"
 )
 
-# git global options that take the next word as their value (as in block-git-push.py).
-GLOBAL_OPTS_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"}
 # Options of each subcommand that take a value: long ones (the next word unless given with =) and short letters.
 SUB_LONG_WITH_ARG = {
     "init": {"--template", "--separate-git-dir", "--initial-branch", "--object-format", "--ref-format"},
@@ -73,7 +73,7 @@ BUILTINS = {
     "show-ref", "stash", "status", "submodule", "switch", "symbolic-ref", "tag", "update-ref", "version",
     "worktree",
 }
-CREATES = {"init", "clone"}
+CREATES = {"init", "init-db", "clone"}
 GIT_ENV = re.compile(r"\bGIT_(?:DIR|WORK_TREE)\b")
 # Commands that change the directory the commands after them run in.
 CHDIRS = {"cd", "pushd", "popd"}
@@ -139,7 +139,7 @@ def git_locations(words: list, cwd: str | None) -> list[str] | None:
         if not tok.startswith("-") or words[i].unsafe:
             break
         opt, eq, val = tok.partition("=")
-        if opt in GLOBAL_OPTS_WITH_ARG:
+        if opt in git_ops_state.GIT_GLOBAL_OPTS_TAKING_VALUE:
             if not eq:
                 i += 1
                 if i >= len(words):
@@ -169,6 +169,7 @@ def git_locations(words: list, cwd: str | None) -> list[str] | None:
         if expansion.startswith("!") or CREATES & set(re.split(r"[\s'\"]+", expansion)):
             raise Unknown(f"git alias {name} = {expansion}")
         return None
+    name = "init" if name == "init-db" else name
     operands, bare = [], False
     j = i + 1
     while j < len(words):
@@ -264,7 +265,7 @@ def find_outside(command: str, cwd: str) -> str | None:
 
 
 def main() -> int:
-    global shell_commands
+    global shell_commands, git_ops_state
     command = ""
     try:
         data = json.load(sys.stdin)
@@ -274,6 +275,7 @@ def main() -> int:
         if not command:
             return 0
         # Imported here so that a missing or broken module fails closed below, not open.
+        import git_ops_state
         import shell_commands
         shell_commands.start_clock()
         reason = find_outside(command, data.get("cwd") or os.getcwd())

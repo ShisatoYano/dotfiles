@@ -25,6 +25,8 @@ URL = "https://example.com/o/y.git"
 BLOCKED = [
     ("init of a folder in the home", "git init r", "HOME"),
     ("init of a folder outside", "git init /tmp/x", IN),
+    ("init-db, init's other name, of a folder outside", "git init-db /tmp/x", IN),
+    ("init-db of a folder in the home", "git init-db r", "HOME"),
     ("clone from the home names its folder there", f"git clone {URL}", "HOME"),
     ("clone into a folder outside", f"git clone {URL} /tmp/x", IN),
     ("the failure that was hit: cd to an empty path", 'cd "" && git init r', IN),

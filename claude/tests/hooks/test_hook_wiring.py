@@ -1,7 +1,7 @@
 """Tests that claude/hooks and the hooks in claude/settings.json and in the
 frontmatter of claude/agents/*.md match: every script there is called from one
 of them, every script they call exists, each PreToolUse hook runs for the tools
-it judges, no timeout is short enough to let a command through one of them,
+it judges from where it is wired, no timeout is short enough to let a command through one of them,
 and hooks are not turned off.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
@@ -12,6 +12,8 @@ Run from the repository root:
 import json
 import os
 import re
+import shutil
+import tempfile
 import unittest
 
 import yaml
@@ -65,17 +67,18 @@ def hook_scripts() -> set[str]:
     } - SHARED_MODULES
 
 
-# PreToolUse hooks and tools each must run for (a matcher is a regex on the tool name).
+# PreToolUse hooks, where each is wired (settings.json, or an agent definition whose frontmatter hooks
+# run only inside that subagent), and the tools each must run for there (a matcher is a regex on the tool name).
 PRE_TOOL_USE = {
-    "block-pr-write-actions.py": ["Bash"],
-    "block-git-push.py": ["Bash"],
-    "block-discard-changes.py": ["Bash"],
-    "ask-irreversible-commands.py": ["Bash"],
-    "ask-pr-evidence.py": ["Bash"],
-    "ask-mcp-writes.py": ["mcp__claude_ai_Gmail__send_message", "mcp__notion__notion-update-page", "mcp__newsrv__do_thing"],
-    "block-worker-git-init-outside.py": ["Bash"],
+    "block-pr-write-actions.py": ("settings.json", ["Bash"]),
+    "block-git-push.py": ("settings.json", ["Bash"]),
+    "block-discard-changes.py": ("settings.json", ["Bash"]),
+    "ask-irreversible-commands.py": ("settings.json", ["Bash"]),
+    "ask-pr-evidence.py": ("settings.json", ["Bash"]),
+    "ask-mcp-writes.py": ("settings.json", ["mcp__claude_ai_Gmail__send_message", "mcp__notion__notion-update-page",
+                                            "mcp__newsrv__do_thing"]),
+    "block-worker-git-init-outside.py": ("agents/worker.md", ["Bash"]),
 }
-
 
 MIN_GATE_TIMEOUT_SECONDS = 60
 
@@ -102,12 +105,40 @@ def tools_reaching(settings_path: str, script: str, tools: list[str]) -> set[str
     return reached
 
 
+def unreached(settings_path: str, agents_dir: str) -> dict[str, set[str]]:
+    """The tools each PreToolUse hook misses where PRE_TOOL_USE says it is wired."""
+    missed = {}
+    for script, (source, tools) in PRE_TOOL_USE.items():
+        path = settings_path if source == "settings.json" else os.path.join(agents_dir, os.path.basename(source))
+        missing = set(tools) - tools_reaching(path, script, tools)
+        if missing:
+            missed[script] = missing
+    return missed
+
+
 class HookWiringTest(unittest.TestCase):
     def test_pre_tool_use_hooks_run_for_their_tools(self):
-        for script, tools in PRE_TOOL_USE.items():
-            with self.subTest(script=script):
-                reached = set().union(*(tools_reaching(source, script, tools) for source in hook_sources()))
-                self.assertEqual(reached, set(tools))
+        self.assertEqual(unreached(SETTINGS, AGENTS_DIR), {})
+
+    def test_a_subagent_wiring_does_not_count_for_settings(self):
+        # A hook settings.json wires for fewer tools stays caught when an agent wires it for the rest.
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(SETTINGS, encoding="utf-8") as f:
+                settings = json.load(f)
+            for group in settings["hooks"]["PreToolUse"]:
+                if any("ask-mcp-writes.py" in h["command"] for h in group["hooks"]):
+                    group["matcher"] = "mcp__(notion|claude_ai_).*"
+            settings_path = os.path.join(tmp, "settings.json")
+            with open(settings_path, "w", encoding="utf-8") as f:
+                json.dump(settings, f)
+            agents = os.path.join(tmp, "agents")
+            shutil.copytree(AGENTS_DIR, agents)
+            with open(os.path.join(agents, "other.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "---\nname: other\nhooks:\n  PreToolUse:\n    - matcher: \"mcp__.*\"\n      hooks:\n"
+                    "        - type: command\n          command: \"python3 ~/dotfiles/claude/hooks/ask-mcp-writes.py\"\n---\n"
+                )
+            self.assertEqual(unreached(settings_path, agents).get("ask-mcp-writes.py"), {"mcp__newsrv__do_thing"})
 
     def test_no_gate_hook_times_out_early(self):
         # A timed-out PreToolUse hook lets the call through: https://code.claude.com/docs/en/hooks (Timeouts)
