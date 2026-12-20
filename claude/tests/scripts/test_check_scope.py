@@ -347,6 +347,26 @@ class CheckScopeTest(unittest.TestCase):
         _, out = self.run_script("--base", base, "--head", "work", "--removals", removals, "**")
         self.assertEqual(out["e"], ["docs/gone.md:1 only here"])
 
+    def test_lost_markdown_lines_are_listed_even_if_the_words_stay_elsewhere(self):
+        # Why: a removed item whose words appear in an untouched file or inside an added word was missed.
+        self.commit("docs/worker.md", "## 返すもの\n\n- 状態\n- やったこと\n- 成果物\n- a\n- moved away\n")
+        self.commit("docs/other.md", "成果物を出す。\n- a\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit("docs/worker.md", "## 返すもの\n\n- 状態\n- banana\n")
+        write(self.repo, "docs/new.md", "- moved away\n")  # untracked lines count as added
+        _, out = self.run_script("--base", base, "**")
+        self.assertEqual(out["e"], ["docs/worker.md:4 やったこと", "docs/worker.md:5 成果物", "docs/worker.md:6 a"])
+
+    def test_reformatted_markdown_is_not_a_lost_line(self):
+        # Why: realigned tables, rewrapped paragraphs, fence languages and rules lose no words.
+        self.commit("docs/fmt.md", "| Name | Value |\n| a     | 1     |\n\nThis paragraph is wrapped\n"
+                    "at a narrow width here.\n\n```bash\necho hi\n```\n\n___\n")
+        base = git(self.repo, "rev-parse", "HEAD")
+        self.commit("docs/fmt.md", "| Name   | Value  |\n| a | 1 |\n\nThis paragraph is wrapped at a\n"
+                    "narrow width here.\n\n```sh\necho hi\n```\n\n***\n")
+        _, out = self.run_script("--base", base, "**")
+        self.assertEqual(out["e"], [])
+
     def test_main_against_itself_is_an_error(self):
         self.commit("src/app.py", "x = 2\n")
         git(self.repo, "checkout", "-q", "main")

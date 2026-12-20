@@ -13,10 +13,14 @@ alone, such as Rust's #[ignore] or an early return.
 console.log, std::cout, dbg!, TODO/FIXME/XXX). Also candidates, not a
 verdict: plain print() is left out because scripts print on purpose.
 (e) lists the sentences of lines removed from Markdown files (*.md,
-*.markdown) that are in no Markdown file after the change, unless --removals
-lists the line. A line is split after 。！？ and loses its list or heading
-marker first, and a piece with no letter or digit (blank, rule, fence) is
-left out. Line numbers are the base's.
+*.markdown) that no Markdown line the same diff adds contains, unless
+--removals lists the line. Also candidates, not a verdict: a sentence kept
+inside a reworded one is not listed. A line is split after 。！？ and loses
+its list or heading marker first, runs of whitespace count as one space (the
+added lines are joined, so a rewrapped paragraph matches), an ASCII letter or
+digit at either end of a sentence must not touch another in the added text,
+and fence lines and pieces with no letter or digit (`_` is neither) are left
+out. Line numbers are the base's.
 
 Exits 1 when (a) is not empty, 2 when git fails, the --removals file cannot
 be read or there is nothing to check (no commit in <base>..<head> and, when
@@ -81,9 +85,9 @@ DEBUG_TRACE = re.compile(
     r"|\bdbg!\s*\("
     r"|\b(?:TODO|FIXME|XXX)\b"
 )
-MARKDOWN = (":(top,glob,icase)**/*.md", ":(top,glob,icase)**/*.markdown")
 SENTENCE_END = re.compile(r"(?<=[。！？])")
 MARKER = re.compile(r"^\s*(?:[-*+>]|\d+[.)]|#+)\s+")
+FENCE = re.compile(r"^\s*(?:```|~~~)")
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -213,7 +217,6 @@ def removed_texts(diff: str) -> set[str]:
 
 
 def removed_lines(diff: str):
-    """(base line number, text) of each line a -U0 diff removes."""
     old = 0
     in_hunk = False
     for line in diff.splitlines():
@@ -223,16 +226,6 @@ def removed_lines(diff: str):
         elif in_hunk and line.startswith("-"):
             yield old, line[1:]
             old += 1
-
-
-def markdown_after(repo: str, head: str, on_head: bool) -> str:
-    """Every line of the Markdown files on head (the working tree, untracked files included, when head is HEAD)."""
-    where = ["--untracked"] if on_head else [head]
-    args = ["git", "-c", "core.quotePath=false", "-C", repo, "grep", "-I", "-h", "--no-line-number", "--no-column", "--no-color", "-e", ""]
-    r = subprocess.run([*args, *where, "--", *MARKDOWN], capture_output=True, text=True, errors="replace")
-    if r.returncode > 1:  # 1 is no Markdown file at all
-        raise GitError(f"git grep: {r.stderr.strip()}")
-    return r.stdout
 
 
 def read_removals(path: str) -> dict[str, set[int] | None]:
@@ -248,14 +241,24 @@ def read_removals(path: str) -> dict[str, set[int] | None]:
     return agreed
 
 
-def lost_markdown_lines(path: str, lines, after: str, agreed: dict) -> list[str]:
+def kept(sentence: str, added: str) -> bool:
+    pattern = re.escape(sentence)
+    if re.match(r"[A-Za-z0-9]", sentence):
+        pattern = r"(?<![A-Za-z0-9])" + pattern
+    if re.search(r"[A-Za-z0-9]\Z", sentence):
+        pattern += r"(?![A-Za-z0-9])"
+    return re.search(pattern, added) is not None
+
+
+def lost_markdown_lines(path: str, lines, added: str, agreed: dict) -> list[str]:
     found = []
     for n, text in lines:
-        if path in agreed and (agreed[path] is None or n in agreed[path]):
+        if path in agreed and (agreed[path] is None or n in agreed[path]) or FENCE.match(text):
             continue
         for sentence in SENTENCE_END.split(MARKER.sub("", text)):
-            if re.search(r"\w", sentence) and sentence.strip() not in after:
-                found.append(f"{path}:{n} {sentence.strip()}")
+            sentence = " ".join(sentence.split())
+            if re.search(r"[^\W_]", sentence) and not kept(sentence, added):
+                found.append(f"{path}:{n} {sentence}")
     return found
 
 
@@ -312,27 +315,29 @@ def main(argv: list[str]) -> int:
             deleted = int(numstat[1]) if len(numstat) > 1 and numstat[1].isdigit() else 0
             if deleted and not outside([path], scope):
                 candidates.append(f"modified existing test file: {path} (-{deleted} lines)")
-        traces = []
+        traces, diffs, added_markdown = [], {}, []
         top = git(args.repo, "rev-parse", "--show-toplevel").strip()
         removed = removed_texts(git(args.repo, *diff_args, "-U0"))
         for path in sorted(set(changed) | set(uncommitted)):
+            markdown = path.lower().endswith((".md", ".markdown"))
             if path in untracked:
                 try:
                     with open(f"{top}/{path}", encoding="utf-8", errors="replace") as f:
-                        traces += debug_trace_candidates(path, enumerate(f.read().splitlines(), 1), removed)
+                        text = f.read()
                 except OSError:
-                    pass  # a directory (submodule) or vanished file has no lines to scan
+                    continue  # a directory (submodule) or vanished file has no lines to scan
+                traces += debug_trace_candidates(path, enumerate(text.splitlines(), 1), removed)
+                added_markdown += [text] if markdown else []
             else:
                 diff = git(args.repo, *diff_args, "-U0", "--", literal(path))
                 traces += debug_trace_candidates(path, added_lines(diff), removed)
+                if markdown:
+                    diffs[path] = diff
+                    added_markdown += (text for _, text in added_lines(diff))
+        added_text = " ".join(" ".join(added_markdown).split())
         lost = []
-        changed_markdown = [p for p in sorted(set(changed) | set(uncommitted)) if p.lower().endswith((".md", ".markdown"))]
-        if changed_markdown:
-            after = markdown_after(args.repo, args.head, on_head)
-            for path in changed_markdown:
-                if path not in untracked:
-                    diff = git(args.repo, *diff_args, "-U0", "--", literal(path))
-                    lost += lost_markdown_lines(path, removed_lines(diff), after, agreed)
+        for path, diff in diffs.items():
+            lost += lost_markdown_lines(path, removed_lines(diff), added_text, agreed)
     except GitError as e:
         print(e, file=sys.stderr)
         return 2
@@ -350,7 +355,7 @@ def main(argv: list[str]) -> int:
     print("".join(f"  {c}\n" for c in candidates), end="")
     print(f"(d) added lines that look like debugging leftovers ({len(traces)}):")
     print("".join(f"  {t}\n" for t in traces), end="")
-    print(f"(e) removed Markdown sentences found nowhere after the change, on lines not in --removals ({len(lost)}):")
+    print(f"(e) removed Markdown sentences in no added Markdown line, on lines not in --removals ({len(lost)}):")
     print("".join(f"  {t}\n" for t in lost), end="")
     return 1 if out_committed else 0
 
