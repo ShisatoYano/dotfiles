@@ -52,8 +52,8 @@ recursive rm is also blocked when the same command makes a link (ln, or cp
 with -s or --symbolic-link cut to a prefix such as --sy), before or after it
 (a loop runs it again): the link doesn't exist yet when its target is
 resolved. Run apart, the link is followed.
-Removals that don't recurse pass: rm without a recursive flag (unless a
-word may become one, as above), find -delete, truncate and shred.
+Other removals pass: rm without a recursive flag (unless a word may become
+one, as above), find -delete, truncate and shred.
 
 git branch asks with -D, or -d/--delete with -f/--force; git tag with
 -d/--delete. A long option counts in any prefix git's parse-options takes
