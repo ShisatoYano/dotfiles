@@ -252,7 +252,6 @@ class DueRepliesTest(unittest.TestCase):
             review_comments=[{"id": 31, "user": user("author"), "created_at": at(4), "path": "a.py", "line": 2}])
         self.assertEqual(got, ["comment:1", "review:21", "review_comment:31 a.py:2"])
 
-    # GitHub keeps the draft time on a comment from a pending review, but it is said when the review is.
     def test_comment_drafted_before_my_last_word_is_due_once_its_review_is_submitted(self):
         got = self.due(
             comments=[{"id": 1, "user": user("me"), "created_at": at(5)}],
