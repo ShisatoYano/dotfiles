@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that asks the user before `gh pr create`
 runs with a body that shows neither a figure nor a stated reason for having
-none, or creates a PR that is not a draft.
+none, creates a PR that is not a draft, or claims a behavior is unchanged
+without stating what was compared.
 
 Principles: 原則1「完了と判断できる十分な証拠を出す」, 原則5「失敗はルールではなく仕組みで防ぐ」
 
@@ -49,11 +50,11 @@ import sys
 EVIDENCE = re.compile(r"!\[[^\]]*\]\([^)\s]+|<img\b|<!--\s*no-figure:\s*(?!-->)\S", re.IGNORECASE)
 
 COMPARISON = re.compile(
-    r"\bas before\b|\bsame as (?:main|before)\b|\bunchanged\b|従来どおり|これまでどおり|今までどおり|"
-    r"(?:main|以前|今)\s*と同じ|変わらない",
+    r"\bas before\b|\bsame as (?:main|before)\b|\bunchanged\b|(?:従来|これまで|今まで)(?:どおり|通り)|"
+    r"(?:main|以前|今)\s*と同じ|変わらない|変わりません",
     re.IGNORECASE,
 )
-COMPARED = re.compile(r"<!--\s*compared:\s*(?!-->)\S")
+COMPARED = re.compile(r"<!--\s*compared:\s*(?!-->)\S", re.IGNORECASE)
 
 GUIDANCE = (
     "PR本文に、変更の効果を示す図(画像)も、図を載せない理由の宣言も見つかりません。 (matched: {reason})\n"
@@ -69,8 +70,7 @@ READY_GUIDANCE = (
 )
 
 COMPARISON_GUIDANCE = (
-    "PR本文に既存の挙動との比較の主張({reason})がありますが、比べた結果の表の宣言がありません。\n"
-    "変更前と後に同じ入力を流した結果の表(hook なら `~/dotfiles/claude/scripts/compare_hooks.py <base> HEAD` の出力)を根拠にし、"
+    "PR本文に既存の挙動との比較の主張がありますが、比べたものの宣言が見つかりません。 (matched: {reason})\n"
     "本文に `<!-- compared: <比べたもの> -->` を書いてください(手順は `pull-request` スキルの「作成」)。"
 )
 

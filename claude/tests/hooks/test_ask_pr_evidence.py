@@ -53,12 +53,17 @@ COMPARED_ASKED = [
     ("same as main in a heredoc", HEREDOC.format(body="![p](https://example.com/a.png)\nThe verdicts are the same as main.")),
     ("main と同じ in a body file", "gh pr create -d --title t -F same.md"),
     ("a compared marker without content", "gh pr create -d --title t --body '![p](https://example.com/a.png) unchanged <!-- compared: -->'"),
+    ("従来通り with 通り in kanji", "gh pr create -d --title t --body '![p](https://example.com/a.png) 従来通り確認を挟む'"),
+    ("これまで通り", "gh pr create -d --title t --body '![p](https://example.com/a.png) これまで通り止める'"),
+    ("今まで通り", "gh pr create -d --title t --body '![p](https://example.com/a.png) 今まで通り止める'"),
+    ("変わりません", "gh pr create -d --title t --body '![p](https://example.com/a.png) 判定は変わりません'"),
 ]
 
 # (why, command)
 PASSED = [
     ("a comparison claim with the compared marker",
      HEREDOC.format(body="![p](https://example.com/a.png)\nas before <!-- compared: compare_hooks.py main HEAD -->")),
+    ("a compared marker in capitals", HEREDOC.format(body="![p](https://example.com/a.png)\nas before <!-- COMPARED: main HEAD -->")),
     ("an image in the body", "gh pr create --draft --title t --body '![plot](https://example.com/a.png)'"),
     ("-d", "gh pr create -d --title t --body '![plot](https://example.com/a.png)'"),
     ("--draft=true", "gh pr create --draft=true --title t --body '![plot](https://example.com/a.png)'"),
