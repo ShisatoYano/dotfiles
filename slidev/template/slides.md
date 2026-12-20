@@ -20,7 +20,7 @@ transition: slide-left
 mdc: true
 layout: cover
 hideInToc: true
-# 記法の早見表は ~/dotfiles/docs/slidev-cheatsheet.md(nvimなら <leader>sh)
+# 記法の早見表は ~/dotfiles/docs/slidev-cheatsheet.md
 # 構成のルールと部品の見本は ~/slides/CLAUDE.md と ~/slides/decks/public/showcase/
 ---
 

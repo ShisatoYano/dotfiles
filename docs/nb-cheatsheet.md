@@ -64,8 +64,6 @@
 | `<leader>ng` | ノート内容をlive grep |
 | `<leader>ni` | 画像インポート(クリップボード優先、無ければファイルパス入力) |
 | `<leader>nl` | ノート/画像へのリンク挿入(`[[note]]` / `[[notebook:note]]`) |
-| `<leader>nm` | 現在のノートを別notebookへ移動 |
-| `<leader>nM` | 外部ファイルを現在のnotebookに取り込む |
 
 `autosync = true`にしているため、ノートを保存して閉じると自動でgit commitされる
 (リモート未設定なのでpushは行われない)。

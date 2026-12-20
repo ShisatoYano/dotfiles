@@ -27,7 +27,7 @@ vim.opt.updatetime = 500
 
 -- 別プロセス(Claude Code、gitコマンド等)が書き換えたファイルを、開いているバッファに取り込む。
 -- autoreadは「変更を検知したら読み直す」だけの設定で、検知のきっかけ(checktime)は自前で作る必要がある
--- (これがないとバッファに入り直すまで内容もgitsignsの差分表示も古いまま)
+-- (これがないとバッファに入り直すまで内容が古いまま)
 vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold", "TermLeave" }, {
   callback = function()
     -- コマンドライン入力中のchecktimeは入力を妨げるため避ける
@@ -53,7 +53,7 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
--- カーソル位置の単語と一致する箇所を、ファイル種別(LSPの有無)に関わらずハイライトする
+-- カーソル位置の単語と一致する箇所をハイライトする
 -- (カラースキーム適用時にハイライトグループがリセットされるため、ColorSchemeイベントで都度再設定する)
 vim.api.nvim_create_autocmd("ColorScheme", {
   callback = function()

@@ -23,7 +23,6 @@ apt_packages:
   - git
   - lua-check # Neovim設定のlint(luacheck)
   - imagemagick # Neovimでの画像プレビュー(image.nvim)
-  - python3-venv # デバッガ(debugpy)用
   - ripgrep
   - fd-find
   - pipx
