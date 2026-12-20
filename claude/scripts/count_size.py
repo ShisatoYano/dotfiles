@@ -27,8 +27,9 @@ lines from `git diff --numstat --no-renames REF HEAD`.
 With --notes, reads the failure notes (one entry per line starting with
 `- YYYY-MM-DD / `) and prints:
 - the review failures per PR: an entry that says 不合格 is one failure, counted
-  under its date and the first `#123` or `PR 1` in it (`-` if none). PRs that
-  never failed are not in the notes, so the mean is over the PRs that failed
+  under its date and the first `#123` or `PR1` (`PR 1` is read as `PR1`) in it
+  (`-` if none). PRs that never failed are not in the notes, so the mean is
+  over the PRs that failed
 - the recurrences: entries that say they are the same kind as an earlier one
   (`N件目と同じ` or `直前の行と同じ`)
 """
@@ -60,7 +61,7 @@ def kind(path: str) -> str:
 def count_rules(text: str) -> int:
     rules, fenced = 0, False
     lines = text.splitlines()
-    if lines and lines[0] == "---":  # frontmatter up to the next ---
+    if lines and lines[0] == "---":
         end = next((i for i, line in enumerate(lines[1:], 1) if line == "---"), 0)
         lines = lines[end + 1:]
     for line in lines:
