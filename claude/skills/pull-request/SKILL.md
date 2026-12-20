@@ -23,7 +23,7 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 2. 本文はテンプレートがあれば、コメントに書かれた必須事項も含めて従う。無ければ`## Why`・`## What changed`・`## Scope`(対象の範囲と対象外にしたもの)・`## Tradeoffs`(採らなかった案のうち、書かないとレビュアーが尋ねてくるものだけ)・`## Blast Radius`・`## Verification`をこの順に下書きし、書くことの無い見出しは省く。レビュアーが1分で読める長さ(目安40行未満)にする
 3. どちらの場合も、本文に入れるリンクは`notion-task-workflow`の`references/task-sources.md`の「PR本文に入れるリンク」に従う
 4. `## Verification`(テンプレートなら確認結果の欄)には、テストの意図の表の行ごとに、無ければ完了条件ごとに、実行したコマンド・証拠・判定を書く。テスト結果は CI の結果だけで数えない。合意した証拠を判断基準と並べて載せ、図を見て判断したなら判断に使った図(ベースラインと重ねたものがあればそれ)も載せる
-5. 図なしと合意したなら、本文に`<!-- no-figure: <理由> -->`を書く(`ask-pr-evidence.py`が、画像もこの宣言も無い`gh pr create`で確認を挟むため)。図が多い・ログや表が長いときは、本文には判断に要るものだけを載せ、残りは PR コメントに置いて本文から参照する
+5. 図なしと合意したなら、本文に`<!-- no-figure: <理由> -->`を書く(`ask-pr-evidence.py`が、画像もこの宣言も無い`gh pr create`で確認を挟むため)。図が多い・ログや表が長いときは、本文には判断に要るものだけを載せ、残りは PR コメントに置いて本文から参照する。「as before」「main と同じ」など既存の挙動と比べる主張は、変更前と後に同じ入力を流した結果の表(hook なら`~/dotfiles/claude/scripts/compare_hooks.py`の出力)から書き、本文に`<!-- compared: <比べたもの> -->`を書く(`ask-pr-evidence.py`が、この宣言の無い比較の主張で確認を挟むため)
 6. 画像は作成の前に`references/github-image-upload.md`で URL にして本文に入れる
 7. 本文のファイルを、変更を見た`reviewer`に`SendMessage`で渡し、事実と件数を元の記録と照らさせて誤りを直し、直した文も同じ`reviewer`に照らし直させる。それから`git -C <ブランチを作ったリポジトリのパス> push -u origin <branch>`で push し、そのリポジトリを cwd にして`gh pr create --draft --head <branch> --body-file <file>`でドラフトの PR を作る。どちらもほかのコマンドとつながずに実行し、`<file>`は変数を使わないパスで書く(この形なら hook が確認なしで通すため)。ドラフトの作成はユーザーに確認せずに行う。積んだ PR は`references/pr-split.md`の「積んだ PR の出し方」に従う
 8. 作った PR の URL とタイトル・本文をそのまま報告し、貼った画像のパスと見出しを添える

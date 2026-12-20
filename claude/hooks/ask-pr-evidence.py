@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that asks the user before `gh pr create`
 runs with a body that shows neither a figure nor a stated reason for having
-none, or creates a PR that is not a draft.
+none, creates a PR that is not a draft, or claims a behavior is unchanged
+without stating what was compared.
 
 Principles: 原則1「完了と判断できる十分な証拠を出す」, 原則5「失敗はルールではなく仕組みで防ぐ」
 
@@ -24,6 +25,14 @@ when it starts with "-" (--title -d is not a draft). A creation that is not a
 draft asks even with evidence, since a ready PR can request reviews (CODEOWNERS)
 at once.
 
+A body that claims a behavior is unchanged (as before, same as main,
+unchanged, 従来どおり, main と同じ, ... as COMPARISON lists them) asks unless it
+also has the marker `<!-- compared: <what was compared> -->`, which states
+that the claim rests on a table of verdicts run on both sides, such as the
+output of ~/dotfiles/claude/scripts/compare_hooks.py. Bodies are read as
+above; this check comes after the two above, so it asks only for a draft
+with evidence.
+
 A lone, literal draft `gh pr create` with evidence, without -R/--repo/-w/--web
 in any spelling, from a session branch (--head, else the current one) is
 allowed without a prompt.
@@ -40,6 +49,13 @@ import sys
 
 EVIDENCE = re.compile(r"!\[[^\]]*\]\([^)\s]+|<img\b|<!--\s*no-figure:\s*(?!-->)\S", re.IGNORECASE)
 
+COMPARISON = re.compile(
+    r"\bas before\b|\bsame as (?:main|before)\b|\bunchanged\b|(?:従来|これまで|今まで)(?:どおり|通り)|"
+    r"(?:main|以前|今)\s*と同じ|変わらない|変わりません",
+    re.IGNORECASE,
+)
+COMPARED = re.compile(r"<!--\s*compared:\s*(?!-->)\S", re.IGNORECASE)
+
 GUIDANCE = (
     "PR本文に、変更の効果を示す図(画像)も、図を載せない理由の宣言も見つかりません。 (matched: {reason})\n"
     "合意した「載せる証拠」の画像を本文に入れてください(手順は `pull-request` スキルの「作成」)。"
@@ -51,6 +67,11 @@ UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため�
 READY_GUIDANCE = (
     "ドラフトでないPRの作成は、作った時点でレビュー依頼(CODEOWNERSなど)が届きうるため、ユーザーの承認が必要です。 (matched: {reason})\n"
     "このセッションで作ったブランチから証拠付きで作るなら、`--draft` を付けると確認なしで作成でき、レビューを頼む時点で `gh pr ready` の承認を求めます。"
+)
+
+COMPARISON_GUIDANCE = (
+    "PR本文に既存の挙動との比較の主張がありますが、比べたものの宣言が見つかりません。 (matched: {reason})\n"
+    "本文に `<!-- compared: <比べたもの> -->` を書いてください(手順は `pull-request` スキルの「作成」)。"
 )
 
 ALLOW_REASON = "このセッションで作ったブランチからの、証拠付きのドラフトPR作成のため、確認なしで実行します(ターンの終わりに報告されます)。"
@@ -90,7 +111,7 @@ def flag_values(tokens: list[str], short: str, long: str) -> list[str]:
     return values
 
 
-def has_evidence(command: str, tokens: list[str], cwd: str) -> bool:
+def body_texts(command: str, tokens: list[str], cwd: str) -> list[str]:
     texts = flag_values(tokens, "-b", "--body")
     for path in flag_values(tokens, "-F", "--body-file"):
         if path in ("-", "/dev/stdin"):
@@ -104,7 +125,11 @@ def has_evidence(command: str, tokens: list[str], cwd: str) -> bool:
                 texts.append(f.read())
         except (OSError, UnicodeDecodeError):
             pass  # an unreadable body counts as one without evidence
-    return any(EVIDENCE.search(t) for t in texts)
+    return texts
+
+
+def has_evidence(command: str, tokens: list[str], cwd: str) -> bool:
+    return any(EVIDENCE.search(t) for t in body_texts(command, tokens, cwd))
 
 
 def is_draft(tokens: list[str]) -> bool:
@@ -155,6 +180,19 @@ def creates_without_evidence(command: str, cwd: str) -> str | None:
     return None
 
 
+def compares_without_table(command: str, cwd: str) -> str | None:
+    """The first comparison claim in a `gh pr create` body that has no `compared` marker."""
+    for tokens in shell_commands.runnable_commands(command):
+        if len(tokens) == 2 and tokens[0] == "cd":
+            cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
+        elif shell_commands.is_pr_create(tokens):
+            text = "\n".join(body_texts(command, tokens, cwd))
+            claim = COMPARISON.search(text)
+            if claim and not COMPARED.search(text):
+                return claim.group()
+    return None
+
+
 def safe_pr_create(command: str, cwd: str, session: str | None) -> bool:
     import git_ops_state as state
 
@@ -191,10 +229,13 @@ def main() -> int:
         cwd = data.get("cwd") or os.getcwd()
         reason = creates_without_evidence(command, cwd)
         ready = None if reason else creates_ready(command)
+        claim = None if reason or ready else compares_without_table(command, cwd)
         if reason:
             ask(GUIDANCE.format(reason=reason))
         elif ready:
             ask(READY_GUIDANCE.format(reason=ready))
+        elif claim:
+            ask(COMPARISON_GUIDANCE.format(reason=claim))
         elif safe_pr_create(command, cwd, data.get("session_id")):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": ALLOW_REASON}}))
     except Exception as e:
