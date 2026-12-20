@@ -78,6 +78,7 @@ class MutateTest(unittest.TestCase):
         cases = {
             "baseline": {"file": "lib.py", "before": "a >= b", "after": "a < b", "test": "false"},
             "missing before": {"file": "lib.py", "before": "a == b", "after": "a < b"},
+            "ambiguous before": {"file": "lib.py", "before": " b", "after": " 0"},
         }
         for name, mutation in cases.items():
             with self.subTest(name):

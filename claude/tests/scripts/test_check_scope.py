@@ -342,6 +342,7 @@ class CheckScopeTest(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "drop")
         write(self.repo, ".git/removals.txt", "docs/readme.md\n")
         git(self.repo, "checkout", "-q", "main")
+        write(self.repo, "docs/stray.md", "only here\n")  # the working tree is not --head's
         removals = os.path.join(self.repo, ".git", "removals.txt")
         _, out = self.run_script("--base", base, "--head", "work", "--removals", removals, "**")
         self.assertEqual(out["e"], ["docs/gone.md:1 only here"])
