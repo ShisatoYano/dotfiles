@@ -18,9 +18,9 @@ lists the line. A line is split after 。！？ and loses its list or heading
 marker first, and a piece with no letter or digit (blank, rule, fence) is
 left out. Line numbers are the base's.
 
-Exits 1 when (a) is not empty, 2 when git fails or there is nothing to check
-(no commit in <base>..<head> and, when --head is HEAD, no uncommitted
-change), 0 otherwise.
+Exits 1 when (a) is not empty, 2 when git fails, the --removals file cannot
+be read or there is nothing to check (no commit in <base>..<head> and, when
+--head is HEAD, no uncommitted change), 0 otherwise.
 
     check_scope.py --base origin/main [--head HEAD] [--repo .] [--removals FILE] 'claude/hooks/**' 'docs/*.md'
 
