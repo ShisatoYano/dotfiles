@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import sys
-from typing import NamedTuple
+from typing import Literal, NamedTuple, get_args
 
 HOOKS_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "hooks"))
 
@@ -72,15 +72,15 @@ def make_repo(path: str, branches: tuple[str, ...] = ()) -> str:
     return path
 
 
-# The ways a command may name the repository it runs in, and the places it may run from. A hook that works out
-# which repository a command acts on is tested over every pair (claude/tests/lint/test_location_matrix.py).
+# Which hook tests must run every pair: claude/tests/lint/test_location_matrix.py.
 SPELLINGS = (".", "./", ".git", "relative", "absolute", "file-url", "remote-dot", "insteadof")
-PLACES = ("top", "sub", "-C", "worktree", "bare")
+PlaceName = Literal["top", "sub", "-C", "worktree", "bare"]
+PLACES = get_args(PlaceName)
 
 
 class Place(NamedTuple):
-    name: str  # top, sub, -C, worktree or bare
-    cwd: str  # the cwd the hook is given
+    name: PlaceName
+    cwd: str
     git: str  # how the command calls git there
     repo: str  # the repository git works on: its main worktree, or the bare repository itself
 
@@ -107,7 +107,8 @@ def location_places(base: str) -> list[Place]:
 
 
 def spell(place: Place, spelling: str) -> str:
-    """How spelling names place's own repository; git reads a relative path from the top of the worktree."""
+    """How spelling names place's own repository; git reads a relative path from the top of the worktree, or in a
+    bare repository from the cwd."""
     return {
         "relative": os.path.join("..", os.path.basename(place.repo)),
         "absolute": place.repo,

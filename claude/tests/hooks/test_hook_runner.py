@@ -27,7 +27,7 @@ class LocationCasesTest(unittest.TestCase):
                     self.assertTrue(os.path.realpath(place.cwd).startswith(os.path.realpath(base)))
                     r = subprocess.run(f"{place.git} push -q {shlex.quote(target)} HEAD:refs/heads/b{i}", shell=True,
                                        cwd=place.cwd, capture_output=True, text=True, env=env)
-                    # In a bare repository .git is a folder inside it, which git does not find.
+                    # A bare repository has no .git, and git refuses it.
                     self.assertEqual(has_branch(place.repo, f"b{i}"), (place.name, spelling) != ("bare", ".git"), r.stderr)
             places = {p.name: p for p, _, _ in cases}
             where = {name: p.cwd if name != "-C" else os.path.join(base, "r", "sub") for name, p in places.items()}

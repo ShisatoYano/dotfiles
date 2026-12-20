@@ -8,7 +8,7 @@ Run from the repository root:
 import os
 import unittest
 
-from .hook_runner import HOOKS_DIR, git, location_places, run_hook
+from .hook_runner import HOOKS_DIR, PLACES, git, location_places, run_hook
 from .test_git_ops_journal import SESSION, JournalCase
 
 PUSH = os.path.join(HOOKS_DIR, "block-git-push.py")
@@ -118,11 +118,12 @@ class AutoGitOpsTest(JournalCase):
         return results
 
     def test_session_branch_is_allowed_from_every_place_in_its_repository(self):
-        # Branches are shared by every worktree. gh has no -C, and the bare repository is another one.
-        cases = {(p, h) for p in ("top", "sub", "-C", "worktree") for h in ("block-git-push.py", "ask-pr-evidence.py")}
-        for case, verdict in self.allow_matrix(cases - {("-C", "ask-pr-evidence.py")} - ALLOW_MISSES):
-            with self.subTest(case=case):
-                self.assertEqual(verdict, "allow")
+        # Branches are shared by every worktree. gh has no -C, and the bare repository is another one: not allowed.
+        elsewhere = {("-C", "ask-pr-evidence.py"), ("bare", "block-git-push.py"), ("bare", "ask-pr-evidence.py")}
+        cases = {(p, h) for p in PLACES for h in ("block-git-push.py", "ask-pr-evidence.py")}
+        for case, verdict in self.allow_matrix(cases - ALLOW_MISSES):
+            with self.subTest(case=case, verdict=verdict):
+                self.assertEqual(verdict == "allow", case not in elsewhere)
 
 
 def known_allow_miss(case: tuple[str, str]):
