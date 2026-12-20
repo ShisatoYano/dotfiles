@@ -46,6 +46,7 @@ function M.setup(config)
     }),
   })
   table.insert(config.keys, { key = "e", mods = "LEADER", action = wezterm.action_callback(open_scrollback_in_nvim) })
+  table.insert(config.keys, { key = "o", mods = "LEADER", action = open_command({ "nvim" }) })
 end
 
 return M
