@@ -51,3 +51,11 @@
     groups: docker
     append: true
   become: true
+
+# ~/.gitconfig に入れると全リポジトリの .git/hooks を無効にするので、dotfiles だけに設定する
+- name: dotfilesのリポジトリでcommit-msg hookを使う
+  community.general.git_config:
+    repo: "{{ dotfiles_dir }}"
+    scope: local
+    name: core.hooksPath
+    value: .githooks

@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Stop a commit whose subject does not pair its type with git-cz's emoji, unless git wrote it.
+ansible sets core.hooksPath to .githooks in the dotfiles repository only, so other repositories keep their hooks."""
+import os
+import re
+import subprocess
+import sys
+
+# git-cz's default types (dist/cz.js). Keep in step with git-cz when it changes.
+TYPES = {
+    "chore": "🤖",
+    "ci": "🎡",
+    "docs": "✏️",
+    "feat": "🎸",
+    "fix": "🐛",
+    "perf": "⚡️",
+    "refactor": "💡",
+    "release": "🏹",
+    "style": "💄",
+    "test": "💍",
+}
+CONVENTIONAL = re.compile(r"(?P<type>[^\s(:]+)(\([^()]+\))?: (?P<emoji>\S+) \S")
+GIT_WRITTEN = re.compile(r'Merge |Revert "|Reapply "|(fixup|squash|amend)! ')
+
+
+def strips_comments() -> bool:
+    """Whether cleanup, run after this hook, drops '#' lines: after an editor (git sets GIT_EDITOR=: for hooks when none
+    ran), unless commit.cleanup keeps them. --cleanup is not seen: `-m` with --cleanup=strip keeps '#' lines here."""
+    mode = subprocess.run(["git", "config", "commit.cleanup"], capture_output=True, text=True).stdout.strip()
+    return os.environ.get("GIT_EDITOR") != ":" and mode not in ("verbatim", "whitespace", "scissors")
+
+
+def subject(message: str, strip: bool) -> str:
+    """The first line git keeps: not blank, and not a '#' line when cleanup strips them."""
+    for line in message.splitlines():
+        if line.strip() and not (strip and line.startswith("#")):
+            return line
+    return ""
+
+
+def problem(line: str) -> str | None:
+    """Why the subject breaks the convention, or None when it follows it."""
+    if not line or GIT_WRITTEN.match(line):
+        return None
+    m = CONVENTIONAL.match(line)
+    if not m:
+        return "the subject is not `type: emoji Subject`"
+    want = TYPES.get(m["type"])
+    if want is None:
+        return f"`{m['type']}` is not a git-cz type"
+    if m["emoji"] != want:
+        # ascii() shows a missing U+FE0F, which the two emoji look the same without.
+        return f"`{m['type']}` goes with {want} {ascii(want)}, not {m['emoji']} {ascii(m['emoji'])}"
+    return None
+
+
+def main() -> int:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        line = subject(f.read(), strips_comments())
+    why = problem(line)
+    if why is None:
+        return 0
+    pairs = " ".join(f"{t} {e}" for t, e in TYPES.items())
+    print(f"commit-msg: {why}: {line}\nUse one of: {pairs}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
