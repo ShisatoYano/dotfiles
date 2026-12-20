@@ -53,7 +53,7 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
--- カーソル位置の単語と一致する箇所を、ファイル種別に関わらずハイライトする
+-- カーソル位置の単語と一致する箇所をハイライトする
 -- (カラースキーム適用時にハイライトグループがリセットされるため、ColorSchemeイベントで都度再設定する)
 vim.api.nvim_create_autocmd("ColorScheme", {
   callback = function()
