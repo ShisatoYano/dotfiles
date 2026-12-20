@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the same Bash commands through the PreToolUse hooks of two git refs and
-list where the verdict changes, so a hook change can be checked for anything
-it lets through that BASE stopped.
+list where the verdict changes, so a hook change can be checked for what it
+lets through that BASE stopped, on the paths decided by the command and the
+cwd alone.
 
     compare_hooks.py [--repo DIR] [--cases FILE] [--jobs N] BASE HEAD
 
@@ -21,12 +22,20 @@ have judged differently before. Every command runs with the cwd in a throwaway
 repository (one commit, a folder sub/) and a fresh HOME per command and ref,
 so state a hook keeps does not carry over.
 
+Limits: every run has an empty HOME and the session_id "compare", so a path
+decided by session records or by what is in HOME is not reached. Such a
+change shows no difference here, for example ask-pr-evidence.py's allow for a
+branch the session made (and its exclusion of -R/--web), and block-git-push.py's
+check of the repository against ~/dotfiles. Those paths need the hook's unit
+tests in claude/tests/hooks, and the last line of the output says so.
+
 A verdict is block (exit 2), the permissionDecision on stdout (allow, ask,
 deny), message (other output), pass (no output) or `exit N`. Strictness is
 allow < pass = exit N < message < ask < deny = block. Prints one line per
 command and hook whose verdict differs, as LOOSER, STRICTER or CHANGED (same
-strictness), then the counts. Exits 1 when something is LOOSER, 2 when git
-fails, 0 otherwise. The result does not depend on the directory it runs from.
+strictness), then the counts and a line on the limits above. Exits 1 when
+something is LOOSER, 2 when git fails, 0 otherwise. The result does not
+depend on the directory it runs from.
 """
 import argparse
 import ast
@@ -46,6 +55,8 @@ from concurrent.futures import ThreadPoolExecutor
 RANK = {"allow": -1, "pass": 0, "message": 1, "ask": 2, "deny": 3, "block": 3}
 BUILTINS = {"cd", "command", "eval", "exec", "export", "source", ".", "for", "if", "while", "{", "(", "!"}
 VARIANTS = ("{}", "cd sub && {}", "env {}")
+LIMITS = ("not reached: paths decided by session records or by what is in HOME (empty here); "
+          "check them with the hooks' unit tests in claude/tests/hooks")
 
 
 def git(root: str, *args: str) -> bytes:
@@ -169,6 +180,7 @@ def main() -> int:
                 counts[tag] += 1
                 print(f"{tag}\t{hook.split('/')[-1]}\t{b} -> {a}\t{command!r}")
     print(f"cases={len(cases)} hooks={len(hooks)} run={len(hooks) - len(same)} " + " ".join(f"{k.lower()}={v}" for k, v in counts.items()))
+    print(LIMITS)
     return 1 if counts["LOOSER"] else 0
 
 

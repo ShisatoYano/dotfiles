@@ -60,7 +60,11 @@ class CompareHooksTest(unittest.TestCase):
 
     def test_same_ref_has_no_difference(self):
         r = self.run_script("base", "base")
-        self.assertEqual((r.returncode, r.stdout), (0, "cases=6 hooks=1 run=0 looser=0 stricter=0 changed=0\n"), r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertEqual((r.returncode, lines[:-1]), (0, ["cases=6 hooks=1 run=0 looser=0 stricter=0 changed=0"]), r.stderr)
+        # The last line names what the run cannot reach and where to check it instead.
+        for word in ["session", "HOME", "claude/tests/hooks"]:
+            self.assertIn(word, lines[-1])
 
     def test_loosened_hook_is_looser_with_the_cd_and_wrapper_forms(self):
         cases = os.path.join(self._tmp.name, "cases.txt")
@@ -71,7 +75,7 @@ class CompareHooksTest(unittest.TestCase):
         for command in ["rm -rf x", "cd sub && rm -rf x", "env rm -rf x", "rm q"]:
             self.assertIn(f"LOOSER\th.py\tblock -> pass\t{command!r}", lines)
         self.assertIn("STRICTER\th.py\tpass -> ask\t'ls'", lines)
-        self.assertEqual(lines[-1], "cases=9 hooks=1 run=1 looser=6 stricter=3 changed=0")
+        self.assertEqual(lines[-2], "cases=9 hooks=1 run=1 looser=6 stricter=3 changed=0")
         other = os.path.join(self._tmp.name, "other")
         git(self.repo, "worktree", "add", "-q", "--detach", other, "base")
         for why, cwd, args in [("the top", self.repo, ()), ("another worktree", other, ()), ("outside", self._tmp.name, ("--repo", other))]:
