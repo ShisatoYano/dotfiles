@@ -3,7 +3,8 @@ hooks that allow git operations without a prompt.
 
 Changes are diffed from repository snapshots taken before and after a Bash
 call, not parsed from the command, so a failed push or a refused switch leaves
-no entry.
+no entry. The command only decides whether a new branch may be the call's own:
+branches are shared by every worktree, so a parallel session's show up too.
 """
 import json
 import os
@@ -83,8 +84,11 @@ def is_local_commit(root: str, sha: str) -> bool:
     return git(root, "cat-file", "-e", f"{sha}^{{commit}}") is not None
 
 
-def local_changes(root: str, before: dict, after: dict) -> list[dict]:
-    """Worktrees, branches and switches, in the order their undo commands must run."""
+def local_changes(root: str, before: dict, after: dict, creates_branch: bool = True) -> list[dict]:
+    """Worktrees, branches and switches, in the order their undo commands must run.
+
+    creates_branch: whether the command may create a branch. Branches are shared by every worktree,
+    so without it a new branch is taken for another session's, not this call's."""
     entries = []
     for path in after["worktrees"]:
         if path not in before["worktrees"]:
@@ -92,7 +96,7 @@ def local_changes(root: str, before: dict, after: dict) -> list[dict]:
     b_refs, a_refs = before["refs"], after["refs"]
     created = set()
     for ref, sha in a_refs.items():
-        if ref.startswith("refs/heads/") and ref not in b_refs:
+        if creates_branch and ref.startswith("refs/heads/") and ref not in b_refs:
             name = ref[len("refs/heads/") :]
             created.add(name)
             entries.append({

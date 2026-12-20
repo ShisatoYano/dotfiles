@@ -33,7 +33,8 @@ class JournalCase(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.home)
 
-    def run_bash_between_hooks(self, command: str, cwd: str | None = None) -> subprocess.CompletedProcess:
+    def run_bash_between_hooks(self, command: str, cwd: str | None = None, meanwhile=None) -> subprocess.CompletedProcess:
+        """meanwhile runs after the command and before the post hook, as a parallel session would."""
         cwd = cwd or self.repo
         self.calls += 1
         payload = {"session_id": SESSION, "tool_use_id": f"t{self.calls}", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}
@@ -42,6 +43,8 @@ class JournalCase(unittest.TestCase):
         env = dict(os.environ, HOME=self.home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
         r = subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True, env=env)
+        if meanwhile:
+            meanwhile()
         payload["tool_response"] = {"stdout": r.stdout, "stderr": r.stderr}
         post = run_hook_process_args(JOURNAL, "post", payload, self.home)
         self.assertEqual((post.returncode, post.stdout), (0, ""))
@@ -140,6 +143,37 @@ class GitOpsJournalTest(JournalCase):
         report = self.stop().stderr
         self.assertIn("セッション開始時は main", report)
         self.assertIn(f"git -C '{os.path.realpath(self.repo)}' switch main", report)
+
+    def test_every_branch_creating_form_is_journaled(self):
+        # Also through git -C, a shell wrapper, an alias and a word bash expands.
+        git(self.repo, "config", "alias.nb", "switch -c")
+        forms = [
+            ("git branch b1", "b1"),
+            ("git switch -qc b2", "b2"),
+            ("git checkout -qb b3", "b3"),
+            ("git worktree add -q -b b4 ../wt4", "b4"),
+            ("git -C ../wt4 switch -qc b5", "b5"),
+            ("git status && bash -c 'git branch b6'", "b6"),
+            ("git nb b7", "b7"),
+            ("op=add; git worktree \"$op\" -b b8 ../wt8", "b8"),
+        ]
+        for command, branch in forms:
+            with self.subTest(command=command):
+                self.run_bash_between_hooks(command)
+                self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
+
+    def test_branch_another_worktree_creates_meanwhile_is_not_journaled(self):
+        other = os.path.join(self.home, "wt-other")
+        git(self.repo, "worktree", "add", "-q", "--detach", other)
+        commands = ["git status", "git commit -qm none --allow-empty", "git push -q origin main",
+                    "git branch --show-current", "git worktree list", "git tag -a v0 -m v0"]
+        for i, command in enumerate(commands):
+            with self.subTest(command=command):
+                theirs = f"theirs{i}"
+                self.run_bash_between_hooks(command, meanwhile=lambda: git(other, "switch", "-qc", theirs))
+                self.assertTrue(branch_exists(self.repo, theirs))
+                self.assertNotIn(theirs, [e.get("branch") for e in self.journal()])
+        self.assertNotIn("theirs", self.stop().stderr)
 
     def test_detached_start_returns_by_sha(self):
         head = git(self.repo, "rev-parse", "HEAD")

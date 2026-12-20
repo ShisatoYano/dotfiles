@@ -26,6 +26,23 @@ import git_ops_state as state
 
 # git push options that take the next word as their value
 PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+# git commands that create no local branch themselves (their hooks and configured tools aside); an alias
+# or a git-<name> program may, as may the rest. branch, worktree, stash, bisect, rebase, push, remote and
+# submodule create one, or run a command that may, only in some forms; see creates_branch.
+NO_BRANCH_COMMANDS = {
+    "add", "am", "annotate", "apply", "archive", "blame", "cat-file", "check-ignore", "cherry",
+    "cherry-pick", "clean", "clone", "commit", "config", "count-objects", "describe", "diff", "difftool",
+    "format-patch", "fsck", "gc", "grep", "help", "init", "log", "ls-files", "ls-remote", "ls-tree",
+    "maintenance", "merge", "merge-base", "mergetool", "mv", "notes", "prune", "range-diff",
+    "reflog", "repack", "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "shortlog",
+    "show", "show-ref", "sparse-checkout", "status", "tag", "version",
+}
+# git branch options under which it lists, deletes or sets upstream and creates nothing, whatever else is
+# given (not -a, -r or -v: `git branch -v x` creates x)
+BRANCH_NO_CREATE_OPTS = {
+    "-l", "--list", "--show-current", "-d", "-D", "--delete", "--contains", "--no-contains", "--merged",
+    "--no-merged", "--points-at", "-u", "--set-upstream-to", "--unset-upstream", "--edit-description",
+}
 
 
 class Scan(NamedTuple):
@@ -33,6 +50,7 @@ class Scan(NamedTuple):
     pushes: list[tuple[str, str | None]]  # (directory, remote named on the command line)
     opens_pr: bool
     runs_git: bool
+    creates_branch: bool
 
 
 def push_remote_arg(args: list[str]) -> str | None:
@@ -48,27 +66,54 @@ def push_remote_arg(args: list[str]) -> str | None:
     return None
 
 
+def creates_branch(sub: str, args: list[str]) -> bool:
+    """Whether `git <sub> <args>` may create a local branch. Refs are shared by every worktree,
+    so a branch a parallel session creates meanwhile must not be taken for one this call made."""
+    if any(ch in a for a in args for ch in "$`*?[{\\"):
+        return True  # bash decides the words, not the text
+    if sub == "branch":
+        names = [a for a in args if not a.startswith("-")]
+        return bool(names) and not any(a.split("=", 1)[0] in BRANCH_NO_CREATE_OPTS for a in args)
+    if sub == "worktree":
+        return next((a for a in args if not a.startswith("-")), None) == "add"
+    if sub == "stash":
+        return next((a for a in args if not a.startswith("-")), None) == "branch"
+    if sub in ("bisect", "submodule"):  # bisect run and submodule foreach run any command
+        return any(a in ("run", "foreach") for a in args)
+    if sub == "remote":  # a fetch, whose configured refspec may write local branches
+        return any(a in ("update", "-f", "--fetch") for a in args)
+    if sub == "rebase":  # --exec runs any command
+        return any(a == "--exec" or a.startswith("--exec=") or (a[:1] == "-" and a[:2] != "--" and "x" in a) for a in args)
+    if sub == "push":  # to a repository by path, which may be this one
+        remote = push_remote_arg(args)
+        return remote is not None and (remote == "." or "/" in remote)
+    return sub not in NO_BRANCH_COMMANDS
+
+
 def scan_command(command: str, cwd: str) -> Scan:
     import shell_commands
 
     shell_commands.start_clock()
-    dirs, pushes, opens_pr, runs_git = [cwd], [], False, False
+    dirs, pushes, opens_pr, runs_git, creates = [cwd], [], False, False, False
     for tokens in shell_commands.runnable_commands(command):
         name = os.path.basename(tokens[0]) if tokens else ""
         if name not in ("git", "gh"):
             continue
         runs_git = True
         if name == "gh":
-            opens_pr = opens_pr or shell_commands.is_pr_create(tokens)
+            pr_create = shell_commands.is_pr_create(tokens)
+            opens_pr = opens_pr or pr_create
+            creates = creates or not pr_create  # gh pr checkout and gh aliases may
             continue
         parsed = state.git_subcommand(tokens, cwd)
         if not parsed:
             continue
         sub, args, where = parsed
         dirs.append(where)
+        creates = creates or creates_branch(sub, args)
         if sub == "push":
             pushes.append((where, push_remote_arg(args)))
-    return Scan(dirs, pushes, opens_pr, runs_git)
+    return Scan(dirs, pushes, opens_pr, runs_git, creates)
 
 
 def pre(data: dict) -> None:
@@ -99,7 +144,7 @@ def pre(data: dict) -> None:
     state.save_json(state.meta_path(session), meta)
     state.save_json(
         state.pending_path(session, tool_use_id),
-        {"command": command, "opens_pr": scan.opens_pr, "snapshots": snaps, "remotes": remotes},
+        {"command": command, "opens_pr": scan.opens_pr, "creates_branch": scan.creates_branch, "snapshots": snaps, "remotes": remotes},
     )
 
 
@@ -117,7 +162,7 @@ def post(data: dict) -> None:
         if not os.path.isdir(root):
             continue
         after = state.snapshot(root)
-        entries += state.local_changes(root, before, after)
+        entries += state.local_changes(root, before, after, pending.get("creates_branch", True))
         for remote, heads in pending["remotes"].get(root, {}).items():
             now = state.remote_heads(root, remote) if heads is not None else None
             entries += state.push_changes(root, remote, heads, now, before["refs"], after["refs"])
