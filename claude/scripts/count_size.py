@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Count the size of the documents and code at a git ref, or the effect
-measures in the failure notes.
+"""Count the size of the documents and code at a git ref.
 
     count_size.py [--repo DIR] [--path claude ...] REF [HEAD]
-    count_size.py --notes ~/.local/state/claude-code/failure-notes.md [--since YYYY-MM-DD]
 
 With REF alone, prints a row per file tracked under the paths (repository
 relative, default `claude`) at REF: kind, chars, lines, rules, path. Then one
@@ -23,15 +21,6 @@ the result does not depend on the directory the script runs from.
 With REF and HEAD, the rows and totals are those of HEAD, followed by the
 change from REF: chars and rules as differences, and the added and deleted
 lines from `git diff --numstat --no-renames REF HEAD`.
-
-With --notes, reads the failure notes (one entry per line starting with
-`- YYYY-MM-DD / `) and prints:
-- the review failures per PR: an entry that says 不合格 is one failure, counted
-  under its date and the first `#123` or `PR1` (`PR 1` is read as `PR1`) in it
-  (`-` if none). PRs that never failed are not in the notes, so the mean is
-  over the PRs that failed
-- the recurrences: entries that say they are the same kind as an earlier one
-  (`N件目と同じ` or `直前の行と同じ`)
 """
 import argparse
 import re
@@ -41,9 +30,6 @@ from collections import Counter, defaultdict
 
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+\.)\s")
 FENCE = re.compile(r"^\s*(```|~~~)")
-ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2}) / ")
-PR_LABEL = re.compile(r"#\d+|PR ?\d+[a-z]?")
-RECURRENCE = re.compile(r"\d+件目と同じ|直前の行と同じ")
 CODE_SUFFIXES = (".py", ".sh")
 
 
@@ -121,37 +107,12 @@ def report_refs(root: str, refs: list[str], paths: list[str]) -> None:
         print(f"total {k}: " + " ".join(fields))
 
 
-def report_notes(path: str, since: str) -> None:
-    with open(path, encoding="utf-8") as f:
-        entries = [(m.group(1), line) for line in f for m in [ENTRY.match(line)] if m and m.group(1) >= since]
-    failures = Counter()
-    for date, line in entries:
-        if "不合格" in line:
-            label = PR_LABEL.search(line)
-            failures[f"{date} {label.group().replace(' ', '') if label else '-'}"] += 1
-    recurrences = [line.split(" / ")[1][:40] for _, line in entries if RECURRENCE.search(line)]
-    print("review failures per PR (date and PR label):")
-    for key in sorted(failures):
-        print(f"  {key}\t{failures[key]}")
-    total = sum(failures.values())
-    mean = total / len(failures) if failures else 0
-    print(f"failures={total} prs={len(failures)} per_pr={mean:.2f}")
-    print(f"entries={len(entries)} recurrences={len(recurrences)}")
-    for text in recurrences:
-        print(f"  {text}")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("refs", nargs="*", metavar="REF")
     parser.add_argument("--repo", default=".")
     parser.add_argument("--path", action="append", dest="paths")
-    parser.add_argument("--notes")
-    parser.add_argument("--since", default="")
     args = parser.parse_args()
-    if args.notes:
-        report_notes(args.notes, args.since)
-        return 0
     if len(args.refs) not in (1, 2):
         parser.error("give REF, or REF and HEAD")
     root = git(args.repo, "rev-parse", "--show-toplevel").decode().strip()
