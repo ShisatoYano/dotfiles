@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Stop a commit whose subject does not pair its type with git-cz's emoji.
+
+Passes `type: emoji Subject` and git-cz's `type(scope): emoji Subject`, and the
+subjects git writes itself: merges, reverts, and fixup!/squash!/amend! commits
+that rebase --autosquash folds away. ansible sets core.hooksPath to .githooks in
+this repository only, so other repositories keep their own hooks.
+"""
+import re
+import sys
+
+# git-cz's default types (dist/cz.js). Keep in step with git-cz when it changes.
+TYPES = {
+    "chore": "🤖",
+    "ci": "🎡",
+    "docs": "✏️",
+    "feat": "🎸",
+    "fix": "🐛",
+    "perf": "⚡️",
+    "refactor": "💡",
+    "release": "🏹",
+    "style": "💄",
+    "test": "💍",
+}
+CONVENTIONAL = re.compile(r"(?P<type>[^\s(:]+)(\([^()]+\))?: (?P<emoji>\S+) \S")
+GIT_WRITTEN = re.compile(r'Merge |Revert "|(fixup|squash|amend)! ')
+
+
+def subject(message: str) -> str:
+    """The first line git keeps: not blank and not a comment."""
+    for line in message.splitlines():
+        if line.strip() and not line.startswith("#"):
+            return line
+    return ""
+
+
+def problem(line: str) -> str | None:
+    """Why the subject breaks the convention, or None when it follows it."""
+    if not line or GIT_WRITTEN.match(line):
+        return None
+    m = CONVENTIONAL.match(line)
+    if not m:
+        return "the subject is not `type: emoji Subject`"
+    want = TYPES.get(m["type"])
+    if want is None:
+        return f"`{m['type']}` is not a git-cz type"
+    if m["emoji"] != want:
+        # ascii() shows a missing U+FE0F, which the two emoji look the same without.
+        return f"`{m['type']}` goes with {want} {ascii(want)}, not {m['emoji']} {ascii(m['emoji'])}"
+    return None
+
+
+def main() -> int:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        line = subject(f.read())
+    why = problem(line)
+    if why is None:
+        return 0
+    pairs = " ".join(f"{t} {e}" for t, e in TYPES.items())
+    print(f"commit-msg: {why}: {line}\nUse one of: {pairs}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
