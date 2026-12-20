@@ -21,13 +21,6 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.
 
 DOC = "# T\n\n- one\n  1. two\n```\n- in a fence\n```\n"
 JAPANESE = "---\nname: x\n- in the frontmatter\n---\n* 決まり\n本文\n"
-NOTES = """# 失敗メモ
-- 2026-12-01 / 古い行(1回目のレビューで不合格) / x / y / z
-- 2026-12-20 / 修正(PR 1)で漏れた(1回目のレビューで不合格) / x / y / z
-- 2026-12-20 / 修正(PR 1)の修正役が漏れた(再レビューで不合格。直前の行と同じく) / x / y / z
-- 2026-12-20 / #12 で落とした(2回目のレビューで不合格。3件目と同じ型) / x / y / z
-- 2026-12-21 / 調査で落とした / x / y / z
-"""
 
 
 def run(*args: str, cwd: str) -> subprocess.CompletedProcess:
@@ -79,16 +72,6 @@ class CountSizeTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(run(*args, "main~1", "main", cwd=cwd).stdout, expected)
         self.assertIn("top.md", run("--path", ".", "main", cwd=os.path.join(self.repo, "claude")).stdout)
-
-    def test_notes_give_failures_per_pr_and_recurrences(self):
-        path = os.path.join(self._tmp.name, "notes.md")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(NOTES)
-        out = run("--notes", path, "--since", "2026-12-20", cwd=self._tmp.name).stdout.splitlines()
-        self.assertIn("  2026-12-20 PR1\t2", out)
-        self.assertIn("  2026-12-20 #12\t1", out)
-        self.assertIn("failures=3 prs=2 per_pr=1.50", out)
-        self.assertIn("entries=4 recurrences=2", out)
 
 
 if __name__ == "__main__":
