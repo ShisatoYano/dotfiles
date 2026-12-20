@@ -44,6 +44,8 @@ BRANCH_NO_CREATE_OPTS = {
 }
 # git rebase short options taking a value; the rest of the word, if any, is that value
 REBASE_SHORT_OPTS_WITH_ARG = "CSXrsx"
+# git rebase long options that may run a command: their own, an exec line of the todo list or its editor
+REBASE_TODO_OPTS = ("exec", "interactive", "continue", "skip", "edit-todo")
 
 
 class Scan(NamedTuple):
@@ -68,14 +70,15 @@ def push_remote_arg(args: list[str]) -> str | None:
 
 
 def rebase_runs_commands(args: list[str]) -> bool:
-    """--exec runs a command and -i a todo list an editor may add exec lines to; git takes a long option by
-    any unambiguous prefix (--ex, --in)."""
+    """--exec runs a command and -i a todo list an editor may add exec lines to; --continue and --skip go on
+    with a stopped rebase's todo, and --edit-todo opens it in that editor. git takes a long option by any
+    unambiguous prefix (--ex, --in, --cont)."""
     for a in args:
         if a == "--":
             break
         if a.startswith("--"):
             name = a[2:].split("=", 1)[0]
-            if len(name) >= 2 and ("exec".startswith(name) or "interactive".startswith(name)):
+            if len(name) >= 2 and any(o.startswith(name) for o in REBASE_TODO_OPTS):
                 return True
         elif a.startswith("-"):
             for ch in a[1:]:

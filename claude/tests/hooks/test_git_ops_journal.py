@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from .hook_runner import git, hook_path, make_repo, run_hook_process
 
@@ -201,6 +202,75 @@ class GitOpsJournalTest(JournalCase):
                 r = self.run_bash_between_hooks(command, cwd=cwd)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
+
+    def test_push_by_an_insteadof_alias_and_a_resumed_rebase_are_journaled(self):
+        # git rewrites a URL by url.<base>.insteadOf and pushInsteadOf, and a resumed rebase runs the todo's exec lines.
+        me = os.path.realpath(self.repo)
+        git(self.repo, "config", f"url.{me}.insteadOf", "me:")
+        git(self.repo, "config", f"url.{me}.pushInsteadOf", "pme:")
+        git(self.repo, "config", "remote.al.url", "me:")
+        git(self.repo, "config", "remote.pal.url", "pme:")
+        git(self.repo, "commit", "-qm", "second", "--allow-empty")
+        forms = [
+            ("git push -q me: HEAD:refs/heads/a1", "a1"),
+            ("git push -q pme: HEAD:refs/heads/a2", "a2"),
+            ("git push -q al HEAD:refs/heads/a3", "a3"),
+            ("git push -q pal HEAD:refs/heads/a4", "a4"),
+        ]
+        for command, branch in forms:
+            with self.subTest(command=command):
+                r = self.run_bash_between_hooks(command)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
+        resumes = [
+            ("git rebase --continue", "a5"),
+            ("git rebase --skip", "a6"),
+            ("git rebase --cont", "a7"),
+            ("GIT_SEQUENCE_EDITOR='git branch a8; :' git rebase --edit-todo", "a8"),
+        ]
+        for command, branch in resumes:
+            with self.subTest(command=command):
+                # The rebase stops in a call of its own, with the exec line still in its todo.
+                stop = f"GIT_SEQUENCE_EDITOR=\"sed -i -e '1i break' -e '1i exec git branch {branch}'\" git rebase -q -i HEAD~1"
+                self.assertEqual(self.run_bash_between_hooks(stop).returncode, 0)
+                self.assertFalse(branch_exists(self.repo, branch))
+                r = self.run_bash_between_hooks(command)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
+                if os.path.isdir(os.path.join(self.repo, ".git", "rebase-merge")):  # --edit-todo leaves the rebase stopped
+                    git(self.repo, "rebase", "--abort")
+
+    def test_push_by_an_alias_for_elsewhere_meanwhile_is_not_journaled(self):
+        other = os.path.join(self.home, "wt-other")
+        git(self.repo, "worktree", "add", "-q", "--detach", other)
+        git(self.repo, "config", f"url.{self.repo}.git.insteadOf", "up:")
+        git(self.repo, "config", f"url.{self.repo}.git.pushInsteadOf", "pup:")
+        git(self.repo, "config", "remote.pal.url", "pup:")
+        for i, command in enumerate(["git push -q up: main", "git push -q pup: main", "git push -q pal main"]):
+            with self.subTest(command=command):
+                theirs = f"theirs{i}"
+                r = self.run_bash_between_hooks(command, meanwhile=lambda: git(other, "switch", "-qc", theirs))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(branch_exists(self.repo, theirs))
+                self.assertNotIn(theirs, [e.get("branch") for e in self.journal()])
+
+    def test_push_whose_url_git_cannot_show_falls_back_to_the_configured_url(self):
+        # When `git remote show` fails, a remote's configured URL is taken unrewritten and an alias is not resolved.
+        bindir = os.path.join(self.home, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "git"), "w") as f:
+            f.write(f'#!/bin/sh\ncase " $* " in *" remote show "*) exit 1;; esac\nexec {shlex.quote(shutil.which("git"))} "$@"\n')
+        os.chmod(os.path.join(bindir, "git"), 0o755)
+        git(self.repo, "config", "remote.self.url", ".")
+        git(self.repo, "config", f"url.{os.path.realpath(self.repo)}.insteadOf", "me:")
+        with mock.patch.dict(os.environ, {"PATH": f"{bindir}:{os.environ['PATH']}"}):
+            self.assertNotEqual(self.run_bash_between_hooks("git remote show -n self").returncode, 0)
+            for command, branch, journaled in [("git push -q self HEAD:refs/heads/f1", "f1", True), ("git push -q me: HEAD:refs/heads/f2", "f2", False)]:
+                with self.subTest(command=command):
+                    r = self.run_bash_between_hooks(command)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertTrue(branch_exists(self.repo, branch))
+                    self.assertEqual(branch in [e["branch"] for e in self.journal() if e["op"] == "create_branch"], journaled)
 
     def test_push_elsewhere_and_plain_rebase_meanwhile_is_not_journaled(self):
         other = os.path.join(self.home, "wt-other")

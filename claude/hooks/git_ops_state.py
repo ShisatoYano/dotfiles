@@ -25,9 +25,9 @@ GIT_GLOBAL_OPTS_TAKING_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--names
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
-def git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT) -> str | None:
+def git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT, env: dict | None = None) -> str | None:
     try:
-        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -77,14 +77,21 @@ def common_dir(git_dir_or_cwd: str, explicit: bool = False) -> str | None:
     return os.path.realpath(r.stdout.strip()) if r.returncode == 0 else None
 
 
+def push_urls(cwd: str, remote: str) -> list[str]:
+    """Where a push from cwd to remote, a remote's name or a URL, writes, as git resolves it: the push URLs
+    after url.<base>.pushInsteadOf and insteadOf. When git can't tell, the configured URLs or remote itself."""
+    shown = git(cwd, "remote", "show", "-n", "--", remote, env=dict(os.environ, LC_ALL="C"))  # -n: no network; C: untranslated
+    urls = [line[len("  Push  URL: ") :] for line in (shown or "").splitlines() if line.startswith("  Push  URL: ")]
+    return urls or (git(cwd, "config", "--get-all", f"remote.{remote}.pushurl") or git(cwd, "config", "--get-all", f"remote.{remote}.url") or remote).splitlines()
+
+
 def pushes_into_itself(cwd: str, remote: str) -> bool:
     """Whether a push from cwd to remote, a path, URL or remote name, writes to cwd's own repository."""
     own = common_dir(cwd)
     if own is None:
         return True  # cwd is no repository, so where it runs is unknown (a cd before it, say)
     base = git(cwd, "rev-parse", "--show-toplevel") or cwd  # git runs from the top of a worktree, from cwd elsewhere (bare)
-    urls = (git(cwd, "config", "--get-all", f"remote.{remote}.pushurl") or git(cwd, "config", "--get-all", f"remote.{remote}.url") or remote).splitlines()
-    for url in urls:
+    for url in push_urls(cwd, remote):
         if url.startswith("file://"):
             rest = url[len("file://") :]
             path = rest[rest.find("/") :] if "/" in rest else rest  # git drops the host
