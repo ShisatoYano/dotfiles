@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Stop a commit whose subject does not pair its type with git-cz's emoji.
-
-Passes `type: emoji Subject` and git-cz's `type(scope): emoji Subject`, and the
-subjects git writes itself: merges, reverts, and fixup!/squash!/amend! commits
-that rebase --autosquash folds away. ansible sets core.hooksPath to .githooks in
-this repository only, so other repositories keep their own hooks.
-"""
+"""Stop a commit whose subject does not pair its type with git-cz's emoji, unless git wrote it.
+ansible sets core.hooksPath to .githooks in the dotfiles repository only, so other repositories keep their hooks."""
+import os
 import re
+import subprocess
 import sys
 
 # git-cz's default types (dist/cz.js). Keep in step with git-cz when it changes.
@@ -23,13 +20,22 @@ TYPES = {
     "test": "💍",
 }
 CONVENTIONAL = re.compile(r"(?P<type>[^\s(:]+)(\([^()]+\))?: (?P<emoji>\S+) \S")
-GIT_WRITTEN = re.compile(r'Merge |Revert "|(fixup|squash|amend)! ')
+GIT_WRITTEN = re.compile(r'Merge |Revert "|Reapply "|(fixup|squash|amend)! ')
 
 
-def subject(message: str) -> str:
-    """The first line git keeps: not blank and not a comment."""
+def strips_comments() -> bool:
+    """Whether cleanup, run after this hook, drops '#' lines. git sets GIT_EDITOR=: for hooks when no editor ran."""
+    with open(f"/proc/{os.getppid()}/cmdline", "rb") as f:
+        args = f.read().decode(errors="replace").split("\0")
+    flags = [a[10:] if a.startswith("--cleanup=") else v for a, v in zip(args, args[1:]) if a == "--cleanup" or a.startswith("--cleanup=")]
+    mode = flags[-1] if flags else subprocess.run(["git", "config", "commit.cleanup"], capture_output=True, text=True).stdout.strip()
+    return mode == "strip" or mode in ("", "default") and os.environ.get("GIT_EDITOR") != ":"
+
+
+def subject(message: str, strip: bool) -> str:
+    """The first line git keeps: not blank, and not a '#' line when cleanup strips them."""
     for line in message.splitlines():
-        if line.strip() and not line.startswith("#"):
+        if line.strip() and not (strip and line.startswith("#")):
             return line
     return ""
 
@@ -52,7 +58,7 @@ def problem(line: str) -> str | None:
 
 def main() -> int:
     with open(sys.argv[1], encoding="utf-8") as f:
-        line = subject(f.read())
+        line = subject(f.read(), strips_comments())
     why = problem(line)
     if why is None:
         return 0

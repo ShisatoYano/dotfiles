@@ -37,6 +37,7 @@ PASSES = [
     ("git merge's subject", "Merge branch 'topic'"),
     ("a GitHub merge commit", "Merge pull request #1 from owner/topic"),
     ("git revert's subject, committed by hand after a conflict", 'Revert "fix: 🐛 Fix it"'),
+    ("git revert of a revert, continued after a conflict (git 2.43)", 'Reapply "fix: 🐛 Fix it"'),
     ("git commit --fixup, folded away by rebase --autosquash", "fixup! docs: 📝 Old subject"),
     ("git commit --squash", "squash! feat: 🎸 Add a hook"),
     ("git commit --fixup=amend:", "amend! feat: 🎸 Add a hook"),
@@ -64,7 +65,9 @@ def run_hook(message: str) -> subprocess.CompletedProcess:
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix="COMMIT_EDITMSG", delete=False) as f:
         f.write(message)
     try:
-        return subprocess.run([sys.executable, HOOK, f.name], capture_output=True, text=True, timeout=30)
+        # As after an editor: git's default cleanup then strips '#' lines.
+        env = dict(os.environ, GIT_EDITOR="editor", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        return subprocess.run([sys.executable, HOOK, f.name], capture_output=True, text=True, timeout=30, env=env)
     finally:
         os.unlink(f.name)
 
@@ -122,20 +125,20 @@ class TestInRepo(unittest.TestCase):
         git(self.repo, "worktree", "add", "-q", "-b", "topic", self.worktree)
         self.count = 0
 
-    def commit(self, where: str, subject: str) -> int:
+    def commit(self, where: str, subject: str | None, *args: str) -> int:
         """git commit run from a working directory (cwd) or with -C (C), in repo or worktree."""
         base = self.worktree if "worktree" in where else self.repo
         cwd = os.path.join(base, "sub") if "sub" in where else base
         self.count += 1
         with open(os.path.join(base, f"f{self.count}"), "w") as f:
-            f.write(subject)
+            f.write(subject or "")
         git(base, "add", "-A")
         cmd = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
         if where.startswith("-C"):
             cmd += ["-C", cwd]
-        env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        env = dict(os.environ, GIT_EDITOR="sed -i '1i # lead\\nfeat: 🎸 Edit'", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         r = subprocess.run(
-            [*cmd, "commit", "-q", "-m", subject],
+            [*cmd, "commit", "-q", *(["-m", subject] if subject else []), *args],
             cwd=self.tmp if where.startswith("-C") else cwd, capture_output=True, text=True, timeout=30, env=env,
         )
         return r.returncode
@@ -145,6 +148,17 @@ class TestInRepo(unittest.TestCase):
             with self.subTest(where):
                 self.assertNotEqual(self.commit(where, "chore: 🔥 Remove a file"), 0)
                 self.assertEqual(self.commit(where, "chore: 🤖 Remove a file"), 0)
+
+    def test_cleanup(self):
+        """The subject is the first line git keeps: '#' lines go only when cleanup strips them."""
+        msg = os.path.join(self.tmp, "msg")
+        with open(msg, "w", encoding="utf-8") as f:
+            f.write("# lead\nfeat: 🎸 File\n")
+        for subject, args, rc in [("# chore: 🔥 Hidden", (), 1), ("#wip", ("-m", "feat: 🎸 Body"), 1),
+                                  (None, ("--file", msg), 1), (None, (), 0), (None, ("--cleanup=verbatim",), 1),
+                                  ("#wip", ("-m", "feat: 🎸 Body", "--cleanup=strip"), 0)]:
+            with self.subTest(subject=subject, args=args):
+                self.assertEqual(self.commit("top", subject, *args) != 0, bool(rc))
 
     def test_merge(self):
         self.assertEqual(self.commit("worktree", "feat: 🎸 Add a hook"), 0)
