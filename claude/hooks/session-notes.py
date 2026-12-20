@@ -2,7 +2,7 @@
 """SessionStart hook (every source) that tells Claude where this session's
 work note lives, and points back to it after compaction.
 
-Principles: 原則外
+Principles: 原則外, except the audit reminder: 原則3「追加の前に削除ができないかを検討する」
 
 The note (~/.local/state/claude-code/session-notes/<session_id>.md) is kept
 current by Claude at each checkpoint (see CLAUDE.md "運用"), so
@@ -21,12 +21,17 @@ context.
   sessions' recent notes for the same cwd, so a new session can offer to pick
   up (`session-pickup`). resume/fork are included because they may start under
   a new session_id. Notes from other directories are never listed, to avoid
-  resuming the wrong task.
+  resuming the wrong task. Also, in every cwd since the settings apply to all
+  projects, asks for a whole-settings audit before a settings task when
+  claude/ has grown past AUDIT_THRESHOLD lines since the commit in
+  AUDIT_RECORD, or when that record is missing; silent if git cannot tell.
 
 Any unexpected error fails open (exit 0).
 """
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 
@@ -36,6 +41,11 @@ RETENTION_SECONDS = 30 * 24 * 60 * 60
 RECENT_SECONDS = 24 * 60 * 60
 MAX_LISTED = 3
 NOTE_FORMAT = os.path.expanduser("~/.claude/skills/session-pickup/references/progress-record-format.md")
+DOTFILES = os.path.expanduser("~/dotfiles")
+AUDIT_RECORD = os.path.expanduser("~/.local/state/claude-code/principle-audit/last-audit")
+# Why: provisional, from one case (#141): counted from #140, claude/ grew 999 lines by #141 and 1,037 by #142.
+AUDIT_THRESHOLD = 1000
+SHORTSTAT = re.compile(r"(?: \d+ files? changed(?:, (\d+) insertions?\(\+\))?(?:, \d+ deletions?\(-\))?)?\n?")
 ENTRY_POINTS = "タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`を使ってください。"
 
 
@@ -77,6 +87,31 @@ def recent_notes_for(cwd: str, exclude: str, now: float) -> list[tuple[float, st
     return sorted(found, reverse=True)[:MAX_LISTED]
 
 
+def audit_reminder() -> str | None:
+    """Ask for a whole-settings audit if claude/ grew too much since the last one."""
+    if not os.path.isdir(DOTFILES):
+        return None
+    try:
+        with open(AUDIT_RECORD, encoding="utf-8") as f:
+            commit = f.readline().strip()
+    except FileNotFoundError:
+        commit = ""
+    if not commit:
+        reason = "全体点検の記録が無いので"
+    elif not re.fullmatch(r"[0-9a-f]{4,40}", commit):
+        return None
+    else:
+        r = subprocess.run(["git", "-C", DOTFILES, "diff", "--shortstat", commit, "origin/main", "--", "claude"],
+                           capture_output=True, text=True, timeout=2)
+        m = SHORTSTAT.fullmatch(r.stdout) if r.returncode == 0 else None
+        added = int(m.group(1) or 0) if m else 0
+        if added <= AUDIT_THRESHOLD:
+            return None
+        reason = f"前回の全体点検から`claude/`に{added:,}行足されたので"
+    return (f"{reason}、設定を変えるタスクを始める前に、全体点検(全体が目的・原則・設計思想から外れていないか)をするかユーザーに聞いてください。"
+            f"点検を終えたら、点検したコミットを{AUDIT_RECORD}に書いてください。")
+
+
 def main() -> int:
     try:
         data = json.load(sys.stdin)
@@ -114,6 +149,12 @@ def main() -> int:
                     updated = time.strftime("%m-%d %H:%M", time.localtime(mtime))
                     lines.append(f"- {updated} {task or '(タスク名なし)'}: {path}")
                 lines.append("ユーザーが前の作業の続きを頼んだら、`session-pickup`で再開してください。")
+            try:
+                reminder = audit_reminder()
+            except Exception:
+                reminder = None
+            if reminder:
+                lines.append(reminder)
 
         lines += ["", ENTRY_POINTS]
         print("\n".join(lines))
