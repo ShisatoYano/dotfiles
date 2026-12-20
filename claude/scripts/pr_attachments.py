@@ -12,7 +12,10 @@ into frames plus one contact sheet, because a reviewer can only read stills.
 Prints JSON: `sources` (each text that was read), `attachments` (one per
 image, video or file, with where it was, the text before it, the local
 paths, and status ok / failed with a reason) and `links` (links outside
-GitHub, which are listed but not fetched). Exits 0 even when some
+GitHub, which are listed but not fetched) and `due_replies` (the PR author's
+comments, reviews and review comments after the last one of yours, the gh
+user's; all of them while you have said nothing, since any may ask you
+something). Exits 0 even when some
 downloads failed: those come back as failed. Exits 2 when gh fails.
 """
 import html.parser
@@ -167,18 +170,32 @@ def fetch(item: dict, stem: str) -> dict:
     return out
 
 
-def sources(repo: str, number: str) -> list[dict]:
+def sources(repo: str, number: str) -> tuple[list[dict], list[dict]]:
     pr = gh("api", "-H", FULL, f"repos/{repo}/pulls/{number}")
     found = [{"source": "pr_body", "author": pr["user"]["login"], "html": pr.get("body_html") or ""}]
+    said: list[dict] = []  # each comment and submitted review with its time, to find the replies due
     for c in gh_list(f"repos/{repo}/issues/{number}/comments"):
         found.append({"source": f"comment:{c['id']}", "author": c["user"]["login"], "html": c.get("body_html") or ""})
+        said.append({**found[-1], "at": c.get("created_at") or "", "text": c.get("body_text") or ""})
+    pending = set()  # a review not yet submitted, with its comments, has not been said
     for r in gh_list(f"repos/{repo}/pulls/{number}/reviews"):
         if r.get("body_html"):
             found.append({"source": f"review:{r['id']}", "author": r["user"]["login"], "html": r["body_html"]})
+        if r.get("state") == "PENDING":
+            pending.add(r["id"])
+        elif r.get("submitted_at"):  # an approval without a body still counts as yours
+            said.append({"source": f"review:{r['id']}", "author": r["user"]["login"], "at": r["submitted_at"],
+                         "text": r.get("body_text") or ""})
     for c in gh_list(f"repos/{repo}/pulls/{number}/comments"):
         where = f"{c['path']}:{c.get('line') or c.get('original_line')}"
         found.append({"source": f"review_comment:{c['id']} {where}", "author": c["user"]["login"],
                       "html": c.get("body_html") or ""})
+        if c.get("pull_request_review_id") not in pending:
+            said.append({**found[-1], "at": c.get("created_at") or "", "text": c.get("body_text") or ""})
+    me = gh("api", "user")["login"]
+    last = max((s["at"] for s in said if s["author"] == me), default="")
+    due = [{k: s[k] for k in ("source", "at", "text")} for s in sorted(said, key=lambda s: s["at"])
+           if s["author"] == pr["user"]["login"] != me and s["at"] > last]
     owner, name = repo.split("/")
     q = gh("api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"number={number}",
            "-f", f"query={CLOSING_ISSUES}")
@@ -186,7 +203,7 @@ def sources(repo: str, number: str) -> list[dict]:
         ref = f"{issue['repository']['nameWithOwner']}#{issue['number']}"
         got = gh("api", "-H", FULL, f"repos/{issue['repository']['nameWithOwner']}/issues/{issue['number']}")
         found.append({"source": f"issue:{ref}", "author": got["user"]["login"], "html": got.get("body_html") or ""})
-    return found
+    return found, due
 
 
 def main() -> None:
@@ -194,8 +211,9 @@ def main() -> None:
         sys.exit(__doc__)
     repo, number, outdir = sys.argv[1:]
     os.makedirs(outdir, exist_ok=True)
-    result: dict[str, list] = {"sources": [], "attachments": [], "links": []}
-    for src in sources(repo, number):
+    found, due = sources(repo, number)
+    result: dict[str, list] = {"sources": [], "attachments": [], "links": [], "due_replies": due}
+    for src in found:
         parser = MediaParser()
         parser.feed(src["html"])
         result["sources"].append({"source": src["source"], "author": src["author"], "attachments": len(parser.found)})
