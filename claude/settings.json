@@ -114,6 +114,10 @@
           {
             "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/report-git-ops.py"
+          },
+          {
+            "type": "command",
+            "command": "python3 ~/dotfiles/claude/hooks/require-japanese-reply.py"
           }
         ]
       }

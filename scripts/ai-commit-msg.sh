@@ -23,7 +23,8 @@ fi
 VALID_TYPES=(chore ci docs feat fix perf refactor release style test)
 VALID_TYPES_LIST=$(IFS=/; echo "${VALID_TYPES[*]}")
 
-result=$(echo "$diff" | claude -p "以下のgit diffを読んで、Conventional Commitsのtype(${VALID_TYPES_LIST}のいずれか)と、変更内容を簡潔に表す1行のsubject(英語、命令形、絵文字なし)を判定してください。出力は以下の2行のみとし、それ以外の説明は付けないでください。
+# 英語の2行だけを出させるので、返答に日本語を求めるStop hook(require-japanese-reply.py)を外す
+result=$(echo "$diff" | CLAUDE_SKIP_REPLY_LANGUAGE=1 claude -p "以下のgit diffを読んで、Conventional Commitsのtype(${VALID_TYPES_LIST}のいずれか)と、変更内容を簡潔に表す1行のsubject(英語、命令形、絵文字なし)を判定してください。出力は以下の2行のみとし、それ以外の説明は付けないでください。
 type: <type>
 subject: <subject>")
 
