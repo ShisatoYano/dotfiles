@@ -10,9 +10,9 @@ The repository itself is only read: its working tree, index and HEAD stay as
 they are.
 
 Exits 1 when a mutation survives, 2 when the list cannot be read, a baseline
-test fails, a `before` text is not in its file exactly once, or git fails,
-0 when every mutation is caught. A test still running after TIMEOUT seconds
-is stopped and counts as having caught the mutation.
+test fails, a file is missing or its `before` text is not in it exactly once,
+or git fails, 0 when every mutation is caught. A test still running after
+TIMEOUT seconds is killed with its child processes and counts as failing.
 
     mutate.py [--repo .] [--tmp DIR] MUTATIONS.json
 
@@ -25,6 +25,7 @@ top of the repository:
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -52,9 +53,13 @@ def clone(top: str, commit: str, tmp: str | None) -> tempfile.TemporaryDirectory
 
 
 def passes(test: str, cwd: str) -> bool:
+    # Its own session, so a timeout kills what the shell started too; DEVNULL, so no pipe outlives it.
+    p = subprocess.Popen(test, shell=True, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
-        return subprocess.run(test, shell=True, cwd=cwd, capture_output=True, timeout=TIMEOUT).returncode == 0
+        return p.wait(timeout=TIMEOUT) == 0
     except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
         return False
 
 
