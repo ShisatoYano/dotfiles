@@ -18,11 +18,13 @@ import tempfile
 import unittest
 from unittest import mock
 
-from .hook_runner import git, hook_path, make_repo, run_hook_process
+from .hook_runner import PLACES, SPELLINGS, git, has_branch, hook_path, location_cases, make_repo, run_hook_process
 
 JOURNAL = hook_path("git-ops-journal.py", "GIT_OPS_JOURNAL_UNDER_TEST")
 REPORT = hook_path("report-git-ops.py", "REPORT_GIT_OPS_UNDER_TEST")
 SESSION = "s1"
+# Known misses: a push into a bare repository from inside it, as pre() snapshots only what has --show-toplevel.
+JOURNAL_MISSES = {("bare", s) for s in SPELLINGS if s != ".git"}
 
 
 class JournalCase(unittest.TestCase):
@@ -203,6 +205,22 @@ class GitOpsJournalTest(JournalCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
 
+    def journal_matrix(self, cases: set) -> list[tuple[tuple[str, str], bool, bool]]:
+        """For each (place, spelling) in cases: whether the push was journaled, and whether git made the branch."""
+        results = []
+        for i, (place, spelling, target) in enumerate(location_cases(os.path.join(self.home, "loc"))):
+            if (place.name, spelling) in cases:
+                self.run_bash_between_hooks(f"{place.git} push -q {shlex.quote(target)} HEAD:refs/heads/m{i}", cwd=place.cwd)
+                journaled = f"m{i}" in [e["branch"] for e in self.journal() if e["op"] == "create_branch"]
+                results.append(((place.name, spelling), journaled, has_branch(place.repo, f"m{i}")))
+        return results
+
+    def test_push_into_itself_is_journaled_by_every_spelling_from_every_place(self):
+        # Expected from git: journaled exactly when the push made the branch in the repository it ran in.
+        for case, journaled, made in self.journal_matrix({(p, s) for p in PLACES for s in SPELLINGS} - JOURNAL_MISSES):
+            with self.subTest(case=case):
+                self.assertEqual(journaled, made)
+
     def test_push_by_an_insteadof_alias_and_a_resumed_rebase_are_journaled(self):
         # git rewrites a URL by url.<base>.insteadOf and pushInsteadOf, and a resumed rebase runs the todo's exec lines.
         me = os.path.realpath(self.repo)
@@ -348,6 +366,18 @@ class GitOpsJournalTest(JournalCase):
         self.run_bash_between_hooks("ls")
         self.assertFalse(os.path.exists(os.path.join(self.home, ".local/state/claude-code/git-ops/pending/s1-t1.json")))
         self.assertEqual(self.stop().returncode, 0)
+
+
+def known_journal_miss(case: tuple[str, str]):
+    @unittest.expectedFailure
+    def test(self):
+        [(_, journaled, made)] = self.journal_matrix({case})
+        self.assertEqual(journaled, made)
+    return test
+
+
+for _case in sorted(JOURNAL_MISSES):
+    setattr(GitOpsJournalTest, f"test_known_miss_{_case[0]}_{_case[1].replace('.', 'dot').replace('/', 'slash').replace('-', '_')}", known_journal_miss(_case))
 
 
 def run_hook_process_args(hook: str, mode: str, payload: dict, home: str) -> subprocess.CompletedProcess:
