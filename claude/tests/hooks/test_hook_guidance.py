@@ -16,6 +16,7 @@ from .hook_runner import bash, hook_path, run_hook_process
 PR_HOOK = hook_path("block-pr-write-actions.py", "BLOCK_PR_WRITE_ACTIONS_HOOK")
 PUSH_HOOK = hook_path("block-git-push.py", "BLOCK_GIT_PUSH_HOOK")
 RM_HOOK = hook_path("ask-irreversible-commands.py", "ASK_IRREVERSIBLE_COMMANDS_HOOK")
+DISCARD_HOOK = hook_path("block-discard-changes.py", "BLOCK_DISCARD_CHANGES_HOOK")
 
 # (why, hook, blocked command, text the message must contain)
 CASES = [
@@ -27,6 +28,8 @@ CASES = [
     ("make a new folder instead of removing one", RM_HOOK, 'rm -rf "$D"', "mktemp -d"),
     ("rewrite rm with an absolute path", RM_HOOK, 'rm -rf "$D"', "絶対パスで書き直して"),
     ("leave rm outside the scratchpad to the user", RM_HOOK, 'rm -rf "$D"', "`!` での実行を頼み"),
+    ("switch to a branch with git switch", DISCARD_HOOK, "cd repo && git checkout topic", "`git switch <ブランチ>`"),
+    ("check out a commit with git switch --detach", DISCARD_HOOK, "cd repo && git checkout topic", "`git switch --detach <コミット>`"),
 ]
 
 

@@ -21,12 +21,11 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 
 ### スキル間の流れ
 
-矢印は、スキル・エージェントが本文で相手のスキル・節・ファイル・エージェントを使うこと。description と、相手を主語にした線引きの文(「`task-workflow`が行う」)は矢印にしない。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。`reflect` はユーザーが `/名前` で呼んだときだけ動く。
+矢印は、スキル・エージェントが本文で相手のスキル・節・ファイル・エージェントを使うこと。description と、相手を主語にした線引きの文(「`task-workflow`が行う」)は矢印にしない。`task-workflow` がタスクの入口で、カテゴリごとの手順は `task-workflow` の `tasks/` にある。
 
 ```mermaid
 flowchart LR
   pickup["session-pickup"] -->|"途中の工程から"| tw["task-workflow"]
-  reflect["reflect (手動)"] -->|"承認した案を1タスクに"| tw
   tw -->|"確認の範囲、実機テストフロー"| test["verification"]
   tw -->|"出どころ、進捗の記録・完了"| notion["notion-task-workflow"]
   tw -->|"方針を立てる前"| design["design"]
@@ -53,8 +52,8 @@ flowchart LR
 - Notion には区切りごとの進捗を書かない。書き込みのたびに承認が要り、作業が止まるため
 - 作業役に push・PR・gh をさせない決まりは、hook があっても `worker.md` に残す。hook はドラフト PR の作成を止めないため
 - エージェントの `tools` に Grep と Glob を書かない。今使っている Claude Code のビルドに無いため
-- gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため
-- ブランチの切り替えと worktree の作成には、確認の hook を付けない。Bash で実行したものは `git-ops-journal.py` が記録し、`report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため。EnterWorktree ツールで作った worktree は記録も報告もされない
+- gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため。意図した例外(証拠つきのドラフト PR の作成、Artifact の公開など)は、`ask-pr-evidence.py`・`block-pr-write-actions.py`・`ask-mcp-writes.py` の docstring にある
+- ブランチの切り替えと worktree の作成には、確認の hook を付けない。作業フォルダのリポジトリか、`git -C` に直接書いたパスで行ったものは `git-ops-journal.py` が記録し、`report-git-ops.py` が戻し方と一緒に報告するので、誤りに気づいて戻せるため。`cd` や変数を挟んでほかのリポジトリで行ったものと、EnterWorktree ツールで作った worktree は記録も報告もされない
 - スクリプトの中から呼ばれた破棄(`git reset --hard`・`git clean`・ファイルの削除)は、止めずに戻せるようにする。`block-discard-changes.py` はコマンドの文字列しか見ないので、`backup-uncommitted.py` が Bash の直前に未コミットの変更をリポジトリの外へ退避し、`restore_uncommitted.py` で取り出す。スクリプトの中身まで検査する方式を試すと、例文に書かれた git コマンドを誤って止め、組み立てた引数や `shutil.rmtree` は通したため
 - テストは hook やスクリプトの隣に置かず、`tests/` に集める。1つのコマンドですべて流すため
 
