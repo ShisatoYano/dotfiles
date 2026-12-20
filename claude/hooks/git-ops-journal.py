@@ -42,7 +42,7 @@ BRANCH_NO_CREATE_OPTS = {
     "-l", "--list", "--show-current", "-d", "-D", "--delete", "--contains", "--no-contains", "--merged",
     "--no-merged", "--points-at", "-u", "--set-upstream-to", "--unset-upstream", "--edit-description",
 }
-# git rebase short options whose value follows them in the same word or the next
+# git rebase short options taking a value; the rest of the word, if any, is that value
 REBASE_SHORT_OPTS_WITH_ARG = "CSXrsx"
 
 
@@ -87,9 +87,8 @@ def rebase_runs_commands(args: list[str]) -> bool:
 
 
 def creates_branch(sub: str, args: list[str], where: str) -> bool:
-    """Whether `git <sub> <args>` run in where may create a local branch. Refs are shared by every worktree,
-    so a branch a parallel session creates meanwhile must not be taken for one this call made. A branch
-    another program in the same call creates (a script, python) is not seen."""
+    """Whether `git <sub> <args>` run in where may create a local branch, not a parallel session's meanwhile.
+    A branch another program in the same call creates (a script, python) is not seen."""
     if any(ch in a for a in args for ch in "$`*?[{\\"):
         return True  # bash decides the words, not the text
     if sub == "branch":

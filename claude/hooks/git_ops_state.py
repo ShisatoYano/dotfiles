@@ -82,6 +82,7 @@ def pushes_into_itself(cwd: str, remote: str) -> bool:
     own = common_dir(cwd)
     if own is None:
         return True  # cwd is no repository, so where it runs is unknown (a cd before it, say)
+    base = git(cwd, "rev-parse", "--show-toplevel") or cwd  # git runs from the top of a worktree, from cwd elsewhere (bare)
     urls = (git(cwd, "config", "--get-all", f"remote.{remote}.pushurl") or git(cwd, "config", "--get-all", f"remote.{remote}.url") or remote).splitlines()
     for url in urls:
         if url.startswith("file://"):
@@ -91,7 +92,7 @@ def pushes_into_itself(cwd: str, remote: str) -> bool:
             continue  # a network URL, host:path or <helper>::<address>
         else:
             path = url
-        path = os.path.join(cwd, os.path.expanduser(path))
+        path = os.path.join(base, os.path.expanduser(path))
         for suffix in ("/.git", "", ".git/.git", ".git"):  # the order receive-pack tries
             if os.path.exists(path + suffix):
                 found = common_dir(path + suffix, explicit=True)

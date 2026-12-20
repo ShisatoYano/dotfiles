@@ -184,6 +184,24 @@ class GitOpsJournalTest(JournalCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
 
+    def test_push_into_itself_from_a_subdirectory_is_journaled(self):
+        # git resolves a relative path, given or a remote's URL, from the top of the worktree, not the cwd.
+        git(self.repo, "config", "remote.self.url", ".")
+        git(self.repo, "worktree", "add", "-q", "--detach", "../wt")
+        sub = os.path.join(self.repo, "sub")
+        os.makedirs(sub)
+        forms = [
+            ("git push -q . HEAD:refs/heads/q1", sub, "q1"),
+            ("git push -q ../wt HEAD:refs/heads/q8", sub, "q8"),
+            ("git -C sub push -q . HEAD:refs/heads/q9", self.repo, "q9"),
+            ("git push -q self HEAD:refs/heads/q10", sub, "q10"),
+        ]
+        for command, cwd, branch in forms:
+            with self.subTest(command=command):
+                r = self.run_bash_between_hooks(command, cwd=cwd)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(branch, [e["branch"] for e in self.journal() if e["op"] == "create_branch"])
+
     def test_push_elsewhere_and_plain_rebase_meanwhile_is_not_journaled(self):
         other = os.path.join(self.home, "wt-other")
         git(self.repo, "worktree", "add", "-q", "--detach", other)
