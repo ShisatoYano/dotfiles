@@ -167,6 +167,14 @@ class PrAttachmentsTest(unittest.TestCase):
         self.assertIn("sign-in", got["attachments"][3]["reason"])
         self.assertEqual(got["links"], [{"source": "pr_body", "url": "https://drive.example.com/x"}])
 
+    # Not knowing who you are must not cost the attachments; the replies due say they are unknown.
+    def test_unknown_user_leaves_attachments_and_marks_replies_failed(self):
+        files = self.pr_files(f'<img src="{self.url("shot.png")}">')
+        del files["me"]
+        got = self.run_script(files)
+        self.assertEqual([a["status"] for a in got["attachments"]], ["ok"])
+        self.assertEqual([(d["status"], d["reason"].split(":")[0]) for d in got["due_replies"]],
+                         [("failed", "gh api user")])
 
     # GitHub leaves a video URL on a line of its own text as a plain link, and
     # a link that does not parse must not take the other attachments down.
@@ -228,8 +236,11 @@ class DueRepliesTest(unittest.TestCase):
             # an approval without a body is my last word; a pending review is not said yet
             reviews=[{"id": 21, "user": user("me"), "state": "APPROVED", "submitted_at": at(4), "body_html": ""},
                      {"id": 22, "user": user("author"), "state": "COMMENTED", "submitted_at": at(8), "body_html": "x"},
-                     {"id": 23, "user": user("me"), "state": "PENDING", "body_html": ""}],
-            review_comments=[c(31, "author", 0), c(32, "author", 9), {**c(33, "me", 10), "pull_request_review_id": 23}])
+                     {"id": 23, "user": user("me"), "state": "PENDING", "body_html": ""},
+                     {"id": 24, "user": user("author"), "state": "COMMENTED", "submitted_at": at(3), "body_html": "x"},
+                     {"id": 25, "user": user("bob"), "state": "COMMENTED", "submitted_at": at(11), "body_html": "x"}],
+            review_comments=[c(31, "author", 0), c(32, "author", 9), {**c(33, "me", 10), "pull_request_review_id": 23},
+                             c(34, "bob", 12)])
         self.assertEqual(got, ["comment:4", "review:22", "review_comment:32 a.py:1"])
 
     # Before you have said anything, any of the author's words may be asking you.
@@ -240,3 +251,12 @@ class DueRepliesTest(unittest.TestCase):
             reviews=[{"id": 21, "user": user("author"), "state": "COMMENTED", "submitted_at": at(3), "body_html": "x"}],
             review_comments=[{"id": 31, "user": user("author"), "created_at": at(4), "path": "a.py", "line": 2}])
         self.assertEqual(got, ["comment:1", "review:21", "review_comment:31 a.py:2"])
+
+    # GitHub keeps the draft time on a comment from a pending review, but it is said when the review is.
+    def test_comment_drafted_before_my_last_word_is_due_once_its_review_is_submitted(self):
+        got = self.due(
+            comments=[{"id": 1, "user": user("me"), "created_at": at(5)}],
+            reviews=[{"id": 9, "user": user("author"), "state": "COMMENTED", "submitted_at": at(10), "body_html": ""}],
+            review_comments=[{"id": 31, "user": user("author"), "created_at": at(0), "pull_request_review_id": 9,
+                              "path": "a.py", "line": 2}])
+        self.assertEqual(got, ["review:9", "review_comment:31 a.py:2"])
