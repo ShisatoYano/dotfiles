@@ -306,17 +306,17 @@ class CheckScopeTest(unittest.TestCase):
 
     def test_lost_markdown_lines_are_listed_unless_moved_or_agreed(self):
         # Why: a worker dropped rules nobody agreed to remove; moved and agreed lines are not losses.
-        self.commit("docs/rules.md", "# Rules\n\n- keep\n- moved\n- agreed\n- lost\n---\n")
+        self.commit("docs/rules.md", "# Rules\n\n- keep\n- moved\n- agreed\n- lost\n---\n- 一つ目。二つ目。\n- 残す。落とす。\n")
         self.commit("docs/手順.md", "1. 日本語の行\n")
         self.commit("src/app.py", "x = 1\nold code\n")
         base = git(self.repo, "rev-parse", "HEAD")
-        self.commit("docs/rules.md", "# Rules\n\n- keep\n")
+        self.commit("docs/rules.md", "# Rules\n\n- keep\n- 一つ目。\n- 二つ目。残す。\n")
         self.commit("docs/other.md", "Text with moved inside.\n")
         self.commit("docs/手順.md", "1. 別の行\n")
         self.commit("src/app.py", "x = 1\n")
         removals = os.path.join(self.repo, ".git", "removals.txt")
         write(self.repo, ".git/removals.txt", "docs/rules.md:5\n")
-        expected = ["docs/rules.md:6 - lost", "docs/手順.md:1 1. 日本語の行"]
+        expected = ["docs/rules.md:6 lost", "docs/rules.md:9 落とす。", "docs/手順.md:1 日本語の行"]
         elsewhere = tempfile.TemporaryDirectory()
         self.addCleanup(elsewhere.cleanup)
         worktree = os.path.join(elsewhere.name, "wt")

@@ -12,10 +12,11 @@ alone, such as Rust's #[ignore] or an early return.
 (d) lists added lines that look like debugging leftovers (breakpoints,
 console.log, std::cout, dbg!, TODO/FIXME/XXX). Also candidates, not a
 verdict: plain print() is left out because scripts print on purpose.
-(e) lists lines removed from Markdown files (*.md, *.markdown) whose text,
-without its list or heading marker, is in no Markdown file after the change
-and which --removals does not list. Lines with no letter or digit (blank,
-rules, fences) are left out. Line numbers are the base's.
+(e) lists the sentences of lines removed from Markdown files (*.md,
+*.markdown) that are in no Markdown file after the change, unless --removals
+lists the line. A line is split after 。！？ and loses its list or heading
+marker first, and a piece with no letter or digit (blank, rule, fence) is
+left out. Line numbers are the base's.
 
 Exits 1 when (a) is not empty, 2 when git fails or there is nothing to check
 (no commit in <base>..<head> and, when --head is HEAD, no uncommitted
@@ -81,6 +82,7 @@ DEBUG_TRACE = re.compile(
     r"|\b(?:TODO|FIXME|XXX)\b"
 )
 MARKDOWN = (":(top,glob,icase)**/*.md", ":(top,glob,icase)**/*.markdown")
+SENTENCE_END = re.compile(r"(?<=[。！？])")
 MARKER = re.compile(r"^\s*(?:[-*+>]|\d+[.)]|#+)\s+")
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -249,12 +251,11 @@ def read_removals(path: str) -> dict[str, set[int] | None]:
 def lost_markdown_lines(path: str, lines, after: str, agreed: dict) -> list[str]:
     found = []
     for n, text in lines:
-        bare = MARKER.sub("", text).strip()
-        if not re.search(r"\w", bare) or bare in after:
-            continue
         if path in agreed and (agreed[path] is None or n in agreed[path]):
             continue
-        found.append(f"{path}:{n} {text.strip()}")
+        for sentence in SENTENCE_END.split(MARKER.sub("", text)):
+            if re.search(r"\w", sentence) and sentence.strip() not in after:
+                found.append(f"{path}:{n} {sentence.strip()}")
     return found
 
 
@@ -349,7 +350,7 @@ def main(argv: list[str]) -> int:
     print("".join(f"  {c}\n" for c in candidates), end="")
     print(f"(d) added lines that look like debugging leftovers ({len(traces)}):")
     print("".join(f"  {t}\n" for t in traces), end="")
-    print(f"(e) removed Markdown lines found nowhere after the change and not in --removals ({len(lost)}):")
+    print(f"(e) removed Markdown sentences found nowhere after the change, on lines not in --removals ({len(lost)}):")
     print("".join(f"  {t}\n" for t in lost), end="")
     return 1 if out_committed else 0
 
