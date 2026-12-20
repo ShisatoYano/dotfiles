@@ -12,7 +12,7 @@ git clone git@github.com:あなたのユーザー名/dotfiles.git ~/dotfiles
 上記スクリプトで以下がまとめてインストール・リンク・有効化されます。
 
 - WezTerm、Neovim(最新版)
-- tree-sitter CLI、Node.js / npm(LSP, git-cz用)
+- tree-sitter CLI、Node.js / npm(git-cz用)
 - ripgrep, fd-find, fzf
 - gh(gh-dash拡張含む), ghq, git-cz, lazygit, git-delta, gibo
 - Go(ccsession等のビルド用)、ccsession
@@ -70,20 +70,17 @@ git clone git@github.com:あなたのユーザー名/dotfiles.git ~/dotfiles
 | `slidenew` / `slidedev` / `slideexport` | Slidevの発表資料を作成・プレビュー・書き出し |
 
 詳しい使い方や、その他のキーバインドは `docs/terminal-cheatsheet.md` を参照。
-Git操作は `docs/git-cheatsheet.md`、Neovimの標準操作は `docs/nvim-cheatsheet.md` にまとめている
-(Neovim内から `<leader>wh` / `<leader>gh` / `<leader>nh` でそれぞれ開ける)。
-発表資料(Slidev)の記法とコマンドは `docs/slidev-cheatsheet.md`(`<leader>sh`)にまとめている。
+Git操作は `docs/git-cheatsheet.md`、Neovimの標準操作は `docs/nvim-cheatsheet.md` にまとめている。
+発表資料(Slidev)の記法とコマンドは `docs/slidev-cheatsheet.md` にまとめている。
 WezTerm・Neovim・Claude Codeのライト/ダーク連動の仕組みは `docs/theme-sync-design.md` にまとめている。
 
 ## 補足
 
 - Neovimのプラグイン本体は初回起動時に `lazy.nvim` が自動インストールします
-- LSPサーバー(clangd, pyright, lua_ls)とデバッガ(codelldb, debugpy)は初回起動時に `mason.nvim` が自動インストールします
 - 発表資料は `~/slides/decks/<公開区分>/<日付>-<タイトル>/slides.md` に置く(`~/slides` は公開リポジトリで、
   業務資料は `decks/private/` 配下に置いてコミット対象外にしている)。`~/slides` の `package.json` と
   `node_modules` は `slidev/` へのリンクなので、**依存の追加は `~/dotfiles/slidev` で `npm install <パッケージ>`** する
   (`~/slides` 側で実行するとリンクが実ファイルに置き換わる)
-- ROS 2ワークスペースでC++の補完を効かせるには `colcon build --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` でビルドしてください
 - ROS 2ワークスペースでPythonの自作パッケージ補完を効かせるには、ワークスペース直下で
   `python3 ~/dotfiles/scripts/generate_pyright_paths.py` を実行してください
   (`install/`以下のsite-packagesパスを集めて`pyrightconfig.json`を生成します)
