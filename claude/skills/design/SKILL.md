@@ -11,7 +11,7 @@ description: Use before planning a large piece of work that needs judgment (a ne
 
 1. タスクの見積り(工数・期限)と目的を、タスクの記述と依頼から確かめる
 2. 短期・小規模でコンセプトを試すなら PoC、続けて使い保守するものなら製品化に決める。決めきれなければユーザーに確かめる(PoC を製品化と同じ前提で設計すると、見積りを大きく超えるため)
-3. 「設計する」では PoC なら`references/poc.md`、製品化なら`references/product.md`の手順も通す
+3. 「設計する」の手順1のあと、手順2の前に、PoC なら`references/poc.md`、製品化なら`references/product.md`の手順を通す
 
 ## 設計する
 
