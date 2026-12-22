@@ -21,11 +21,11 @@ pseudo devices such as /dev/null. A relative path is read from the hook
 input's cwd.
 
 Known limits, which pass: a path bash expands ($VAR, globs, braces), a
-relative path in a command that changes directory, writes by other commands
-(sed -i, dd, python -c, a script), a heredoc no shell reads, and any write
-inside a working tree, asked for or not. One known false block: a ">"
-comparison in $(( )) reads as a redirection, so it stops outside a working
-tree.
+relative path in a command that changes directory, mv's source (only where mv
+writes is judged), writes by other commands (sed -i, dd, python -c, a
+script), a heredoc no shell reads, and any write inside a working tree, asked
+for or not. One known false block: a ">" comparison in $(( )) or [[ ]] reads
+as a redirection, so it stops outside a working tree.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). As in block-worker-git-init-outside.py, running

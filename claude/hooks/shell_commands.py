@@ -677,8 +677,9 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     or here-string unless a DATA_ONLY command gets it, and what a shell reads down a
     pipeline. Quoted text other commands get (a commit message, grep's pattern)
     stays text. feeds: src's output is what a shell reads, as in `sh < <(src)`.
-    redirects: when given, gets the targets of output redirections (not those
-    in [[ ]]), and a heredoc or here-string is read only when a shell reads it."""
+    redirects: when given, gets the targets of output redirections (a >
+    comparison in [[ ]] reads as one too), and a heredoc or here-string is read
+    only when a shell reads it."""
     Clock.check_time()
     if depth > MAX_DEPTH:
         raise TooDeep
@@ -688,10 +689,7 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     seen.add((src, feeds))
     commands, pieces, pipes = split_commands_detailed(src)
     if redirects is not None:
-        redirects.extend(
-            p.text for p in pieces
-            if p.kind == "target" and not any(w.value == "[[" for argv in commands[p.owner:p.owner + 1] for w in argv)
-        )
+        redirects.extend(p.text for p in pieces if p.kind == "target")
     result: list[list[Word]] = []
     texts = [(p.text, False) for p in pieces if p.kind == "substitution"]
     runs = [[argv[k:end] for k, end in run_positions(argv) if k < end] for argv in commands]

@@ -43,7 +43,7 @@ def runnable_commands(src, depth=0, seen=None):
     raise RuntimeError("judging failed")
 
 
-def runnable_words(src, depth=0, seen=None):
+def runnable_words(src, depth=0, seen=None, feeds=False, redirects=None):
     raise RuntimeError("judging failed")
 '''
 
