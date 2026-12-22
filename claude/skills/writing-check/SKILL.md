@@ -15,7 +15,7 @@ description: Use when writing or checking a deliverable people read (slides, an 
 
 ## 書き終えたら
 
-1. `python3 ~/dotfiles/claude/scripts/check_prose.py <ファイル>`で機械的に分かるもの(絵文字・末尾の「→」・「〜とは?」型の見出し・英大文字のラベル・全項目が太字ラベルの箇条書き・英文の AI 語彙の一部・語をつなぐダッシュ)を検出して直す
+1. `python3 ~/dotfiles/claude/scripts/check_prose.py <ファイル>`で機械的に分かるものを検出して直す
 2. コミットメッセージは`git log -1 --format=%B | python3 ~/dotfiles/claude/scripts/check_prose.py -`で確かめる
 3. 通読して`~/.claude/skills/writing-check/references/style-rules.md`のパターンに当たる箇所を直してから示す
 
