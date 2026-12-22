@@ -53,7 +53,6 @@ DEVICE_PREFIXES = ("/dev/fd/", "/proc/self/fd/")
 MAY_WRITE = re.compile(r">|\b(?:tee|cp|mv)\b")
 # A redirection target that bash turns into something else; >&2 and >&- name a file descriptor.
 NOT_A_PATH = re.compile(r"[$`*?\[{]|^[<>]\(|^(?:\d+|-)?$")
-# cp and mv options that take the next word as their value.
 CP_LONG_WITH_ARG = {"--suffix", "--target-directory"}
 
 
