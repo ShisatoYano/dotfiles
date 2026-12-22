@@ -285,7 +285,7 @@ def read_double(src: str, i: int, word: Word, nested: list[str]) -> int:
 
 class Piece(NamedTuple):
     text: str
-    kind: str  # "substitution", "heredoc", "herestring", "input" (target of <) or "target"
+    kind: str  # "substitution", "heredoc", "herestring", "input" (target of <), "target" or "compare" (> in [[ ]])
     owner: int  # index of the command it belongs to
     quoted: bool = False  # heredoc with a quoted delimiter: no expansion in the body
 
@@ -318,7 +318,7 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
     commands: list[list[Word]] = []
     pipes: set[int] = set()
     nested = Pieces(lambda: len(commands))
-    state = {"cmd": [], "word": None, "expect": None}
+    state = {"cmd": [], "word": None, "expect": None, "test": None, "parens": 0}  # test: len(nested) at an open [[
     heredocs: list[tuple[str, bool, bool, int]] = []
 
     def cur() -> Word:
@@ -338,6 +338,17 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
         elif word.value in ("{", "}") and not word.quoted:
             end_command()
         else:
+            lead = state["cmd"]
+            if len(lead) > 1 and lead[-2].value in ("coproc", "function"):
+                lead = lead[:-2]  # coproc NAME [[, function f [[
+            if word.value == "[[" and not word.quoted and all(w.value in RESERVED | {"time", "-p"} for w in lead):
+                state["test"], state["parens"] = len(nested), 0
+            elif word.value == "]]" and not word.quoted and state["test"] is not None:
+                # Only once ]] closes it: a [[ that is not the keyword (a=([[)) must not hide redirections.
+                for k in range(state["test"], len(nested)):
+                    if nested[k].kind == "target":
+                        nested[k] = nested[k]._replace(kind="compare")
+                state["test"] = None
             state["cmd"].append(word)
 
     def end_command(piped: bool = False) -> None:
@@ -435,6 +446,9 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
             i = k
         elif c in ";&|()":
             end_command(c == "|" and not src.startswith("||", i) and not src.startswith("||", i - 1))
+            state["parens"] += (c == "(") - (c == ")")
+            if state["parens"] < 0:
+                state["test"] = None  # ( ) pair up inside [[ ]], so this [[ was a word: a=([[)
             i += 1
         else:
             word = cur()
@@ -688,10 +702,7 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     seen.add((src, feeds))
     commands, pieces, pipes = split_commands_detailed(src)
     if redirects is not None:
-        redirects.extend(
-            p.text for p in pieces
-            if p.kind == "target" and not any(w.value == "[[" for argv in commands[p.owner:p.owner + 1] for w in argv)
-        )
+        redirects.extend(p.text for p in pieces if p.kind == "target")
     result: list[list[Word]] = []
     texts = [(p.text, False) for p in pieces if p.kind == "substitution"]
     runs = [[argv[k:end] for k, end in run_positions(argv) if k < end] for argv in commands]
