@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""PreToolUse hook (matcher: Write|Edit|Bash, and Monitor through Bash) that
+blocks a write outside every git working tree and the scratchpad root
+/tmp/claude-<uid>/. It is wired from a subagent definition's frontmatter, so
+it runs only inside that subagent.
+
+Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
+
+Root cause this guards against: a worker overwrote
+~/.local/state/claude-code/token-eff/report.md, a file outside the work it was
+given.
+
+Judged: the file_path of Write and Edit, and in a Bash or Monitor command the
+targets of output redirections, tee's files and the destination of cp and mv
+(the last operand, or -t's directory), where the command is read as bash would
+run it (shell_commands.runnable_words). Symlinks and .. are resolved first
+(realpath), so ~/.claude/... may lie in the dotfiles working tree. Allowed: a
+path under the scratchpad root, a path with a folder holding .git above it
+(.git's own contents included: a commit message file goes there), and the
+pseudo devices such as /dev/null. A relative path is read from the hook
+input's cwd.
+
+Known limits, which pass: a path bash expands ($VAR, globs, braces), a
+relative path in a command that changes directory, writes by other commands
+(sed -i, dd, python -c, a script), a heredoc no shell reads, and any write
+inside a working tree, asked for or not. One known false block: a ">"
+comparison in $(( )) reads as a redirection, so it stops outside a working
+tree.
+
+Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
+PreToolUse hook contract). As in block-worker-git-init-outside.py, running
+past shell_commands.MAX_DEPTH or TIME_LIMIT blocks, and so does an unexpected
+error when the command may write (>, tee, cp or mv).
+"""
+import json
+import os
+import re
+import sys
+
+BLOCK_GUIDANCE = (
+    "git の作業ツリーとスクラッチパッド ({root}/) の外への書き込みは止めています。 (matched: {path})\n"
+    "そこへは書かず、ほかの方法でも書き換えずに、「状態: 相談」で呼び出し元に返してください。"
+    "一時ファイルなら、渡された一時ディレクトリの下に作ってください。"
+)
+
+UNPARSED_GUIDANCE = (
+    "Hookがこのコマンドを解析できなかったため、書き込みうるコマンドとして止めました。 (error: {error})\n"
+    "コマンドを短く分けて実行し直してください。それでも止まる場合は、「状態: 相談」で呼び出し元に返してください。"
+)
+
+DEVICES = {"/dev/null", "/dev/zero", "/dev/full", "/dev/tty", "/dev/stdin", "/dev/stdout", "/dev/stderr"}
+DEVICE_PREFIXES = ("/dev/fd/", "/proc/self/fd/")
+MAY_WRITE = re.compile(r">|\b(?:tee|cp|mv)\b")
+# A redirection target that bash turns into something else; >&2 and >&- name a file descriptor.
+NOT_A_PATH = re.compile(r"[$`*?\[{]|^[<>]\(|^(?:\d+|-)?$")
+# cp and mv options that take the next word as their value.
+CP_LONG_WITH_ARG = {"--suffix", "--target-directory"}
+
+
+def scratch_root() -> str:
+    return os.path.realpath(f"/tmp/claude-{os.getuid()}")
+
+
+def in_working_tree(path: str) -> bool:
+    while True:
+        dot_git = os.path.join(path, ".git")
+        if os.path.isfile(dot_git) or os.path.isfile(os.path.join(dot_git, "HEAD")):
+            return True
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+
+
+def outside(target: str, base: str | None) -> str | None:
+    """The resolved path target names, if it may not be written; base is None when relative paths can't be read."""
+    path = os.path.expanduser(target)
+    if not path or path.startswith("~"):
+        return None
+    if not os.path.isabs(path):
+        if base is None:
+            return None
+        path = os.path.join(base, path)
+    plain = os.path.normpath(path)
+    if plain in DEVICES or plain.startswith(DEVICE_PREFIXES):
+        return None
+    real = os.path.realpath(path)
+    root = scratch_root()
+    if real == root or real.startswith(root + "/") or in_working_tree(real):
+        return None
+    return real
+
+
+def tee_files(args: list) -> list:
+    files, options = [], True
+    for word in args:
+        if options and word.value == "--":
+            options = False
+        elif not (options and word.value.startswith("-")):
+            files.append(word)
+    return files
+
+
+def copy_destinations(args: list) -> list[tuple]:
+    """(word, path) for where cp or mv with args writes."""
+    operands, targets, i = [], [], 0
+    while i < len(args):
+        word = args[i]
+        tok = word.value
+        if tok == "--":
+            operands += args[i + 1 :]
+            break
+        if tok.startswith("--"):
+            opt, eq, val = tok.partition("=")
+            if opt in CP_LONG_WITH_ARG and not eq:
+                i += 1
+                if i >= len(args):
+                    break
+                word, val = args[i], args[i].value
+            if opt == "--target-directory":
+                targets.append((word, val))
+        elif tok.startswith("-") and len(tok) > 1:
+            for k, letter in enumerate(tok[1:]):
+                if letter in "tS":
+                    val = tok[k + 2 :]
+                    if not val and i + 1 < len(args):
+                        i += 1
+                        word, val = args[i], args[i].value
+                    if letter == "t":
+                        targets.append((word, val))
+                    break
+        else:
+            operands.append(word)
+        i += 1
+    if targets:
+        return targets
+    return [(operands[-1], operands[-1].value)] if len(operands) > 1 else []
+
+
+def changes_dir(tokens: list[str]) -> bool:
+    name = tokens[0]
+    if name == "builtin":
+        name, tokens = (tokens[1] if tokens[1:] else ""), tokens[1:]
+    if name in ("cd", "pushd", "popd"):
+        return True
+    flags = {"env": ("--chdir", "-C"), "sudo": ("--chdir", "-D")}.get(name)
+    if flags:
+        return any(t.startswith(flags) for t in tokens[1:])
+    return name == "find" and any(t in ("-execdir", "-okdir") for t in tokens[1:])
+
+
+def bash_targets(command: str, cwd: str) -> list[tuple[str, str | None]]:
+    """(target, base) for each literal path command writes."""
+    redirects: list[str] = []
+    commands = shell_commands.runnable_words(command, redirects=redirects)
+    base: str | None = cwd
+    targets = []
+    for words in commands:
+        name = shell_commands.plain_name(words[0])
+        if changes_dir([name] + [w.value for w in words[1:]]):
+            base = None
+        if name == "tee":
+            targets += [w.value for w in tee_files(words[1:]) if not w.unsafe and w.value != "-"]
+        elif name in ("cp", "mv"):
+            targets += [path for word, path in copy_destinations(words[1:]) if not word.unsafe]
+    targets += [t for t in redirects if not NOT_A_PATH.search(t)]
+    return [(t, base) for t in targets]
+
+
+def main() -> int:
+    global shell_commands
+    command = ""
+    try:
+        data = json.load(sys.stdin)
+        tool, tool_input = data.get("tool_name"), data.get("tool_input") or {}
+        cwd = data.get("cwd") or os.getcwd()
+        if tool in ("Write", "Edit"):
+            targets = [(tool_input["file_path"], cwd)]
+        elif tool in ("Bash", "Monitor"):
+            command = tool_input.get("command", "")
+            if not command:
+                return 0
+            # Imported here so that a missing or broken module fails closed below, not open.
+            import shell_commands
+            shell_commands.start_clock()
+            targets = bash_targets(command, cwd)
+        else:
+            return 0
+        for target, base in targets:
+            path = outside(target, base)
+            if path:
+                print(BLOCK_GUIDANCE.format(root=scratch_root(), path=path), file=sys.stderr)
+                return 2
+        return 0
+    except Exception as e:
+        # A bug must not stop every call, only commands that may write; past the depth
+        # or time limit, unread text may write under any spelling.
+        if not command or (not MAY_WRITE.search(command) and type(e).__name__ not in ("TooDeep", "OutOfTime")):
+            return 0
+        print(UNPARSED_GUIDANCE.format(error=type(e).__name__), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

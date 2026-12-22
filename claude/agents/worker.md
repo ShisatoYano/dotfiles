@@ -8,6 +8,10 @@ hooks:
       hooks:
         - type: command
           command: "python3 ~/dotfiles/claude/hooks/block-worker-git-init-outside.py"
+    - matcher: "Write|Edit|Bash"
+      hooks:
+        - type: command
+          command: "python3 ~/dotfiles/claude/hooks/block-worker-write-outside.py"
 ---
 
 あなたは作業役。呼び出し元から渡された方針・範囲・完了条件の中で作業し、完了条件を確かめてコミットまで行う。修正役も兼ね、修正のたびに新しく起動される。報告は日本語で返す。
