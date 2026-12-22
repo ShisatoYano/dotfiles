@@ -9,7 +9,7 @@ description: Use when starting any task (a Notion task, a GitHub issue or an ad-
 
 ## 開始前の合意
 
-1. 出どころを`notion-task-workflow`の`references/task-sources.md`の「出どころの決め方」で決め、`notion`・`github`なら同ファイルの「前回までの進捗」を読む(持ち越しを初見として調べ直さないため)
+1. 渡された入力に URL・番号が無く、既存タスクも指していない口頭の依頼は、出どころが`none`で`task-sources.md`を読まない(進捗の記録・完了・起票をせず、PR本文のリンクも入れず、範囲外の課題は報告する)。それ以外は、出どころを`notion-task-workflow`の`references/task-sources.md`の「出どころの決め方」で決め、`notion`・`github`なら同ファイルの「前回までの進捗」を読む(持ち越しを初見として調べ直さないため)
 2. カテゴリをタスク内容から次のどれかに決め、そのファイルを読む。決めきれなければ主な成果物のカテゴリにし、もう一方のファイルの返すもの・完了条件もレビューの観点に加える。主な成果物も決めきれなければユーザーに確認する
    - `tasks/新規機能開発.md`・`tasks/バグ修正.md`・`tasks/リファクタリング.md`・`tasks/調査・分析.md`
    - `tasks/検証.md`・`tasks/ドキュメント・スライド作成.md`・`tasks/環境構築・設定変更.md`・`tasks/PRレビュー.md`
@@ -24,7 +24,7 @@ description: Use when starting any task (a Notion task, a GitHub issue or an ad-
 ## 作業
 
 1. 成果物がリポジトリの変更なら、既存の命名規則で`git switch -c <name> origin/<本流>`と起点を明示してブランチを作る(省くと古いブランチから切ってしまうため)。持ち越し・Issue につながったブランチ・合意に戻った場合は既存のブランチに切り替える
-2. `worker`エージェントに、合意した方針・作業場所と範囲・専用の一時ディレクトリ(スクラッチパッドの下)の絶対パス・消すもの・完了条件・中断条件と、カテゴリのファイルの絶対パス(`~/.claude/skills/task-workflow/tasks/`の下)を渡す。確認の範囲に手元で確かめる分があれば、`~/.claude/skills/verification/SKILL.md`の絶対パスも渡して「ローカルテストフロー」を読ませる(作業役は Skill ツールを持たないため)。Agent ツールの`model`は`~/dotfiles/claude/guides/skill-authoring.md`の「サブエージェントへの委譲」に従って明示する
+2. `worker`エージェントに、合意した方針・作業場所と範囲・専用の一時ディレクトリ(スクラッチパッドの下)の絶対パス・消すもの・完了条件・中断条件と、カテゴリのファイルの絶対パス(`~/.claude/skills/task-workflow/tasks/`の下)を渡す。確認の範囲に手元で確かめる分があれば、`~/.claude/skills/verification/SKILL.md`の絶対パスも渡して「ローカルテストフロー」を読ませる(作業役は Skill ツールを持たないため)。Agent ツールの`model`は、呼び出し元と同じモデル(呼び出し元が Fable なら`opus`)を明示する
 3. 作業役が「状態: 相談」で返したら、開始前の合意に戻ってユーザーに承認を取り直す
 4. 範囲外の課題は別タスクにし、`notion-task-workflow`の`references/task-sources.md`に従って起票か報告をする
 

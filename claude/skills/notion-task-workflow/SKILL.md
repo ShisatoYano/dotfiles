@@ -10,7 +10,7 @@ Notion のタスクページを軸に、進捗記録、タスク完了、終業�
 ## 準備
 
 1. Notion へは公式リモート MCP(`mcp__notion__*`)で触り、専用スクリプトは使わない。MCP が未登録なら`claude mcp add --transport http notion https://mcp.notion.com/mcp --scope user`の実行を、未認証なら`/mcp`での認証をユーザーに促す
-2. タスク DB の URL・データソース ID はスキルに書かず、手元の`~/.claude/notion-tasks.json`(`{"database": "<DBのURL>", "data_source": "collection://..."}`。dotfiles に入らないので業務の URL を書いてよい)から読む。auto memory はサブエージェントや別リポジトリのセッションに渡らないので、メモリに頼らない
+2. タスク DB の URL・データソース ID はスキルに書かず、手元の`~/.claude/notion-tasks.json`(`{"database": "<DBのURL>", "data_source": "collection://..."}`。dotfiles に入らないので業務の URL を書いてよい)から読む
 3. `notion-tasks.json`が無いか`fetch`で解決できなければ、ユーザーに確認するか Notion 検索で探し、内容を示して承認を得てからファイルに書く
 4. プロパティ(`担当者`・`優先度`・`期限`・`ステータス`・`種類`)の名前や値が食い違えば、Notion MCP でスキーマ(名前・型・完了に当たる値)を確かめ直す
 5. 日次まとめは`nb`の notebook`daily-task-logs`に、`references/daily-log-write.md`の手順で保存する
