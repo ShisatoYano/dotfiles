@@ -24,7 +24,7 @@
       "Edit(~/.local/state/claude-code/session-notes/**)"
     ]
   },
-  "model": "opus[1m]",
+  "model": "sonnet",
   "hooks": {
     "PreToolUse": [
       {
