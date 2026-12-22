@@ -41,13 +41,17 @@ BLOCKED = [
     (".. out of the repository", "echo x > ../x"),
     ("an absolute path after cd", "cd sub && echo x > /etc/x"),
     ("the scratchpad root's name as a prefix", f"echo x > {ROOT}x/f"),
-    # [[ is the conditional only as an unquoted word where a command starts, and only up to ]].
+    # No [[ on the line hides a redirection.
     ("a redirection after [[ ]]", "[[ -f a ]] > /etc/zz"),
     ("a descriptor redirection after [[ ]]", "[[ -f a ]] 2> /etc/zz"),
     ("a quoted [[ as echo's argument", "echo '[[' > /etc/zz"),
     ("a quoted [[ as grep's pattern", "grep -c '[[' f > /etc/zz"),
-    ("[[ that nothing closes, in an array", "a=([[); echo x > /etc/zz"),
-    ("[[ in an array, with ]] as a later argument", "a=([[); echo x > /etc/zz; echo ]]"),
+    ("[[ as a word after {", "echo { [[; echo x > /etc/zz; echo ]]"),
+    ("[[ as a command name after a redirection", "</dev/null [[; echo x > /etc/zz; echo ]]"),
+    ("[[ as a command name after a quoted if", "'if' [[; echo x > /etc/zz; echo ]]"),
+    ("[[ as a command name after ! -p", "! -p [[; echo x > /etc/zz; echo ]]"),
+    # Writes nothing, but blocked: the known false block.
+    ("a comparison in [[ ]] with a path outside", "[[ a > /etc ]] && echo y"),
 ]
 
 # Commands run in the repository that write inside, or nowhere the hook reads. (why, command)
@@ -61,15 +65,7 @@ PASSED = [
     ("a variable target", 'echo x > "$OUT"; cp a "$D/b"; echo x | tee $F'),
     ("a glob target", "cp a /etc/*.conf"),
     ("process substitution", "make > >(tee out.log)"),
-    ("a comparison in [[ ]]", "[[ a > /etc ]] && echo y"),
-    # &&, || and ( ) split [[ ]] into several commands here, and the comparison stays one.
-    ("a comparison after && in [[ ]]", "[[ -n a && b > /etc ]]"),
-    ("a comparison after || in [[ ]]", "[[ -n a || b < c && d > /etc ]]"),
-    ("a comparison in ( ) in [[ ]]", "[[ ( b > /etc ) ]]"),
-    ("[[ ]] after reserved words", "if ! [[ -n a && b > /etc ]]; then echo y; fi"),
-    ("[[ ]] after time", "time [[ a > /etc ]]"),
-    ("[[ ]] as a named coproc or a function body", "coproc N [[ a > /etc ]]; function f [[ a > /etc ]]"),
-    ("[[ ]] over two lines", "[[ -n a &&\n  b > /etc ]]"),
+    ("comparisons in [[ ]] with a relative path or a variable", "[[ a > b ]] && [[ $a > $b ]] && echo y"),
     ("a redirection that is only text", "git commit -m 'echo x > /etc/x'"),
     ("a heredoc python reads", "python3 - <<'EOF'\nprint(1 > 0)\ncp = x > /etc\nEOF"),
     ("a relative path after cd, which can't be read", "cd ~ && echo x > f"),
