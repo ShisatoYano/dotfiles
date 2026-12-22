@@ -78,6 +78,8 @@ PRE_TOOL_USE = {
     "ask-mcp-writes.py": ("settings.json", ["mcp__claude_ai_Gmail__send_message", "mcp__notion__notion-update-page",
                                             "mcp__newsrv__do_thing"]),
     "block-worker-git-init-outside.py": ("agents/worker.md", ["Bash"]),
+    "block-worker-write-outside.py": ("agents/worker.md", ["Bash", "Write", "Edit"]),
+    "require-japanese-question.py": ("settings.json", ["AskUserQuestion"]),
 }
 
 MIN_GATE_TIMEOUT_SECONDS = 60

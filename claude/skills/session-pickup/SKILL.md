@@ -13,7 +13,7 @@ description: Use when the user asks to continue work an earlier session in the s
 2. `~/.local/state/claude-code/session-notes/`のうち、1行目が`cwd: <今の絶対パス>`のものを新しい順に見る(このセッションのものは除く)。候補が複数なら、更新時刻と`task:`行を示して`AskUserQuestion`で選んでもらう
 3. メモが無いか足りない(最後の更新より後のコミットがある、次の一手が無いなど)なら、前のセッションのログ`~/.claude/projects/<slug>/<session_id>.jsonl`で補う。`<slug>`は絶対パスの英数字以外を`-`にしたもので、`ls ~/.claude/projects`で実在を確かめる。`<session_id>`はメモのファイル名で、メモが無ければ、このセッションを除いて更新が新しいログにする
 4. ログは`~/dotfiles/claude/scripts/extract_session_log.py <ログ> > <スクラッチパッド>/session-log.txt`で抽出し、1つの`Explore`サブエージェントに(`model`は`haiku`を指定して)抽出結果を要約させる(ログを直接読ませると、回答の読み飛ばしや切り詰めが起きるため)。プロンプトには抽出結果の絶対パスと、`~/.claude/skills/session-pickup/references/log-summary-brief.md`を読んで従うことを書く。メインは返ってきた要約を使い、ログと抽出結果を読み込まない
-5. メモの「コードの状態」にある各リポジトリで、`git -C <path>`の`branch --show-current`・`log --oneline -5`・`status --short`を確かめる
+5. メモの「コードの状態」にある各リポジトリで、`git -C <path>`の`branch --show-current`・`log --oneline -5`・`status --short`を確かめる。`CronList`(遅延ツールなので`ToolSearch`で読み込む)も確かめ、前のメモを指す job や重複した見張りの job は`CronDelete`で止める
 6. 再開地点(前回止まった所・引き継いだもの・実際の状態との食い違い・最初の一手)を示す。ユーザーの判断待ちだった事項があれば先に聞く
 
 ## 続きの作業

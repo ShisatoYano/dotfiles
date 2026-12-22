@@ -31,6 +31,7 @@ HOOKS = [
     ("block-git-push.py", "block", GIT_COMMANDS),
     ("block-discard-changes.py", "block", GIT_COMMANDS),
     ("ask-irreversible-commands.py", "ask", IRREVERSIBLE_COMMANDS),
+    ("block-worker-write-outside.py", "block", ["cp a b", "git log > out"]),
 ]
 OTHER_COMMANDS = ["ls", "echo hi"]
 

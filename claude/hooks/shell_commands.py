@@ -667,7 +667,8 @@ def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: 
     return [[plain_name(argv[0])] + [w.value for w in argv[1:]] for argv in runnable_words(src, depth, seen, feeds)]
 
 
-def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False) -> list[list[Word]]:
+def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False,
+                   redirects: list[str] | None = None) -> list[list[Word]]:
     """Every simple command bash may run from src, as Words starting at the command
     name (through wrappers, xargs and find -exec), in order, nested ones after; a
     command find -exec runs ends before its ; or +. The Words keep what bash may
@@ -675,7 +676,9 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     where bash runs it: substitutions, the string of sh -c / eval / env -S, a heredoc
     or here-string unless a DATA_ONLY command gets it, and what a shell reads down a
     pipeline. Quoted text other commands get (a commit message, grep's pattern)
-    stays text. feeds: src's output is what a shell reads, as in `sh < <(src)`."""
+    stays text. feeds: src's output is what a shell reads, as in `sh < <(src)`.
+    redirects: when given, gets the targets of output redirections (not those
+    in [[ ]]), and a heredoc or here-string is read only when a shell reads it."""
     Clock.check_time()
     if depth > MAX_DEPTH:
         raise TooDeep
@@ -684,6 +687,11 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
         return []
     seen.add((src, feeds))
     commands, pieces, pipes = split_commands_detailed(src)
+    if redirects is not None:
+        redirects.extend(
+            p.text for p in pieces
+            if p.kind == "target" and not any(w.value == "[[" for argv in commands[p.owner:p.owner + 1] for w in argv)
+        )
     result: list[list[Word]] = []
     texts = [(p.text, False) for p in pieces if p.kind == "substitution"]
     runs = [[argv[k:end] for k, end in run_positions(argv) if k < end] for argv in commands]
@@ -724,12 +732,12 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
                 texts.append((piece.text[2:-1] if piece.text.endswith(")") else piece.text[2:], True))
             elif piece.kind not in ("heredoc", "herestring"):
                 continue
-            elif receiver not in DATA_ONLY or feeds_shell[index]:
+            elif feeds_shell[index] or (receiver not in DATA_ONLY and (redirects is None or receiver in SHELLS)):
                 texts.append((piece.text, False))
             elif piece.kind == "heredoc" and not piece.quoted:
                 texts.extend((text, False) for text in substitutions_in(piece.text))
     for text, feeds_text in texts:
-        result.extend(runnable_words(text, depth + 1, seen, feeds_text))
+        result.extend(runnable_words(text, depth + 1, seen, feeds_text, redirects))
     return result
 
 
