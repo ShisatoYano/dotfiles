@@ -85,8 +85,8 @@ class ExtractSessionLogTest(unittest.TestCase):
         )
         self.assertEqual(
             out,
-            "=== L1 AskUserQuestion 質問 ===\nQ: どれにする? (複数選択可)\n  - 案1: 説明1\n\n"
-            '=== L2 AskUserQuestion 回答 ===\nYour questions have been answered: "どれにする?"="案1".\n\n',
+            "=== ログ行1 AskUserQuestion 質問 ===\nQ: どれにする? (複数選択可)\n  - 案1: 説明1\n\n"
+            '=== ログ行2 AskUserQuestion 回答 ===\nYour questions have been answered: "どれにする?"="案1".\n\n',
         )
 
     def test_queued_input_commands_interrupt_and_rejection(self):
@@ -100,19 +100,19 @@ class ExtractSessionLogTest(unittest.TestCase):
             result("e", "The user doesn't want to proceed with this tool use. the user said: やめて", error=True),
         )
         for expected in [
-            "L1 ユーザー(途中入力) ===\n途中の指示\n",
+            "ログ行1 ユーザー(途中入力) ===\n途中の指示\n",
             "画像つきの指示\n[画像]\n",
-            "L3 ユーザー ===\n/x 引数\n",
-            "L4 ユーザー ===\n! git push\n",
+            "ログ行3 ユーザー ===\n/x 引数\n",
+            "ログ行4 ユーザー ===\n! git push\n",
             "[Request interrupted by user]",
-            "L7 ユーザーが Edit の実行を拒否 ===",
+            "ログ行7 ユーザーが Edit の実行を拒否 ===",
             "the user said: やめて",
         ]:
             self.assertIn(expected, out)
 
     def test_compaction_summary(self):
         out = self.output(user("圧縮の本文\n<system-reminder>\n注意書き\n</system-reminder>\n続き", isCompactSummary=True))
-        self.assertEqual(out, "=== L1 圧縮の要約 ===\n圧縮の本文\n続き\n\n")
+        self.assertEqual(out, "=== ログ行1 圧縮の要約 ===\n圧縮の本文\n続き\n\n")
 
     def test_commit_push_and_pr_keep_ids(self):
         commit = "cd /r && git -C /r commit -q -F - <<'EOF' && git push\nfeat: x\ngh pr merge 1\nEOF\ngit log --oneline -1"
@@ -130,17 +130,60 @@ class ExtractSessionLogTest(unittest.TestCase):
             result("m", "Exit code 1\nblocked by hook", error=True),
         )
         for expected in [
-            "$ git -C /r commit -q -F -\n$ git push\n",
+            "$ cd /r && git -C /r commit -q -F -  && git push\ngit log --oneline -1\n",
             "abc1234 feat: x",
-            "$ git push -u origin feat/x\n$ gh pr create --draft\n",
+            "$ git push -u origin feat/x; gh pr create --draft\n",
             "[new branch]  feat/x -> feat/x",
             "https://github.com/o/r/pull/7",
             '"number": 7',
-            "$ gh pr merge 7 --merge\n結果: 失敗\nExit code 1\nblocked by hook",
+            "$ timeout 60 gh pr merge 7 --merge\n結果: 失敗\nExit code 1\nblocked by hook",
         ]:
             self.assertIn(expected, out)
         self.assertNotIn("noise", out)
         self.assertNotIn("gh pr merge 1", out)
+
+    def commands_printed(self, *commands: str) -> str:
+        entries = []
+        for i, command in enumerate(commands):
+            entries += [assistant(use(str(i), "Bash", command=command)), result(str(i), "")]
+        return self.output(*entries)
+
+    def test_commands_with_operations_are_printed_whole(self):
+        commands = [
+            'git commit -m "fix: a; b" && echo done',
+            "git commit -m 'fix: (a | b) & c'",
+            'git -C "/a b/r" push',
+            "gh -R o/r pr merge 1",
+            "if true; then git push; fi",
+            'url="$(gh pr create --title "t" --draft)"',
+            "git \\\n  push",
+            "# it's a note\ngit push --tags",
+        ]
+        out = self.commands_printed(*commands)
+        for command in commands:
+            self.assertIn(f"$ {command}\n結果: 成功\n", out)
+
+    def test_operation_names_inside_quotes_or_comments_are_left_out(self):
+        out = self.commands_printed(
+            "sed -i 's/x/(gh pr ready 153)/' f",
+            'echo "a; git push | gh pr merge 1"',
+            'grep -E "(git commit|git push)" f',
+            "ls # ; git push",
+            "python3 - <<'EOF'\ngit push\nEOF",
+        )
+        self.assertEqual(out, "")
+
+    def test_output_of_user_shell_commands(self):
+        out = self.output(
+            user("<bash-stdout> - [deleted]  a\nmain -&gt; origin &amp;amp;</bash-stdout><bash-stderr></bash-stderr>"),
+            user("<bash-stdout></bash-stdout><bash-stderr>error: x</bash-stderr>"),
+            user("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+        )
+        self.assertEqual(
+            out,
+            "=== ログ行1 ユーザーの ! コマンドの出力 ===\n[標準出力]\n - [deleted]  a\nmain -> origin &amp;\n\n"
+            "=== ログ行2 ユーザーの ! コマンドの出力 ===\n[標準エラー]\nerror: x\n\n",
+        )
 
     def test_noise_is_left_out(self):
         out = self.output(
@@ -160,13 +203,13 @@ class ExtractSessionLogTest(unittest.TestCase):
             assistant(text("落とす13"), isSidechain=True),
             {"type": "system", "subtype": "away_summary", "content": "落とす14"},
         )
-        self.assertEqual(out, "=== L1 ユーザー ===\n残す指示\n\n")
+        self.assertEqual(out, "=== ログ行1 ユーザー ===\n残す指示\n\n")
 
     def test_broken_lines_are_reported_and_skipped(self):
         r = extract(user("前"), "{broken", "[1]", user("後"), '{"type": "user", "mess')
         self.assertEqual(r.returncode, 0)
         self.assertIn("2, 3, 5", r.stderr)
-        for expected in ["前", "後", "=== L2 壊れた行 ===", "=== L5 壊れた行 ===", END]:
+        for expected in ["前", "後", "=== ログ行2 壊れた行 ===", "=== ログ行5 壊れた行 ===", END]:
             self.assertIn(expected, r.stdout)
 
     def test_missing_file_fails(self):
