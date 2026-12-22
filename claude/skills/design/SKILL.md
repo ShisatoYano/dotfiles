@@ -1,39 +1,19 @@
 ---
 name: design
-description: Use before planning a large piece of work that needs judgment (a new feature, a refactoring, a fix across modules; "設計を考えて", "方針を立てて"), to read the existing design intent, pick live code to imitate, trace the blast radius and compare options. Judging a finished change is the `reviewer` agent's job.
+description: Use before planning a large piece of work that needs judgment (a new feature, a PoC, a refactoring, a fix across modules; "設計を考えて", "方針を立てて"), to settle whether it is a short PoC or a product and design to fit. Judging a finished change is the `reviewer` agent's job.
 ---
 
 # Design
 
-判断を伴う大きな作業の方針を立てる前に、既存の設計思想・手本・影響範囲を確かめ、案を比べて選ぶ。
+判断を伴う大きな作業の方針を立てる前に、目的(PoC か製品化か)と見積りを決め、目的に合った手順で設計する。
 
-## 設計思想の把握
+## 目的と見積りを決める
 
-1. 作業の前に、対象の構成・設計・実装を把握する
-2. 設計思想を、層の分け方・責務の持ち方・データの流れの観点で言葉にする。材料は README・設計文書・コミットログと、生きていると確かめたコードにし、各項目に根拠(file:line か文書の箇所)を2つ以上付ける
-3. 読み取れないことはユーザーに聞く
-
-## 手本の選定
-
-1. 設計・実装で倣う既存コード(手本)は、今使われている経路から選ぶ
-2. 生きているかを、呼び出し元を入口(main・起動手順・launch・設定・登録された callback・公開 API)までたどること、他の構成での使用状況、コミット履歴で確かめる。手本ごとに、再実行できるコマンドとその出力を付ける
-3. どこからも参照されないコードと、古い世代の構成でしか使われないコードは、手本にも設計思想の根拠にもしない。見つけたら、原則3「追加の前に削除ができないかを検討する」の消す候補として挙げる
-4. 既存の設計・実装スタイル・命名に合わせる
-
-## 影響範囲
-
-1. 呼び出し元、関連機能、依存するもの、既存環境、読者(文書の変更)、別のパッケージ・リポジトリにある同じ処理のコピーまで追う
-
-## 案の比較
-
-1. 2〜3案を長所・短所付きで比べ、選んだ理由を示す
-2. 案は設計思想に沿わせ、外れる箇所には理由を書く
+1. タスクの見積り(工数・期限)と目的を、タスクの記述と依頼から確かめる
+2. 短期・小規模でコンセプトを試すなら PoC、続けて使い保守するものなら製品化に決める。決めきれなければユーザーに確かめる(PoC を製品化と同じ前提で設計すると、見積りを大きく超えるため)
+3. PoC なら`references/poc.md`、製品化なら`references/product.md`に従う
 
 ## 返すもの
 
-- 設計思想(観点ごとに、根拠を2つ以上)
-- 手本の一覧(手本にしたコード、その参照元、生きている根拠のコマンドと出力)
-- 影響範囲(追った先ごとに、見た箇所)
-- 案の比較と選んだ理由
-- 設計思想から外れる箇所と理由
-- 消す候補(見つけた死んだ経路)
+- 選んだ目的(PoC / 製品化)と根拠(見積り・期限・示したいこと)
+- 選んだ目的のファイルの返すもの
