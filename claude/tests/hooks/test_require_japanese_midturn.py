@@ -4,7 +4,8 @@ Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
 Expected verdicts come from the hook's docstring: after a message with no
 hiragana, katakana or kanji, the next PostToolBatch of the same prompt adds
-the instruction once; MessageDisplay never prints anything.
+the instruction once, unless a later message with some of them came in that
+session; MessageDisplay never prints anything.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -23,6 +24,7 @@ from .test_hook_wiring import HOOK_PATH, SETTINGS
 
 NAME = "require-japanese-midturn.py"
 HOOK = hook_path(NAME, "REQUIRE_JAPANESE_MIDTURN_HOOK")
+REPLY_HOOK = hook_path("require-japanese-reply.py", "REQUIRE_JAPANESE_REPLY_HOOK")
 SKIP_ENV = "CLAUDE_SKIP_REPLY_LANGUAGE"
 ENGLISH = "I'll read the file.\n"
 
@@ -109,10 +111,20 @@ class RequireJapaneseMidturnTest(unittest.TestCase):
     def test_no_message(self):
         self.assertFalse(self.told())
 
-    def test_a_later_japanese_message_keeps_the_record(self):
+    def test_a_later_japanese_message_drops_the_record(self):
         self.display([ENGLISH], message="m1")
-        self.display(["読みます。"], message="m2")
-        self.assertTrue(self.told())
+        self.display(["First.\n", "読みます。"], message="m2")
+        self.assertFalse(self.told())
+        self.assertEqual(self.files(), [])
+
+    def test_an_english_reply_the_stop_hook_had_rewritten(self):
+        # No tool follows the reply; the rewrite shares its prompt_id and then uses a tool.
+        self.display([ENGLISH], message="reply")
+        r = run_hook_process(REPLY_HOOK, {"hook_event_name": "Stop", "last_assistant_message": ENGLISH,
+                                          "stop_hook_active": False}, self.home)
+        self.assertEqual(json.loads(r.stdout)["decision"], "block")
+        self.display(["読みます。"], message="rewrite")
+        self.assertFalse(self.told())
 
     def test_an_unfinished_message_is_not_merged_into_the_next(self):
         self.run_event("MessageDisplay", message_id="cut", index=0, delta="読みます。\n", final=False)
@@ -126,6 +138,7 @@ class RequireJapaneseMidturnTest(unittest.TestCase):
 
     def test_another_session_keeps_its_record(self):
         self.display([ENGLISH], session="a")
+        self.display(["読みます。"], session="b")
         self.assertFalse(self.told(session="b"))
         self.assertTrue(self.told(session="a"))
 

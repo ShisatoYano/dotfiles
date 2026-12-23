@@ -11,27 +11,23 @@ reply that ends a turn, and require-japanese-question.py only AskUserQuestion.
 
 MessageDisplay records a message with no hiragana, katakana or kanji in it,
 judged over all of its deltas; the next PostToolBatch of the same prompt adds
-the instruction to Claude's context, once. The text is already on screen and
-the tools have run, so nothing is blocked. A message no tool batch follows is
-left to require-japanese-reply.py, and its record is ignored in a later prompt.
-So is one whose tool call the user turned down with Esc at the permission
-dialog: that interrupts the turn with no PostToolBatch. A failed call, and one
-a hook, a deny rule or -p's missing permission refused, still ends in one.
-Subagents (input with agent_id) are outside, and so is everything when the
-environment variable CLAUDE_SKIP_REPLY_LANGUAGE is "1", as in
-require-japanese-reply.py.
+the instruction to Claude's context, once. A later message of the session with
+some of them in it drops the record. The text is already on screen and the
+tools have run, so nothing is blocked. A message no tool batch follows is left
+to require-japanese-reply.py: the rewrite that hook asks for keeps the same
+prompt_id, so it has to drop the record, and a later prompt ignores it. A tool
+call the user turned down with Esc at the permission dialog interrupts the turn
+with no PostToolBatch, so it is not told either. A failed call, and one a hook,
+a deny rule or -p's missing permission refused, still ends in one. Subagents
+(input with agent_id) are outside, and so is everything when the environment
+variable CLAUDE_SKIP_REPLY_LANGUAGE is "1", as in require-japanese-reply.py.
 
-Why PostToolBatch and not PreToolUse: in an interactive session (Claude Code
-2.1.357) a message's final MessageDisplay mostly arrived a few ms after
-PreToolUse had started, and about 80 ms or more before PostToolBatch. The order
-is measured, not promised; a record that comes too late waits for the next
-batch.
+Why PostToolBatch and not PreToolUse: in an interactive session a message's
+final MessageDisplay can arrive after PreToolUse has started, too late for that
+event to read the record.
 
-The MessageDisplay calls of one message can overlap (in an interactive session
-a call started 1-31 ms after the previous one, and the final one was seen
-ahead of it), so none of them can build on what an earlier one saved: each delta's result goes to
-a file of its own, and the final call waits up to PART_WAIT_SECONDS for all the earlier ones. A message
-with one of them still missing is not judged.
+The MessageDisplay calls of one message can overlap, so none of them can build
+on what an earlier one saved: each delta's result goes to a file of its own.
 
 MessageDisplay must print nothing: its stdout can replace the text on screen.
 Any unexpected input or error passes silently (exit 0).
@@ -125,7 +121,9 @@ def record(data: dict, session: str, prompt: str) -> None:
     earlier = take_parts([state_path(session, message, str(i)) for i in range(index)])
     if earlier is not None:
         parts = [*earlier, part]
-        if any(p.get("text") for p in parts) and not any(p.get("japanese") for p in parts):
+        if any(p.get("japanese") for p in parts):
+            remove(state_path(session, "pending"))
+        elif any(p.get("text") for p in parts):
             save(state_path(session, "pending"), {"prompt_id": prompt})
     prune_old_state()
 
