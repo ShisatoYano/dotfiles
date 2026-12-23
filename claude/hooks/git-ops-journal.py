@@ -232,7 +232,8 @@ def pre(data: dict) -> None:
     meta = state.load_json(state.meta_path(session), {})
     start = meta.setdefault("start", {})
     for root, snap in snaps.items():
-        start.setdefault(root, {"branch": snap["branch"], "head": snap["head"]})
+        if root not in start:
+            start[root] = {"branch": snap["branch"], "head": snap["head"], "rebasing": state.is_rebasing(root)}
     state.save_json(state.meta_path(session), meta)
     state.save_json(
         state.pending_path(session, tool_use_id),
