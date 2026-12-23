@@ -31,6 +31,7 @@ MESSAGE = (
     "force push・リモートブランチの削除はhookで止まるので、`!<コマンド>` で実行してください。\n\n"
     "{entries}\n\n今の状態:\n{status}"
 )
+REBASE_NOTE = "セッション開始時に rebase 中だった(か記録がない)ため、戻すコマンドは出しません。git status で確かめ、その rebase は abort しないでください"
 
 
 def short(sha: str | None) -> str:
@@ -60,7 +61,14 @@ def return_command(repo: str | None, detached: bool, branch: str | None, head: s
     return abort if there else f"{abort} && {switch}", "(rebase 停止後の競合の解消と commit、追跡ファイルの未コミットの変更(add した新規ファイルを含む)は破棄されます)"
 
 
-def describe(e: dict) -> str:
+def rebase_predates(repo: str | None, start: dict) -> bool:
+    """Whether a rebase may be older than the session, and so not ours to abort.
+    A start recorded without the state counts as one while a rebase is stopped: only then can aborting lose work."""
+    recorded = start.get(repo, {}).get("rebasing")
+    return recorded if recorded is not None else bool(repo) and state.is_rebasing(repo)
+
+
+def describe(e: dict, start: dict) -> str:
     repo, op = e.get("repo"), e["op"]
     g = f"git -C {q(repo)}" if repo else "git"
     if op == "create_branch":
@@ -71,6 +79,8 @@ def describe(e: dict) -> str:
         times = f"({e['count']}回)" if e.get("count", 1) > 1 else ""
         if e.get("from") and e.get("from") == e.get("to"):
             return f"切替{times} 最後は元の {e['from']} に戻っています(取り消し不要)"
+        if rebase_predates(repo, start):
+            return f"切替{times} {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / {REBASE_NOTE}"
         undo, note = return_command(repo, not e.get("to"), e.get("from"), e.get("from_head"))
         return f"切替{times} {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / 取り消し: `{undo}`{note}"
     if op == "push":
@@ -116,8 +126,8 @@ def status_lines(entries: list[dict], start: dict) -> list[str]:
         first = start.get(repo, {})
         if now == first.get("branch") and (now or state.git(repo, "rev-parse", "HEAD") == first.get("head")):
             lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時と同じ)")
-        elif first.get("branch") is None and state.stopped_rebase(repo):
-            lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は detached。rebase が停止中です。セッション前から続くものなら abort しないでください)")
+        elif rebase_predates(repo, start):
+            lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は {first.get('branch') or 'detached'}。{REBASE_NOTE})")
         else:
             undo, note = return_command(repo, not now, first.get("branch"), first.get("head"))
             lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は {first.get('branch') or 'detached'}。戻すなら `{undo}`{note})")
@@ -135,11 +145,12 @@ def main() -> int:
         new = journal[meta.get("reported", 0) :]
         if not new:
             return 0
+        start = meta.get("start", {})
         by_repo = {}
         for e in merge_switches(new):
-            by_repo.setdefault(e.get("repo") or "(リポジトリの外)", []).append(f"- {describe(e)}")
+            by_repo.setdefault(e.get("repo") or "(リポジトリの外)", []).append(f"- {describe(e, start)}")
         entries = "\n".join(f"[{repo}]\n" + "\n".join(lines) for repo, lines in by_repo.items())
-        status = "\n".join(status_lines(new, meta.get("start", {}))) or "- (確かめるリポジトリなし)"
+        status = "\n".join(status_lines(new, start)) or "- (確かめるリポジトリなし)"
         meta["reported"] = len(journal)
         state.save_json(state.meta_path(session), meta)
     except Exception:

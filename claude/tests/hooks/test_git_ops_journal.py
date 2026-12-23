@@ -392,32 +392,88 @@ class GitOpsJournalTest(JournalCase):
                 self.assertEqual(git(self.repo, "rev-parse", "other"), other)
                 self.report()
 
-    def test_status_of_a_stopped_rebase_after_a_detached_start_offers_no_command(self):
+    def test_status_after_a_detached_start_aborts_a_rebase_stopped_in_the_session(self):
         git(self.repo, "switch", "-qc", "other")
         self.commit_conflicting("other")
         git(self.repo, "switch", "-q", "main")
         self.commit_conflicting("main")
         git(self.repo, "switch", "-q", "--detach", "main~1")  # not where the rebase stops, so the status differs
+        start = git(self.repo, "rev-parse", "HEAD")
         self.run_bash_between_hooks("git switch -q main")  # a rebase from a detached HEAD alone journals nothing
         self.report()
         self.assertNotEqual(self.run_bash_between_hooks("git rebase -q main other").returncode, 0)
-        self.assertTrue(os.path.isdir(os.path.join(self.repo, ".git", "rebase-merge")))
-        self.assert_status_warns_without_a_command(self.report())
+        undo = self.status_command(self.report())
+        self.assertIn("rebase --abort", undo)
+        r = self.run_bash_between_hooks(undo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(git(self.repo, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), start)
+        self.assertFalse(os.path.isdir(os.path.join(self.repo, ".git", "rebase-merge")))
 
-    def assert_status_warns_without_a_command(self, report: str) -> None:
-        [line] = report.split("今の状態:\n")[1].splitlines()
-        self.assertIn("rebase が停止中です。セッション前から続くものなら abort しないでください", line)
-        self.assertNotIn("`", line)
-
-    def test_status_offers_no_command_for_a_rebase_stopped_before_the_session(self):
+    def stop_rebase_before_the_session(self) -> None:
+        """A rebase of two commits, the first conflict resolved and committed, the second still to come."""
         git(self.repo, "switch", "-qc", "other")
-        self.commit_conflicting("other")
+        self.commit_conflicting("other1")
+        self.commit_conflicting("other2")
         git(self.repo, "switch", "-q", "main")
         self.commit_conflicting("main")
         self.assertNotEqual(subprocess.run(["git", "-C", self.repo, "rebase", "-q", "main", "other"], capture_output=True).returncode, 0)
-        r = self.run_bash_between_hooks("echo resolved > o && git add o && git commit -qm resolved && git branch kept")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assert_status_warns_without_a_command(self.report())
+        with open(os.path.join(self.repo, "o"), "w") as f:
+            f.write("resolved\n")
+        git(self.repo, "add", "o")
+        git(self.repo, "commit", "-qm", "resolved")
+
+    def assert_warns_without_a_command(self, report: str) -> None:
+        self.assertNotIn("rebase --abort", report)
+        changes, status = report.split("今の状態:\n")
+        [switch] = [l for l in changes.splitlines() if l.startswith("- 切替")]
+        [now] = status.splitlines()
+        self.assertIn("戻すコマンドは出しません", switch)
+        self.assertRegex(now, "戻すコマンドは出しません|セッション開始時と同じ")
+        self.assertNotIn("`", switch + now)
+
+    def test_no_command_for_a_rebase_stopped_before_the_session(self):
+        for left_before, target in ((False, "{head}"), (False, "main~1"), (True, "main")):
+            for turns in (1, 2):
+                with self.subTest(left_before=left_before, target=target, turns=turns):
+                    self.tearDown()
+                    self.setUp()
+                    self.stop_rebase_before_the_session()
+                    detach = "git checkout -q --detach " + target.format(head=git(self.repo, "rev-parse", "HEAD"))
+                    if left_before:
+                        git(self.repo, "checkout", "-q", "main")
+                        calls = [detach]
+                    else:
+                        calls = ["git checkout -q main", detach]
+                    for i, call in enumerate(calls):
+                        r = self.run_bash_between_hooks(call)
+                        self.assertEqual(r.returncode, 0, r.stderr)
+                        if turns == 2 or i == len(calls) - 1:
+                            report = self.report()
+                            self.assert_warns_without_a_command(report)
+                    self.assertTrue(os.path.isdir(os.path.join(self.repo, ".git", "rebase-merge")))
+
+    def test_start_recorded_without_the_rebase_state_gets_no_command_while_a_rebase_is_stopped(self):
+        for rebase in (True, False):
+            with self.subTest(rebase=rebase):
+                self.tearDown()
+                self.setUp()
+                if rebase:
+                    self.stop_rebase_before_the_session()
+                    git(self.repo, "checkout", "-q", "main")
+                self.run_bash_between_hooks("git checkout -q --detach main")
+                meta = os.path.join(self.home, ".local/state/claude-code/git-ops", f"{SESSION}.meta.json")
+                with open(meta) as f:
+                    data = json.load(f)
+                for first in data["start"].values():
+                    first.pop("rebasing", None)
+                with open(meta, "w") as f:
+                    json.dump(data, f)
+                report = self.report()
+                if rebase:
+                    self.assert_warns_without_a_command(report)
+                else:
+                    self.assertIn("switch main", self.status_command(report))
 
     def test_undo_restores_the_remote_after_a_force_push_over_a_commit_never_fetched(self):
         theirs = self.colleague_pushes()
