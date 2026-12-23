@@ -222,12 +222,16 @@ def pre(data: dict) -> None:
         root = state.repo_root(d)
         if root and root not in snaps:
             snaps[root] = state.snapshot(root)
-    remotes, reflogs = {}, {}
+    remotes, destinations, reflogs = {}, {}, {}
     for d, remote in scan.pushes:
         root = state.repo_root(d)
         if root in snaps:
             remote = remote or state.push_remote(root, snaps[root]["branch"])
-            remotes.setdefault(root, {})[remote] = state.remote_heads(root, remote)
+            urls = state.push_destinations(root, remote)
+            destinations.setdefault(root, {})[remote] = urls
+            remotes.setdefault(root, {})[remote] = [
+                state.remote_heads(root, t) if urls is None or state.reads_as_written(root, t) else None for t in urls or [remote]
+            ]
             reflogs.setdefault(root, {})[remote] = state.reflog(root, remote)
     meta = state.load_json(state.meta_path(session), {})
     start = meta.setdefault("start", {})
@@ -239,7 +243,8 @@ def pre(data: dict) -> None:
         state.pending_path(session, tool_use_id),
         {
             "command": command, "opens_pr": scan.opens_pr, "creates_branch": scan.creates_branch, "switches": scan.switches,
-            "adds_worktree": scan.adds_worktree, "pulls": scan.pulls, "snapshots": snaps, "remotes": remotes, "reflogs": reflogs,
+            "adds_worktree": scan.adds_worktree, "pulls": scan.pulls, "snapshots": snaps, "remotes": remotes,
+            "destinations": destinations, "reflogs": reflogs,
         },
     )
 
@@ -266,12 +271,13 @@ def post(data: dict) -> None:
             root, before, after, pending.get("creates_branch", True), switches, pending.get("adds_worktree", True)
         )
         for remote, heads in pending["remotes"].get(root, {}).items():
-            now = state.remote_heads(root, remote) if heads is not None else None
+            urls = pending.get("destinations", {}).get(root, {}).get(remote)
+            befores = heads if isinstance(heads, list) else [heads]  # a pending file an older pre hook wrote
             logs = pending.get("reflogs") or pending.get("push_logs")
             sent, taken_in = state.pushed_since(remote, logs[root][remote], state.reflog(root, remote)) if logs else (None, {})
             if "reflogs" not in pending:  # push_logs holds pushes only, so every earlier fetch would look new
                 taken_in = {}
-            entries += state.push_changes(root, remote, heads, now, before["refs"], after["refs"], sent, taken_in)
+            entries += state.destination_changes(root, remote, urls, befores, before["refs"], after["refs"], sent, taken_in)
     if pending["opens_pr"]:
         output = json.dumps([data.get("tool_response"), data.get("error")])
         repo = next(iter(pending["snapshots"]), None)

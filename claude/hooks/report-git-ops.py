@@ -68,6 +68,28 @@ def rebase_predates(repo: str | None, start: dict) -> bool:
     return recorded if recorded is not None else bool(repo) and state.is_rebasing(repo)
 
 
+def push_url(g: str, e: dict) -> str:
+    """The push URL as a command's word, asked of git for a named remote so a token in it is not shown."""
+    if e["remote"] in (state.git(e["repo"], "remote") or "").split():
+        return f'"$({g} remote get-url --push {q(e["remote"])})"'
+    return q(e["urls"][0])
+
+
+def no_push_command(e: dict) -> str:
+    """Why no command can safely undo this push, "" when one can."""
+    urls = e.get("urls") or []
+    if len(urls) > 1:
+        return "push先が複数あるため"
+    if urls and not state.reads_as_written(e["repo"], urls[0]):
+        return "push先のURLがinsteadOfでもう一度書き換えられて読めないため"
+    if "fetched" in e:
+        return (
+            f"push先とfetch元のURLが違い、呼び出し中に取り込んだ {short(e['fetched'])} と呼び出し前の {short(e['before'])} の"
+            "どちらをpushが置き換えたか分からないため"
+        )
+    return ""
+
+
 def describe(e: dict, start: dict) -> str:
     repo, op = e.get("repo"), e["op"]
     g = f"git -C {q(repo)}" if repo else "git"
@@ -85,15 +107,20 @@ def describe(e: dict, start: dict) -> str:
         return f"切替{times} {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / 取り消し: `{undo}`{note}"
     if op == "push":
         ref = f"{e['remote']}:{e['branch']}"
+        reason = no_push_command(e)
+        if reason:
+            return f"push {ref} → {short(e['after'])} / {reason}、取り消しコマンドは出しません。`{g} remote -v` のpush先を確かめてから戻し方を決めてください"
+        source = push_url(g, e) if e.get("urls") else q(e["remote"])
         if not e.get("verified"):
+            origin = "追跡refの値で、push先の値とは限りません" if e.get("urls") else "最後のfetch時点の値"
             return (
-                f"push {ref} → {short(e['after'])} / リモートに問い合わせられず、push前のSHA({short(e.get('before'))}は最後のfetch時点の値)を確かめられていません。"
-                f"取り消すなら `{g} ls-remote {q(e['remote'])}` でリモートを確かめてから戻し方を決めてください"
+                f"push {ref} → {short(e['after'])} / リモートに問い合わせられず、push前のSHA({short(e.get('before'))}は{origin})を確かめられていません。"
+                f"取り消すなら `{g} ls-remote {source}` でリモートを確かめてから戻し方を決めてください"
             )
         if e.get("before"):
             undo = f"{g} push --force-with-lease={q(e['branch'] + ':' + e['after'])} {q(e['remote'])} {q(e['before'] + ':refs/heads/' + e['branch'])}"
             if repo and not state.is_local_commit(repo, e["before"]):
-                undo = f"{g} fetch {q(e['remote'])} {e['before']} && {undo}"
+                undo = f"{g} fetch {source} {e['before']} && {undo}"
             return f"push {ref} {short(e['before'])} → {short(e['after'])} / 取り消し: `{undo}`"
         return f"push {ref}(新規、{short(e['after'])}) / 取り消し: `{g} push {q(e['remote'])} --delete {q(e['branch'])}`"
     if op == "worktree_add":

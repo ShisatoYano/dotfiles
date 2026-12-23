@@ -483,6 +483,119 @@ class GitOpsJournalTest(JournalCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.remote_sha("main"), theirs)
 
+    def bare_clone(self, name: str) -> str:
+        path = os.path.join(self.home, name)
+        git(self.home, "clone", "-q", "--bare", self.repo + ".git", path)
+        return path
+
+    def push_elsewhere(self) -> str:
+        """origin keeps fetching from repo.git and pushes to a mirror of it."""
+        mirror = self.bare_clone("mirror.git")
+        git(self.repo, "config", "remote.origin.pushurl", mirror)
+        return mirror
+
+    def undo_the_push(self) -> None:
+        r = self.run_bash_between_hooks(self.undo_command(self.report(), "push"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def assert_no_push_command(self, report: str) -> str:
+        [line] = [l for l in report.splitlines() if l.startswith("- push")]
+        self.assertIn("取り消しコマンドは出しません", line)
+        self.assertNotIn("取り消し: `", line)
+        self.assertNotRegex(line, "--force|--delete")
+        return line
+
+    def test_undo_restores_a_push_destination_behind_the_fetch_source(self):
+        mirror = self.push_elsewhere()
+        self.colleague_pushes()
+        git(self.repo, "pull", "-q", "origin", "main")
+        before = git(mirror, "rev-parse", "main")
+        source = self.remote_sha("main")
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main")
+        self.undo_the_push()
+        self.assertEqual(git(mirror, "rev-parse", "main"), before)
+        self.assertEqual(self.remote_sha("main"), source)
+
+    def test_undo_restores_a_push_destination_after_a_force_push_over_a_commit_never_fetched(self):
+        mirror = self.push_elsewhere()
+        other = os.path.join(self.home, "mirror-user")
+        git(self.home, "clone", "-q", "-b", "main", mirror, other)
+        git(other, "commit", "-qm", "theirs", "--allow-empty")
+        git(other, "push", "-q", "origin", "main")
+        theirs = git(mirror, "rev-parse", "main")
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q -f origin main")
+        self.undo_the_push()
+        self.assertEqual(git(mirror, "rev-parse", "main"), theirs)
+
+    def test_undo_deletes_a_branch_new_on_the_push_destination_only(self):
+        mirror = self.push_elsewhere()
+        self.colleague_pushes("feat")
+        theirs = self.remote_sha("feat")
+        self.run_bash_between_hooks("git switch -qc feat && git commit -qm mine --allow-empty && git push -q origin feat")
+        self.undo_the_push()
+        self.assertFalse(branch_exists(mirror, "feat"))
+        self.assertEqual(self.remote_sha("feat"), theirs)
+
+    def test_no_command_for_a_push_to_several_destinations(self):
+        for forced in (False, True):
+            with self.subTest(forced=forced):
+                self.tearDown()
+                self.setUp()
+                mirrors = [self.bare_clone("mirror1.git"), self.bare_clone("mirror2.git")]
+                for mirror in mirrors:
+                    git(self.repo, "config", "--add", "remote.origin.pushurl", mirror)
+                before = self.remote_sha("main")
+                r = self.run_bash_between_hooks(f"git commit -qm two --allow-empty && git push -q {'-f' if forced else ''} origin main")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual([(e["branch"], e["before"]) for e in self.journal()], [("main", before)])
+                self.assertIn("push先が複数", self.assert_no_push_command(self.report()))
+
+    def test_no_command_when_a_commit_taken_in_during_the_call_may_not_be_what_the_push_replaced(self):
+        # Spelled differently, the push URL may be the fetch source itself, where the colleague's commit would be lost.
+        for same_repository in (True, False):
+            with self.subTest(same_repository=same_repository):
+                self.tearDown()
+                self.setUp()
+                dest = self.repo + ".git" if same_repository else self.bare_clone("mirror.git")
+                git(self.repo, "config", "remote.origin.pushurl", "file://" + dest)
+                theirs = []
+                r = self.run_bash_between_hooks("git commit -qm two --allow-empty && git pull -q --rebase origin main && git push -q origin main",
+                                                waiting=lambda: theirs.append(self.colleague_pushes()))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                line = self.assert_no_push_command(self.report())
+                self.assertIn(theirs[0][:8], line)
+
+    def test_push_url_spelled_differently_keeps_the_command_when_nothing_was_taken_in(self):
+        git(self.repo, "config", "remote.origin.pushurl", "file://" + self.repo + ".git")
+        before = self.remote_sha("main")
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main")
+        self.undo_the_push()
+        self.assertEqual(self.remote_sha("main"), before)
+
+    def test_unanswered_push_destination_is_named_to_ask(self):
+        mirror = self.push_elsewhere()
+        bindir = os.path.join(self.home, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "git"), "w") as f:
+            f.write(f'#!/bin/sh\ncase " $* " in *" ls-remote --heads "*) exit 1;; esac\nexec {shlex.quote(shutil.which("git"))} "$@"\n')
+        os.chmod(os.path.join(bindir, "git"), 0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{bindir}:{os.environ['PATH']}"}):
+            self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main")
+        [command] = re.findall(r"`([^`]*ls-remote[^`]*)`", self.report())
+        r = self.run_bash_between_hooks(command)
+        self.assertEqual(r.stdout.split()[0], git(mirror, "rev-parse", "main"), r.stderr)
+
+    def test_no_command_for_a_push_url_git_would_rewrite_again(self):
+        # ls-remote applies insteadOf to the resolved push URL once more and would read another repository.
+        mirror = self.bare_clone("mirror.git")
+        elsewhere = self.bare_clone("elsewhere.git")
+        git(self.repo, "config", "remote.origin.pushurl", "alias:")
+        git(self.repo, "config", f"url.{mirror}.insteadOf", "alias:")
+        git(self.repo, "config", f"url.{elsewhere}.insteadOf", mirror)
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main")
+        self.assertEqual(git(mirror, "rev-parse", "main"), git(self.repo, "rev-parse", "HEAD"))
+        self.assert_no_push_command(self.report())
+
     def test_undo_commands_are_unchanged_after_a_finished_rebase_and_with_the_commit_at_hand(self):
         git(self.repo, "branch", "other")
         before = git(self.repo, "rev-parse", "HEAD")

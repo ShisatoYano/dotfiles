@@ -79,12 +79,33 @@ def common_dir(git_dir_or_cwd: str, explicit: bool = False) -> str | None:
     return os.path.realpath(r.stdout.strip()) if r.returncode == 0 else None
 
 
-def push_urls(cwd: str, remote: str) -> list[str]:
-    """Where a push from cwd to remote, a remote's name or a URL, writes, as git resolves it: the push URLs
-    after url.<base>.pushInsteadOf and insteadOf. When git can't tell, the configured URLs or remote itself."""
+def remote_urls(cwd: str, remote: str) -> tuple[str, list[str]]:
+    """Where a fetch from remote, a remote's name or a URL, reads and a push to it writes, as git resolves
+    them: after url.<base>.insteadOf and pushInsteadOf. When git can't tell, the configured URLs or remote itself."""
     shown = git(cwd, "remote", "show", "-n", "--", remote, env=dict(os.environ, LC_ALL="C"))  # -n: no network; C: untranslated
-    urls = [line[len("  Push  URL: ") :] for line in (shown or "").splitlines() if line.startswith("  Push  URL: ")]
-    return urls or (git(cwd, "config", "--get-all", f"remote.{remote}.pushurl") or git(cwd, "config", "--get-all", f"remote.{remote}.url") or remote).splitlines()
+    fetch, push = (
+        [line[len(label) :] for line in (shown or "").splitlines() if line.startswith(label)]
+        for label in ("  Fetch URL: ", "  Push  URL: ")
+    )
+    if not (fetch and push):
+        configured = (git(cwd, "config", "--get-all", f"remote.{remote}.url") or remote).splitlines()
+        fetch, push = configured, (git(cwd, "config", "--get-all", f"remote.{remote}.pushurl") or "").splitlines() or configured
+    return fetch[0], push
+
+
+def push_urls(cwd: str, remote: str) -> list[str]:
+    return remote_urls(cwd, remote)[1]
+
+
+def push_destinations(root: str, remote: str) -> list[str] | None:
+    """The URLs a push to remote writes when they are not the one a fetch reads; None when they are."""
+    fetch, push = remote_urls(root, remote)
+    return None if push == [fetch] else push
+
+
+def reads_as_written(root: str, url: str) -> bool:
+    """Whether ls-remote and fetch go to url itself; an insteadOf may rewrite a resolved push URL once more."""
+    return remote_urls(root, url)[0] == url
 
 
 def pushes_into_itself(cwd: str, remote: str) -> bool:
@@ -262,6 +283,26 @@ def push_changes(
     for e in entries:
         e["repo"] = root
     return entries
+
+
+def destination_changes(
+    root: str, remote: str, urls: list[str] | None, befores: list[dict | None], b_refs: dict, a_refs: dict,
+    sent: dict[str, str] | None, taken_in: dict[str, str],
+) -> list[dict]:
+    """push_changes() over each place the call pushed to: urls is push_destinations(), befores their
+    remote_heads() before the call. With urls, tracking refs don't tell what the destination held, so
+    taken_in is not what a push replaced; a differing one is only noted, as urls may still name the
+    fetch source."""
+    entries = {}
+    for target, heads in zip(urls or [remote], befores):
+        now = remote_heads(root, target) if heads is not None else None
+        for e in push_changes(root, remote, heads, now, b_refs, a_refs, sent, {} if urls else taken_in):
+            if urls:
+                e["urls"] = urls
+                if taken_in.get(e["branch"], e["before"]) != e["before"]:
+                    e["fetched"] = taken_in[e["branch"]]
+            entries.setdefault(e["branch"], e)
+    return list(entries.values())
 
 
 class GitCall(NamedTuple):
