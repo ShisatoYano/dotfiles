@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Write|Edit|Bash, and Monitor through Bash) that
 blocks a write outside every git working tree and the scratchpad root
-/tmp/claude-<uid>/. It is wired from a subagent definition's frontmatter, so
-it runs only inside that subagent.
+/tmp/claude-<uid>/, and a write directly into a scratchpad folder under that
+root. It is wired from subagent definitions' frontmatter (worker, reviewer),
+so it runs only inside those subagents.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
 Root cause this guards against: a worker overwrote
 ~/.local/state/claude-code/token-eff/report.md, a file outside the work it was
-given.
+given. Also, workers and reviewers wrote into the scratchpad folder itself
+instead of the temporary directory under it that they were given.
 
 Judged: the file_path of Write and Edit, and in a Bash or Monitor command the
 targets of output redirections, tee's files and the destination of cp and mv
@@ -18,14 +20,18 @@ run it (shell_commands.runnable_words). Symlinks and .. are resolved first
 path under the scratchpad root, a path with a folder holding .git above it
 (.git's own contents included: a commit message file goes there), and the
 pseudo devices such as /dev/null. A relative path is read from the hook
-input's cwd.
+input's cwd. Under the scratchpad root, blocked: a target whose parent folder
+is named scratchpad and that is not an existing directory, and an existing
+directory named scratchpad as the target (cp or mv into it), even inside a
+working tree. Its subdirectories and .git are allowed.
 
 Known limits, which pass: a path bash expands ($VAR, globs, braces), a
 relative path in a command that changes directory, mv's source (only where mv
 writes is judged), writes by other commands (sed -i, dd, python -c, a
 script), a heredoc no shell reads, and any write inside a working tree, asked
-for or not. One known false block: a ">" comparison in $(( )) or [[ ]] reads
-as a redirection, so it stops outside a working tree.
+for or not. Known false blocks: a ">" comparison in $(( )) or [[ ]] reads as a
+redirection, so it stops outside a working tree; and cp -r of a directory to a
+new name directly in a scratchpad stops, though it makes a subdirectory.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). As in block-worker-git-init-outside.py, running
@@ -41,6 +47,12 @@ BLOCK_GUIDANCE = (
     "git の作業ツリーとスクラッチパッド ({root}/) の外への書き込みは止めています。 (matched: {path})\n"
     "そこへは書かず、ほかの方法でも書き換えずに、「状態: 相談」で呼び出し元に返してください。"
     "一時ファイルなら、渡された一時ディレクトリの下に作ってください。"
+)
+
+SCRATCHPAD_GUIDANCE = (
+    "スクラッチパッド直下への書き込みは止めています。 (matched: {path})\n"
+    "渡された一時ディレクトリの下に書いてください。"
+    "渡されていなければ、ほかの方法でも直下に書かずに、「状態: 相談」で呼び出し元に返してください。"
 )
 
 UNPARSED_GUIDANCE = (
@@ -85,7 +97,11 @@ def outside(target: str, base: str | None) -> str | None:
         return None
     real = os.path.realpath(path)
     root = scratch_root()
-    if real == root or real.startswith(root + "/") or in_working_tree(real):
+    if real.startswith(root + "/"):
+        # cp and mv write inside an existing directory; anything else lands in the parent.
+        into = real if os.path.isdir(real) else os.path.dirname(real)
+        return real if os.path.basename(into) == "scratchpad" else None
+    if real == root or in_working_tree(real):
         return None
     return real
 
@@ -188,7 +204,10 @@ def main() -> int:
         for target, base in targets:
             path = outside(target, base)
             if path:
-                print(BLOCK_GUIDANCE.format(root=scratch_root(), path=path), file=sys.stderr)
+                root = scratch_root()
+                # Under the root, outside() stops only writes directly into a scratchpad.
+                guidance = SCRATCHPAD_GUIDANCE if path.startswith(root + "/") else BLOCK_GUIDANCE
+                print(guidance.format(root=root, path=path), file=sys.stderr)
                 return 2
         return 0
     except Exception as e:
