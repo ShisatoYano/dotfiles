@@ -97,9 +97,8 @@ def push_urls(cwd: str, remote: str) -> list[str]:
     return remote_urls(cwd, remote)[1]
 
 
-def push_destinations(root: str, remote: str) -> list[str] | None:
-    """The URLs a push to remote writes when they are not the one a fetch reads; None when they are."""
-    fetch, push = remote_urls(root, remote)
+def push_destinations(fetch: str, push: list[str]) -> list[str] | None:
+    """remote_urls()' push URLs when they are not the one a fetch reads; None when they are."""
     return None if push == [fetch] else push
 
 
@@ -287,18 +286,22 @@ def push_changes(
 
 def destination_changes(
     root: str, remote: str, urls: list[str] | None, befores: list[dict | None], b_refs: dict, a_refs: dict,
-    sent: dict[str, str] | None, taken_in: dict[str, str],
+    sent: dict[str, str] | None, taken_in: dict[str, str], moved: bool,
 ) -> list[dict]:
-    """push_changes() over each place the call pushed to: urls is push_destinations(), befores their
-    remote_heads() before the call. With urls, tracking refs don't tell what the destination held, so
-    taken_in is not what a push replaced; a differing one is only noted, as urls may still name the
-    fetch source."""
+    """push_changes() over each URL in urls, push_destinations() before the call. moved: the call changed
+    where a push goes, so what it replaced is unknown. The entries go to a file kept for good: no URL in them."""
+    places = list(zip(urls or [remote], befores))
+    if moved:
+        places.append((remote, None))  # the reflog tells a push the old place doesn't show
     entries = {}
-    for target, heads in zip(urls or [remote], befores):
+    for target, heads in places:
         now = remote_heads(root, target) if heads is not None else None
-        for e in push_changes(root, remote, heads, now, b_refs, a_refs, sent, {} if urls else taken_in):
-            if urls:
-                e["urls"] = urls
+        for e in push_changes(root, remote, heads, now, b_refs, a_refs, sent, {} if urls or moved else taken_in):
+            if moved:
+                e["moved"] = True
+            elif urls:
+                e["destinations"] = len(urls)
+                # Only noted: a destination spelled differently may still be the fetch source.
                 if taken_in.get(e["branch"], e["before"]) != e["before"]:
                     e["fetched"] = taken_in[e["branch"]]
             entries.setdefault(e["branch"], e)

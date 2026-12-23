@@ -227,8 +227,9 @@ def pre(data: dict) -> None:
         root = state.repo_root(d)
         if root in snaps:
             remote = remote or state.push_remote(root, snaps[root]["branch"])
-            urls = state.push_destinations(root, remote)
-            destinations.setdefault(root, {})[remote] = urls
+            pair = state.remote_urls(root, remote)
+            destinations.setdefault(root, {})[remote] = pair
+            urls = state.push_destinations(*pair)
             remotes.setdefault(root, {})[remote] = [
                 state.remote_heads(root, t) if urls is None or state.reads_as_written(root, t) else None for t in urls or [remote]
             ]
@@ -271,13 +272,15 @@ def post(data: dict) -> None:
             root, before, after, pending.get("creates_branch", True), switches, pending.get("adds_worktree", True)
         )
         for remote, heads in pending["remotes"].get(root, {}).items():
-            urls = pending.get("destinations", {}).get(root, {}).get(remote)
+            pair = pending.get("destinations", {}).get(root, {}).get(remote)
+            urls = state.push_destinations(*pair) if pair else None
+            moved = bool(pair) and state.push_urls(root, remote) != pair[1]
             befores = heads if isinstance(heads, list) else [heads]  # a pending file an older pre hook wrote
             logs = pending.get("reflogs") or pending.get("push_logs")
             sent, taken_in = state.pushed_since(remote, logs[root][remote], state.reflog(root, remote)) if logs else (None, {})
             if "reflogs" not in pending:  # push_logs holds pushes only, so every earlier fetch would look new
                 taken_in = {}
-            entries += state.destination_changes(root, remote, urls, befores, before["refs"], after["refs"], sent, taken_in)
+            entries += state.destination_changes(root, remote, urls, befores, before["refs"], after["refs"], sent, taken_in, moved)
     if pending["opens_pr"]:
         output = json.dumps([data.get("tool_response"), data.get("error")])
         repo = next(iter(pending["snapshots"]), None)

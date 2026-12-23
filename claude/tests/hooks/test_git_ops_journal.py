@@ -596,6 +596,43 @@ class GitOpsJournalTest(JournalCase):
         self.assertEqual(git(mirror, "rev-parse", "main"), git(self.repo, "rev-parse", "HEAD"))
         self.assert_no_push_command(self.report())
 
+    def test_no_command_when_the_call_changes_where_the_push_goes(self):
+        for change in ("set the push URL", "unset the push URL", "set the URL"):
+            with self.subTest(change=change):
+                self.tearDown()
+                self.setUp()
+                if change == "unset the push URL":
+                    self.push_elsewhere()
+                    self.colleague_pushes()
+                    git(self.repo, "pull", "-q", "origin", "main")
+                    command = "git config --unset remote.origin.pushurl"
+                elif change == "set the push URL":
+                    command = f"git remote set-url --push origin {shlex.quote(self.bare_clone('mirror.git'))}"
+                else:
+                    command = f"git remote set-url origin {shlex.quote(self.bare_clone('mirror.git'))}"
+                r = self.run_bash_between_hooks(f"{command} && git commit -qm two --allow-empty && git push -q origin main")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("push先の設定が変わり", self.assert_no_push_command(self.report()))
+
+    def test_no_command_when_the_push_destination_changes_before_the_report(self):
+        self.push_elsewhere()
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main")
+        git(self.repo, "config", "--unset", "remote.origin.pushurl")
+        self.assertIn("push先の設定が変わった", self.assert_no_push_command(self.report()))
+
+    def test_push_url_is_not_kept_in_the_journal(self):
+        mirror = self.bare_clone("secret-token.git")
+        git(self.repo, "config", "remote.origin.pushurl", mirror)
+        before = git(mirror, "rev-parse", "main")
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main")
+        self.assertTrue(self.journal())
+        self.assertNotIn("secret-token", json.dumps(self.journal()))
+        report = self.report()
+        self.assertNotIn("secret-token", report)
+        r = self.run_bash_between_hooks(self.undo_command(report, "push"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(git(mirror, "rev-parse", "main"), before)
+
     def test_undo_commands_are_unchanged_after_a_finished_rebase_and_with_the_commit_at_hand(self):
         git(self.repo, "branch", "other")
         before = git(self.repo, "rev-parse", "HEAD")
