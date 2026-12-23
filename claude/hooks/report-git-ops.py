@@ -57,7 +57,7 @@ def return_command(repo: str | None, detached: bool, branch: str | None, head: s
     to_branch, to_head = rebase
     there = to_branch == branch and (branch is not None or to_head == head)
     abort = f"{g} rebase --abort"
-    return abort if there else f"{abort} && {switch}", "(解消途中の競合は破棄されます)"
+    return abort if there else f"{abort} && {switch}", "(rebase 停止後の競合の解消と commit、追跡ファイルの未コミットの変更(add した新規ファイルを含む)は破棄されます)"
 
 
 def describe(e: dict) -> str:
@@ -116,6 +116,8 @@ def status_lines(entries: list[dict], start: dict) -> list[str]:
         first = start.get(repo, {})
         if now == first.get("branch") and (now or state.git(repo, "rev-parse", "HEAD") == first.get("head")):
             lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時と同じ)")
+        elif first.get("branch") is None and state.stopped_rebase(repo):
+            lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は detached。rebase が停止中です。セッション前から続くものなら abort しないでください)")
         else:
             undo, note = return_command(repo, not now, first.get("branch"), first.get("head"))
             lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は {first.get('branch') or 'detached'}。戻すなら `{undo}`{note})")
