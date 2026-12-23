@@ -36,6 +36,11 @@ NO_BRANCH_COMMANDS = {
     "reflog", "repack", "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "shortlog",
     "show", "show-ref", "sparse-checkout", "status", "tag", "version",
 }
+# git commands that leave a worktree on the branch it was on (a rebase pull stopped on a conflict aside,
+# which detaches HEAD until it is finished or aborted); branch, stash and submodule depend on their words
+NO_SWITCH_COMMANDS = NO_BRANCH_COMMANDS | {"fetch", "pull", "push", "remote", "worktree"}
+# git commands that add or move no worktree
+NO_WORKTREE_COMMANDS = NO_BRANCH_COMMANDS | {"branch", "checkout", "fetch", "pull", "push", "remote", "stash", "switch"}
 # git branch options under which it lists, deletes or sets upstream and creates nothing, whatever else is
 # given (not -a, -r or -v: `git branch -v x` creates x)
 BRANCH_NO_CREATE_OPTS = {
@@ -54,6 +59,8 @@ class Scan(NamedTuple):
     opens_pr: bool
     runs_git: bool
     creates_branch: bool
+    switches: bool
+    adds_worktree: bool
 
 
 def push_remote_arg(args: list[str]) -> str | None:
@@ -89,18 +96,27 @@ def rebase_runs_commands(args: list[str]) -> bool:
     return False
 
 
+def bash_decides(args: list[str]) -> bool:
+    """Whether bash, not the text, decides some of the words."""
+    return any(ch in a for a in args for ch in "$`*?[{\\")
+
+
+def first_name(args: list[str]) -> str | None:
+    return next((a for a in args if not a.startswith("-")), None)
+
+
 def creates_branch(sub: str, args: list[str], where: str) -> bool:
     """Whether `git <sub> <args>` run in where may create a local branch, not a parallel session's meanwhile.
     A branch another program in the same call creates (a script, python) is not seen."""
-    if any(ch in a for a in args for ch in "$`*?[{\\"):
-        return True  # bash decides the words, not the text
+    if bash_decides(args):
+        return True
     if sub == "branch":
         names = [a for a in args if not a.startswith("-")]
         return bool(names) and not any(a.split("=", 1)[0] in BRANCH_NO_CREATE_OPTS for a in args)
     if sub == "worktree":
-        return next((a for a in args if not a.startswith("-")), None) == "add"
+        return first_name(args) == "add"
     if sub == "stash":
-        return next((a for a in args if not a.startswith("-")), None) == "branch"
+        return first_name(args) == "branch"
     if sub in ("bisect", "submodule"):  # bisect run and submodule foreach run any command
         return any(a in ("run", "foreach") for a in args)
     if sub == "remote":  # a fetch, whose configured refspec may write local branches
@@ -113,11 +129,45 @@ def creates_branch(sub: str, args: list[str], where: str) -> bool:
     return sub not in NO_BRANCH_COMMANDS
 
 
+def may_switch(sub: str, args: list[str]) -> bool:
+    """Whether `git <sub> <args>` may change the branch a worktree is on, as creates_branch() reads it."""
+    if sub in NO_SWITCH_COMMANDS:
+        return False
+    if sub in ("branch", "stash", "submodule") and bash_decides(args):
+        return True
+    if sub == "branch":  # -m renames, perhaps the current branch; git takes --move by --mo or longer
+        return any(
+            "--move".startswith(a) and len(a) >= 4 if a.startswith("--") else a.startswith("-") and ("m" in a or "M" in a)
+            for a in args
+        )
+    if sub == "stash":
+        return first_name(args) == "branch"
+    if sub == "submodule":
+        return "foreach" in args
+    return True
+
+
+def may_add_worktree(sub: str, args: list[str]) -> bool:
+    """Whether `git <sub> <args>` may add or move a worktree."""
+    if sub in NO_WORKTREE_COMMANDS:
+        return False
+    if sub in ("bisect", "rebase", "submodule", "worktree") and bash_decides(args):
+        return True
+    if sub == "worktree":
+        return first_name(args) in ("add", "move", "repair")
+    if sub in ("bisect", "submodule"):
+        return any(a in ("run", "foreach") for a in args)
+    if sub == "rebase":
+        return rebase_runs_commands(args)
+    return True
+
+
 def scan_command(command: str, cwd: str) -> Scan:
     import shell_commands
 
     shell_commands.start_clock()
-    dirs, pushes, opens_pr, runs_git, creates = [cwd], [], False, False, False
+    dirs, pushes, opens_pr, runs_git = [cwd], [], False, False
+    creates = switches = adds_worktree = False
     for tokens in shell_commands.runnable_commands(command):
         name = os.path.basename(tokens[0]) if tokens else ""
         if name not in ("git", "gh"):
@@ -126,7 +176,8 @@ def scan_command(command: str, cwd: str) -> Scan:
         if name == "gh":
             pr_create = shell_commands.is_pr_create(tokens)
             opens_pr = opens_pr or pr_create
-            creates = creates or not pr_create  # gh pr checkout and gh aliases may
+            if not pr_create:  # gh pr checkout and gh aliases may
+                creates = switches = adds_worktree = True
             continue
         parsed = state.git_subcommand(tokens, cwd)
         if not parsed:
@@ -134,9 +185,11 @@ def scan_command(command: str, cwd: str) -> Scan:
         sub, args, where = parsed
         dirs.append(where)
         creates = creates or creates_branch(sub, args, where)
+        switches = switches or may_switch(sub, args)
+        adds_worktree = adds_worktree or may_add_worktree(sub, args)
         if sub == "push":
             pushes.append((where, push_remote_arg(args)))
-    return Scan(dirs, pushes, opens_pr, runs_git, creates)
+    return Scan(dirs, pushes, opens_pr, runs_git, creates, switches, adds_worktree)
 
 
 def pre(data: dict) -> None:
@@ -154,12 +207,13 @@ def pre(data: dict) -> None:
         root = state.repo_root(d)
         if root and root not in snaps:
             snaps[root] = state.snapshot(root)
-    remotes = {}
+    remotes, push_logs = {}, {}
     for d, remote in scan.pushes:
         root = state.repo_root(d)
         if root in snaps:
             remote = remote or state.push_remote(root, snaps[root]["branch"])
             remotes.setdefault(root, {})[remote] = state.remote_heads(root, remote)
+            push_logs.setdefault(root, {})[remote] = state.push_log(root, remote)
     meta = state.load_json(state.meta_path(session), {})
     start = meta.setdefault("start", {})
     for root, snap in snaps.items():
@@ -167,7 +221,10 @@ def pre(data: dict) -> None:
     state.save_json(state.meta_path(session), meta)
     state.save_json(
         state.pending_path(session, tool_use_id),
-        {"command": command, "opens_pr": scan.opens_pr, "creates_branch": scan.creates_branch, "snapshots": snaps, "remotes": remotes},
+        {
+            "command": command, "opens_pr": scan.opens_pr, "creates_branch": scan.creates_branch, "switches": scan.switches,
+            "adds_worktree": scan.adds_worktree, "snapshots": snaps, "remotes": remotes, "push_logs": push_logs,
+        },
     )
 
 
@@ -185,10 +242,11 @@ def post(data: dict) -> None:
         if not os.path.isdir(root):
             continue
         after = state.snapshot(root)
-        entries += state.local_changes(root, before, after, pending.get("creates_branch", True))
+        entries += state.local_changes(root, before, after, pending["creates_branch"], pending["switches"], pending["adds_worktree"])
         for remote, heads in pending["remotes"].get(root, {}).items():
             now = state.remote_heads(root, remote) if heads is not None else None
-            entries += state.push_changes(root, remote, heads, now, before["refs"], after["refs"])
+            sent = state.pushed_since(remote, pending["push_logs"][root][remote], state.push_log(root, remote))
+            entries += state.push_changes(root, remote, heads, now, before["refs"], after["refs"], sent)
     if pending["opens_pr"]:
         output = json.dumps([data.get("tool_response"), data.get("error")])
         repo = next(iter(pending["snapshots"]), None)
