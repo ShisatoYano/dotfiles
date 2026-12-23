@@ -3,9 +3,11 @@ hooks that allow git operations without a prompt.
 
 Changes are diffed from repository snapshots taken before and after a Bash
 call, not parsed from the command, so a failed push or a refused switch leaves
-no entry. The command only decides whether a new branch may be the call's own:
-branches are shared by every worktree, so a parallel session's show up too.
+no entry. A parallel session's changes show up too, so a push is told by the
+tracking refs and their reflogs, and the command decides whether a new branch,
+a switch or a new worktree may be the call's own.
 """
+import collections
 import json
 import os
 import re
@@ -127,14 +129,53 @@ def is_local_commit(root: str, sha: str) -> bool:
     return git(root, "cat-file", "-e", f"{sha}^{{commit}}") is not None
 
 
-def local_changes(root: str, before: dict, after: dict, creates_branch: bool = True) -> list[dict]:
+def is_rebasing(root: str) -> bool:
+    paths = (git(root, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge", "--git-path", "rebase-apply") or "").splitlines()
+    return any(os.path.isdir(p) for p in paths)
+
+
+def logs_no_push(root: str, ref: str) -> bool:
+    """Whether a push would leave no reflog line on ref: logging is off and ref has no reflog to go on with."""
+    return git(root, "config", "--type=bool", "--get", "core.logAllRefUpdates") == "false" and git(root, "reflog", "exists", ref) is None
+
+
+def push_log(root: str, remote: str) -> list[str] | None:
+    """The reflog lines a push wrote on remote's tracking refs, newest first for each ref; None when git
+    couldn't tell, as old pushes would look new against an empty log."""
+    out = git(root, "log", "-g", "--date=unix", "--format=%gD%x09%H%x09%gs", f"--remotes={remote}")
+    if out is None:
+        return None
+    return [line for line in out.splitlines() if line.partition("\t")[2].partition("\t")[2].startswith("update by push")]
+
+
+def pushed_since(remote: str, before: list[str] | None, after: list[str] | None) -> dict[str, str]:
+    """Each branch pushed between two push_log() of remote, with the commit the last of those pushes sent."""
+    if before is None or after is None:
+        return {}
+    old = collections.Counter(before)
+    prefix = f"refs/remotes/{remote}/"
+    sent = {}
+    for line in after:
+        if old[line]:
+            old[line] -= 1
+            continue
+        selector, sha, _ = line.split("\t", 2)
+        ref = selector.rsplit("@{", 1)[0]
+        if ref.startswith(prefix):
+            sent.setdefault(ref[len(prefix) :], sha)
+    return sent
+
+
+def local_changes(
+    root: str, before: dict, after: dict, creates_branch: bool = True, switches: bool = True, adds_worktree: bool = True
+) -> list[dict]:
     """Worktrees, branches and switches, in the order their undo commands must run.
 
-    creates_branch: whether the command may create a branch. Branches are shared by every worktree,
-    so without it a new branch is taken for another session's, not this call's."""
+    creates_branch, switches, adds_worktree: whether the command may do each. Without it, a new branch,
+    a changed HEAD or a new worktree is taken for another session's, not this call's."""
     entries = []
     for path in after["worktrees"]:
-        if path not in before["worktrees"]:
+        if adds_worktree and path not in before["worktrees"]:
             entries.append({"op": "worktree_add", "path": path})
     b_refs, a_refs = before["refs"], after["refs"]
     created = set()
@@ -146,28 +187,46 @@ def local_changes(root: str, before: dict, after: dict, creates_branch: bool = T
                 "op": "create_branch", "branch": name, "head": sha, "checked_out": after["branch"] == name,
                 "from_branch": before["branch"], "from_head": before["head"],
             })
-    if after["branch"] != before["branch"] and after["branch"] not in created:
+    if switches and after["branch"] != before["branch"] and after["branch"] not in created:
         entries.append({"op": "switch", "from": before["branch"], "to": after["branch"], "from_head": before["head"]})
     for e in entries:
         e["repo"] = root
     return entries
 
 
-def push_changes(root: str, remote: str, before: dict | None, after: dict | None, b_refs: dict, a_refs: dict) -> list[dict]:
-    """Branches the remote moved to a commit we have; someone else's push in the meantime isn't local."""
+def push_changes(
+    root: str, remote: str, before: dict | None, after: dict | None, b_refs: dict, a_refs: dict, sent: dict[str, str] | None
+) -> list[dict]:
+    """The call's pushes: those sent, pushed_since() of the call, and branches the remote moved without a
+    reflog line, to a tracking ref that already held that commit or, with no tracking ref, to a commit we
+    have. sent is None when the pre hook took no push_log()."""
+    prefix = f"refs/remotes/{remote}/"
     entries = []
     if before is not None and after is not None:
+        for branch, sha in (sent or {}).items():
+            if before.get(branch) != sha:
+                entries.append({"op": "push", "remote": remote, "branch": branch, "before": before.get(branch), "after": sha, "verified": True})
         for branch, sha in after.items():
-            if before.get(branch) != sha and is_local_commit(root, sha):
+            if branch in (sent or {}) or before.get(branch) == sha:
+                continue
+            ref = prefix + branch
+            tracked = a_refs.get(ref)
+            if sent is None or logs_no_push(root, ref):
+                ours = is_local_commit(root, sha)
+            else:  # a tracking ref that changed without a push's line was fetched
+                ours = b_refs.get(ref) == tracked and (sha == tracked if tracked else is_local_commit(root, sha))
+            if ours:
                 entries.append({"op": "push", "remote": remote, "branch": branch, "before": before.get(branch), "after": sha, "verified": True})
     else:
-        # The remote couldn't be asked; a reflog line written by push still tells pushes from fetches.
-        prefix = f"refs/remotes/{remote}/"
-        for ref, sha in a_refs.items():
-            if ref.startswith(prefix) and b_refs.get(ref) != sha:
-                last = git(root, "reflog", "show", "-1", "--format=%gs", ref) or ""
-                if last.startswith("update by push"):
-                    entries.append({"op": "push", "remote": remote, "branch": ref[len(prefix) :], "before": b_refs.get(ref), "after": sha, "verified": False})
+        # The remote couldn't be asked; the reflog still tells pushes from fetches.
+        if sent is None:
+            sent = {
+                ref[len(prefix) :]: sha for ref, sha in a_refs.items()
+                if ref.startswith(prefix) and (git(root, "reflog", "show", "-1", "--format=%gs", ref) or "").startswith("update by push")
+            }
+        for branch, sha in sent.items():
+            if b_refs.get(prefix + branch) != sha:
+                entries.append({"op": "push", "remote": remote, "branch": branch, "before": b_refs.get(prefix + branch), "after": sha, "verified": False})
     for e in entries:
         e["repo"] = root
     return entries
