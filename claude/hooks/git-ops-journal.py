@@ -14,6 +14,8 @@ report-git-ops.py shows them to the user at the end of the turn.
 Also runs on PostToolUseFailure: a failed call may still have changed git.
 Never prints a decision and always exits 0, so journaling never changes
 whether a call runs.
+
+A call made from a temporary directory is not journaled (temp_dirs.py).
 """
 import json
 import os
@@ -22,6 +24,7 @@ import time
 from typing import NamedTuple
 
 import git_ops_state as state
+import temp_dirs
 
 
 # git push options that take the next word as their value
@@ -207,7 +210,7 @@ def scan_command(command: str, cwd: str) -> Scan:
 def pre(data: dict) -> None:
     session, tool_use_id = data.get("session_id"), data.get("tool_use_id")
     command = data.get("tool_input", {}).get("command", "")
-    if not (session and tool_use_id and command):
+    if not (session and tool_use_id and command) or temp_dirs.is_temp_trial(data.get("cwd"), state.STATE_DIR):
         return
     cwd = data.get("cwd") or os.getcwd()
     scan = scan_command(command, cwd)
@@ -241,6 +244,8 @@ def pre(data: dict) -> None:
 
 
 def post(data: dict) -> None:
+    # Why: no temp_dirs check. pre() already judged the cwd the call started in, and the cwd here follows a cd
+    # inside the command, which would drop the entry of `git switch x && cd /tmp`.
     session, tool_use_id = data.get("session_id"), data.get("tool_use_id")
     if not (session and tool_use_id):
         return
