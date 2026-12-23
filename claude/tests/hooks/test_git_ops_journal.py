@@ -64,6 +64,16 @@ class JournalCase(unittest.TestCase):
     def stop(self) -> subprocess.CompletedProcess:
         return run_hook_process(REPORT, {"session_id": SESSION}, self.home)
 
+    def report(self) -> str:
+        """What a stop shows the user, "" for nothing; it never blocks the stop or talks to the model."""
+        r = self.stop()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        if not r.stdout:
+            return ""
+        shown = json.loads(r.stdout)
+        self.assertEqual(list(shown), ["systemMessage"])
+        return shown["systemMessage"]
+
     def undo_command(self, report: str, op: str) -> str:
         line = next(l for l in report.splitlines() if l.startswith(f"- {op}"))
         m = re.search(r"取り消し: `([^`]*)`", line)
@@ -93,14 +103,14 @@ class GitOpsJournalTest(JournalCase):
         [entry] = [e for e in self.journal() if e["op"] == "push"]
         self.assertEqual(entry["before"], before)
 
-        report = self.stop().stderr
+        report = self.report()
         self.run_bash_between_hooks(self.undo_command(report, "push"))
         self.assertEqual(self.remote_sha("main"), before)
 
     def test_undo_deletes_new_remote_branch(self):
         self.run_bash_between_hooks("git switch -qc feat/x && git push -q -u origin feat/x")
         self.assertTrue(self.remote_sha("feat/x"))
-        report = self.stop().stderr
+        report = self.report()
         self.assertIn("--delete feat/x", report)
         self.run_bash_between_hooks(self.undo_command(report, "push"))
         self.assertEqual(self.remote_sha("feat/x"), "")
@@ -114,7 +124,7 @@ class GitOpsJournalTest(JournalCase):
     def test_undo_after_pull_and_push_keeps_colleague_commit(self):
         theirs = self.colleague_pushes()
         self.run_bash_between_hooks("echo y > f2 && git add f2 && git commit -qm two && git pull -q --rebase origin main && git push -q origin main")
-        self.run_bash_between_hooks(self.undo_command(self.stop().stderr, "push"))
+        self.run_bash_between_hooks(self.undo_command(self.report(), "push"))
         self.assertEqual(self.remote_sha("main"), theirs)
 
     def test_stash_push_with_pull_is_not_a_push(self):
@@ -128,7 +138,7 @@ class GitOpsJournalTest(JournalCase):
     def test_unfetched_remote_branch_is_not_new(self):
         theirs = self.colleague_pushes("feat")
         self.run_bash_between_hooks("git switch -qc feat && git pull -q origin feat && echo a > a && git add a && git commit -qm a && git push -q origin feat")
-        report = self.stop().stderr
+        report = self.report()
         self.assertNotIn("--delete", report)
         self.run_bash_between_hooks(self.undo_command(report, "push"))
         self.assertEqual(self.remote_sha("feat"), theirs)
@@ -144,7 +154,7 @@ class GitOpsJournalTest(JournalCase):
     def test_create_branch_reports_start_branch(self):
         self.run_bash_between_hooks("git switch -qc feat/z")
         self.assertEqual([e["op"] for e in self.journal()], ["create_branch"])
-        report = self.stop().stderr
+        report = self.report()
         self.assertIn("セッション開始時は main", report)
         self.assertIn(f"git -C '{os.path.realpath(self.repo)}' switch main", report)
 
@@ -316,29 +326,51 @@ class GitOpsJournalTest(JournalCase):
                 self.run_bash_between_hooks(command, meanwhile=lambda: git(other, "switch", "-qc", theirs))
                 self.assertTrue(branch_exists(self.repo, theirs))
                 self.assertNotIn(theirs, [e.get("branch") for e in self.journal()])
-        self.assertNotIn("theirs", self.stop().stderr)
+        self.assertNotIn("theirs", self.report())
 
     def test_detached_start_returns_by_sha(self):
         head = git(self.repo, "rev-parse", "HEAD")
         git(self.repo, "switch", "-q", "--detach")
         self.run_bash_between_hooks("git switch -qc feat/d")
-        self.assertIn(f"switch --detach {head}", self.stop().stderr)
+        self.assertIn(f"switch --detach {head}", self.report())
 
     def test_switches_in_a_turn_report_as_one_line(self):
         git(self.repo, "branch", "other")
         self.run_bash_between_hooks("git switch -q other")
         self.run_bash_between_hooks("git switch -q main")
         self.run_bash_between_hooks("git switch -q other")
-        report = self.stop().stderr
+        report = self.report()
         self.assertEqual(report.count("- 切替"), 1)
         self.assertIn("切替(3回) main → other", report)
 
+    def test_report_is_shown_with_the_undo_and_the_current_state(self):
+        self.run_bash_between_hooks("git switch -qc feat/m")
+        report = self.report()
+        repo = os.path.realpath(self.repo)
+        quoted = shlex.quote(repo)
+        self.assertIn(f"[{repo}]\n- ブランチ作成 feat/m", report)
+        self.assertIn(f"取り消し: `git -C {quoted} switch main && git -C {quoted} branch -D feat/m`", report)
+        self.assertIn(f"今の状態:\n- {repo}: 今のブランチ feat/m(セッション開始時は main。", report)
+
     def test_each_change_reported_once(self):
+        self.assertEqual(self.report(), "")
         self.run_bash_between_hooks("git switch -qc feat/w")
-        self.assertEqual(self.stop().returncode, 2)
-        self.assertEqual(self.stop().returncode, 0)
+        self.assertIn("feat/w", self.report())
+        self.assertEqual(self.report(), "")
         self.run_bash_between_hooks("git status")
-        self.assertEqual(self.stop().returncode, 0)
+        self.assertEqual(self.report(), "")
+
+    def test_report_that_fails_shows_nothing_and_stays_unreported(self):
+        self.run_bash_between_hooks("git switch -qc feat/e")
+        path = os.path.join(self.home, ".local/state/claude-code/git-ops", f"{SESSION}.jsonl")
+        with open(path) as f:
+            good = f.read()
+        with open(path, "w") as f:
+            f.write(good + '{"op": "push"}\n')  # no remote or branch, so describing it raises
+        self.assertEqual(self.report(), "")
+        with open(path, "w") as f:
+            f.write(good)
+        self.assertIn("feat/e", self.report())
 
     def test_every_pr_create_form_is_reported_from_outside_a_repo_too(self):
         bindir = os.path.join(self.home, "bin")
@@ -350,13 +382,13 @@ class GitOpsJournalTest(JournalCase):
         os.makedirs(outside)
         self.run_bash_between_hooks("git switch -qc feat/pr")
         self.run_bash_between_hooks(f"PATH={bindir}:$PATH; gh pr create --fill", cwd=outside)
-        report = self.stop().stderr
+        report = self.report()
         self.assertIn("ブランチ作成 feat/pr", report)
         self.assertIn("gh pr close https://github.com/o/r/pull/7", report)
         for form in ("gh pr new --fill", "gh -R o/r pr create --fill", "gh --repo o/r pr new --fill"):
             with self.subTest(form=form):
                 self.run_bash_between_hooks(f"PATH={bindir}:$PATH; {form}")
-                self.assertIn("gh pr close https://github.com/o/r/pull/7", self.stop().stderr)
+                self.assertIn("gh pr close https://github.com/o/r/pull/7", self.report())
 
     def test_fails_open(self):
         for args in (["pre"], ["post"], ["bogus"]):

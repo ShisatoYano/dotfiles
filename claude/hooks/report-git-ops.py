@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Stop hook that makes Claude report the git changes git-ops-journal.py
-journaled since the last report, each with the command that undoes it, and
-checks them against each repository's current branch and remote-tracking refs.
+"""Stop hook that shows the user the git changes git-ops-journal.py journaled
+since the last report, each with the command that undoes it, and the branch
+each repository is on now against the one it was on at the session's start.
 
 Principles: 原則4「人間をボトルネックにさせない」
 
@@ -11,9 +11,9 @@ a push of the wrong commits or a repository left on another branch would go
 unnoticed. Reporting at the end of every turn that changed something keeps
 each change in front of the user while it is still cheap to undo.
 
-The reported count is saved before blocking so the re-run Stop hook can't
-loop; the report is built first, so an error leaves the entries unreported. Exit 2 blocks the stop and feeds stderr back to the model (Claude Code
-Stop hook contract). Any unexpected error fails open (exit 0).
+A systemMessage, not a block: having the model repeat the list buried its
+completion report. Built before the count is saved, so an error leaves the
+entries unreported; any error fails open (exit 0, no output).
 """
 import json
 import os
@@ -22,10 +22,9 @@ import sys
 
 import git_ops_state as state
 
-GUIDANCE = (
-    "このターンに次の git 操作を行いました。最後の報告に、この一覧(取り消し方を含む)と「今の状態」をそのまま載せてください。\n"
-    "取り消すかどうかはユーザーが決めます。force push・リモートブランチの削除はhookで止まるので、"
-    "ユーザーに `!<コマンド>` で実行してもらいます。\n\n"
+MESSAGE = (
+    "このターンの git 操作と取り消し方です。取り消すかはユーザーが決めます。"
+    "force push・リモートブランチの削除はhookで止まるので、`!<コマンド>` で実行してください。\n\n"
     "{entries}\n\n今の状態:\n{status}"
 )
 
@@ -121,8 +120,8 @@ def main() -> int:
         state.save_json(state.meta_path(session), meta)
     except Exception:
         return 0
-    print(GUIDANCE.format(entries=entries, status=status), file=sys.stderr)
-    return 2
+    print(json.dumps({"systemMessage": MESSAGE.format(entries=entries, status=status)}))
+    return 0
 
 
 if __name__ == "__main__":
