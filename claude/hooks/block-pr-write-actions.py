@@ -18,8 +18,9 @@ start and length of the body, and the inline comments' path:line, read from
 the --input JSON or the body/event fields (-F body=@file read from the file,
 relative paths from the hook input's cwd). When that can't be read (no such
 file, broken JSON, an expansion in a field or path, stdin, inline comments
-given as fields, not a regular file (a pipe, /dev/stdin), a wrapper that
-changes gh's directory such as env -C, or no argument check) the POST is blocked instead.
+given as fields, not a regular file (a pipe, /dev/stdin), gh not at a command
+position or behind a wrapper that changes its directory (env -C, sudo -i, ssh host gh,
+docker exec -w), or no argument check) the POST is blocked instead.
 Every other write through gh api to a pull request or issue (API merge,
 dismiss, edit, close, ...) and every GraphQL mutation (resolve thread, ...)
 is blocked and stays with the user; this hook makes that boundary a hard
@@ -230,7 +231,7 @@ GH_ACTIONS = {"merge", "review", "comment", "alias"}
 class Run:
     searchers_trusted = True  # false when the command may make a search tool's name run something else
     searched = False  # the search exception was applied somewhere
-    cwd = ""  # the hook input's cwd: where gh runs unless a wrapper moves it
+    cwd = ""  # the hook input's cwd: where gh runs when it is at a command position with no directory-changing wrapper
     post_preview = None
     unreadable_reason = ""
 
@@ -341,7 +342,7 @@ def judge_api(args: list[Word], start: int, injects: bool, alone: bool,
         if method == "POST" and ALLOWED_ENDPOINT.fullmatch(path):
             if alone:
                 if moved():
-                    Run.unreadable_reason = "a wrapper changes the working directory gh runs in"
+                    Run.unreadable_reason = "gh may run in another directory (not at a command position, or behind a wrapper that changes it)"
                     return BLOCK, f"content can't be read: {Run.unreadable_reason}"
                 try:
                     Run.post_preview = describe_post(path, flags)
@@ -569,7 +570,8 @@ def judge_command(argv: list[Word], alone: bool) -> tuple[int, str]:
         (k for k, w in enumerate(argv) if not (ASSIGNMENT.match(w.value) or w.value in RESERVED)),
         n,
     )
-    runs = set(command_positions(argv, name))
+    positions = command_positions(argv, name)
+    runs = set(positions)
     if any(not argv[k].unsafe and argv[k].value in SHADOWERS for k in runs):
         Run.searchers_trusted = False
     if only_searches(argv, name):
@@ -592,7 +594,7 @@ def judge_command(argv: list[Word], alone: bool) -> tuple[int, str]:
         if literal or inferred:
             verdict = judge_gh(
                 argv, k + 1, injects_from[k + 1], alone, k in xargs_runs, inferred=inferred,
-                moved=lambda k=k: moves_cwd(argv, name, k),
+                moved=lambda k=k: moves_cwd(argv, positions, k),
             )
             if verdict[0] > best[0]:
                 best = verdict
@@ -603,21 +605,31 @@ def judge_command(argv: list[Word], alone: bool) -> tuple[int, str]:
     return best
 
 
-def moves_cwd(argv: list[Word], name: int, end: int) -> bool:
-    """Whether a wrapper among argv[name:end] has an option that changes the
-    directory its command runs in (env -C/--chdir, sudo -D/--chdir). Any
-    short option cluster with C or D, or a long option that abbreviates
-    --chdir, counts, which can only over-block."""
-    for k in range(name, end):
+def moves_cwd(argv: list[Word], positions: list[int], end: int) -> bool:
+    """Whether gh at argv[end] may run in a directory other than the hook's
+    cwd. False only when gh is where a command runs (positions: the command
+    position and each one after a wrapper) and no wrapper before it has an
+    option that changes the directory (env -C/--chdir, sudo -D/--chdir,
+    sudo -i/--login). gh anywhere else (ssh host gh, docker exec -w d c gh,
+    nsenter --wd=d gh) counts as moved. Any short option cluster with C or D
+    (and i for sudo), or a long option that abbreviates --chdir or --login,
+    counts, which can only over-block. One pass over argv up to end."""
+    if end not in positions:
+        return True
+    for i, k in enumerate(positions):
+        if k >= end:
+            break
         word = argv[k]
-        if word.unsafe or word.value.rsplit("/", 1)[-1] not in WRAPPERS:
-            continue
-        for w in argv[k + 1 : end]:
+        tool = word.value.rsplit("/", 1)[-1]
+        if word.unsafe or tool not in WRAPPERS:
+            return True
+        for w in argv[k + 1 : positions[i + 1]]:
             arg = w.value
             if arg.startswith("--"):
-                if arg != "--" and "chdir".startswith(arg[2:].partition("=")[0]):
+                name = arg[2:].partition("=")[0]
+                if arg != "--" and ("chdir".startswith(name) or (tool == "sudo" and "login".startswith(name))):
                     return True
-            elif arg.startswith("-") and arg != "-" and ("C" in arg or "D" in arg):
+            elif arg.startswith("-") and arg != "-" and ("C" in arg or "D" in arg or (tool == "sudo" and "i" in arg)):
                 return True
     return False
 

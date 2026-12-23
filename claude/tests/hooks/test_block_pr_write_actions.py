@@ -271,6 +271,41 @@ SHOWN = [
         ["本文(6字): thanks"],
         [],
     ),
+    (
+        "timeout 30 still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "timeout 30 gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "nice -n 5 still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "nice -n 5 gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "env GH_DEBUG=1 still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "env GH_DEBUG=1 gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "env -u DISPLAY still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "env -u DISPLAY gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "sudo -u Dave still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "sudo -u Dave gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
 ]
 
 # Risk 4: content the hook can't read is blocked rather than asked without it.
@@ -291,6 +326,13 @@ UNREADABLE = [
     ("cwd changed by sudo --chdir", {"r.json": '{"event": "APPROVE"}'}, "sudo --chdir /tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
     ("body file is /dev/stdin", {"b.md": "x"}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@/dev/stdin < b.md"),
     ("body file is /dev/fd/0", {"b.md": "x"}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@/dev/fd/0 < b.md"),
+    ("sudo -i moves to home", {"r.json": '{"event": "APPROVE"}'}, "sudo -i gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("sudo --login moves to home", {"r.json": '{"event": "APPROVE"}'}, "sudo --login gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("nsenter --wd", {"r.json": '{"event": "APPROVE"}'}, "nsenter --wd=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("unshare --wd", {"r.json": '{"event": "APPROVE"}'}, "unshare --wd=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("systemd-run --working-directory", {"r.json": '{"event": "APPROVE"}'}, "systemd-run --user --pipe --working-directory=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("docker exec -w", {"r.json": '{"event": "APPROVE"}'}, "docker exec -w /tmp c gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("gh not at a command position", {"r.json": '{"event": "APPROVE"}'}, "ssh host gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
 ]
 
 # The body files the allowed POSTs in SKILL_PATHS read; an unreadable body is blocked.
@@ -371,6 +413,14 @@ class BlockPrWriteActionsTest(unittest.TestCase):
         for why, files, command in UNREADABLE:
             with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
                 self.assertEqual(run_hook(command, cwd=write_files(tmp, files))[0], "block")
+
+    def test_long_wrapper_chain_finishes_in_time(self):
+        command = "nice " * 8000 + "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"
+        with tempfile.TemporaryDirectory() as tmp:
+            start = time.monotonic()
+            verdict = run_hook(command, cwd=write_files(tmp, {"r.json": '{"event": "APPROVE"}'}))[0]
+            self.assertLess(time.monotonic() - start, 3.0)
+        self.assertEqual(verdict, "ask")
 
     def test_fifo_input_is_blocked_quickly(self):
         with tempfile.TemporaryDirectory() as tmp:
