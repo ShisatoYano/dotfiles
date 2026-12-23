@@ -240,7 +240,7 @@ PASSED = [
 # when every one is under it. {d} is the folder deleted from. (why, command)
 DELETIONS = [
     ("find -delete", "find {d} -name x -delete"),
-    ("find -delete after -L -P flags", "find -P {d} -delete"),
+    ("find -delete after -P", "find -P {d} -delete"),
     ("find with a second starting point", "find {s}/ok {d} -delete"),
     ("find -delete through env", "env find {d} -delete"),
     ("find -delete in sh -c", "sh -c 'find {d} -delete'"),
@@ -269,10 +269,18 @@ DELETIONS_UNREAD = [
     ("find -delete following links", f"find -L {SCRATCH}/s -delete"),
     ("find -delete with -follow", f"find {SCRATCH}/s -follow -delete"),
     ("find -delete run by find -exec", f"find {SCRATCH}/s -exec find {{}} -delete \\;"),
+    ("find -delete with -L grouped with another flag", "find -EL . -delete"),
+    ("find -delete with an unquoted glob that may add paths", f"find {SCRATCH}/s/d ! -name *.log -delete"),
+    ("find -delete with braces in a name", f"find {SCRATCH}/s/d ! -name {{a.log,b.log}} -delete"),
+    ("find -delete with braces that add a path", f"find {SCRATCH}/s/d ! -name {{a,/home/user}} -delete"),
+    ("find -delete with paths from xargs", "cat list | xargs -I% find % -delete"),
     ("truncate of a variable", 'truncate -s 0 "$F"'),
     ("truncate whose size may split into files", f"truncate -s $N {SCRATCH}/s/f"),
     ("truncate with files from xargs", "cat list | xargs truncate -s 0"),
     ("shred with files from xargs", "cat list | xargs shred"),
+    ("truncate with files from xargs after a named one", f"cat list | xargs truncate -s 0 {SCRATCH}/s/ok"),
+    ("shred of what xargs -I fills in", "cat list | xargs -I% shred -u %"),
+    ("shred in sh -c run by xargs", "cat list | xargs -I% sh -c 'shred %'"),
     ("shred run by find -exec", f"find {SCRATCH}/s -exec shred -u {{}} +"),
     ("find -delete relative after cd", f"cd {SCRATCH}/s && find . -delete"),
     ("find -delete without a path after cd", f"cd {SCRATCH}/s && find -delete"),
@@ -346,6 +354,9 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.verdict(command, f"{SCRATCH}/s/w"), "pass")
                 self.assertEqual(self.verdict(command, "/home/user"), "ask")
+
+    def test_find_delete_with_a_quoted_pattern_passes(self):
+        self.assertEqual(self.verdict(f"find {SCRATCH}/s/d -name '*.log' -delete", "/home/user"), "pass")
 
     def test_deletions_are_judged_by_their_real_path(self):
         out = os.path.join(self._tmp.name, "home")

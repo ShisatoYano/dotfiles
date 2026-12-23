@@ -56,14 +56,17 @@ resolved. Run apart, the link is followed.
 find with -delete (or -rm), truncate and shred pass when every target is under
 the scratchpad, resolved as for rm, and otherwise ask, never block: also when a
 target can't be read (expansion, glob, braces, {}, relative after a cd), a word
-may split into more, the same command makes a link, or truncate or shred gets
-its files from xargs. find's targets are its starting points (the cwd without
-one), read as GNU find and as bfs, which Claude Code's shell runs as find and
-which takes them after the expression too and as -f PATH; it asks with -L,
--follow or -files0-from, which reach paths the command doesn't name. truncate
-and shred pass with --help or --version.
+may split into more, or the same command makes a link or runs xargs or parallel
+(which may add targets). find's targets are its starting points (the cwd
+without one), read as GNU find and as bfs, which Claude Code's shell runs as
+find and which takes them after the expression too and as -f PATH; it asks with
+-L (alone or grouped, as in -EL), -follow or -files0-from, which reach paths the
+command doesn't name, and with an unquoted glob or braces in any word, which
+may add starting points. truncate and shred pass with --help or --version.
 Other removals pass: rm without a recursive flag (unless a word may become
-one, as above), and overwriting with >, dd or another program.
+one, as above), overwriting with >, dd or another program, a command name or
+-delete built by an expansion, busybox, and a relative path under find -execdir
+(it is read from the cwd).
 
 git branch asks with -D, or -d/--delete with -f/--force; git tag with
 -d/--delete. A long option counts in any prefix git's parse-options takes
@@ -177,7 +180,8 @@ FIND_VALUE = re.compile(
     r"|maxdepth|mindepth|limit|printf|fls|fprint0?|D|S)"
 )
 FIND_OPERATORS = {"(", ")", "!", ","}
-# The short and long options of truncate and shred that take the next word as their value.
+# -L, also among other short flags (bfs -EL).
+FIND_FOLLOW = re.compile(r"-[A-Za-z0-9]*L[A-Za-z0-9]*")
 FILE_OPTIONS_WITH_VALUE = {
     "truncate": ("sr", ("size", "reference")),
     "shred": ("ns", ("iterations", "size", "random-source")),
@@ -442,14 +446,14 @@ def file_operands(name: str, args: list) -> list | None:
     return files
 
 
-def judge_delete(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
+def judge_delete(argv: list, cwd: str | None, links: bool, fed: bool) -> tuple[int, str]:
     """find -delete, truncate and shred."""
     name, args = shell_commands.plain_name(argv[0]), argv[1:]
     if name == "find":
         deletes, targets = find_deletion(args)
         if not deletes:
             return PASS, ""
-        if any(word.value in ("-L", "-follow", "-files0-from") for word in args):
+        if any(word.value in ("-follow", "-files0-from") or FIND_FOLLOW.fullmatch(word.value) for word in args):
             return ASK, "find -delete whose targets are not in the command"
         if not targets:
             dot = shell_commands.Word()
@@ -459,9 +463,10 @@ def judge_delete(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
         targets = file_operands(name, args)
         if targets is None:
             return PASS, ""
-        if not targets:  # xargs adds them from its input
-            return ASK, f"{name} whose targets are not in the command"
-    if any(word.injects for word in args):
+    if fed:
+        return ASK, f"{name} in the same command as xargs or parallel, which may add targets"
+    # find takes any number of starting points, so a glob or braces anywhere may add one.
+    if any(word.injects or (name == "find" and (word.glob or word.brace)) for word in args):
         return ASK, f"{name} argument may become more targets"
     if links:
         return ASK, f"{name} in the same command as ln or cp -s, whose link isn't made yet"
@@ -530,6 +535,7 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
     cwd_known: str | None = cwd
     commands = shell_commands.runnable_words(command)
     links = any(makes_link(argv) for argv in commands)
+    fed = any(shell_commands.plain_name(argv[0]) in ("xargs", "parallel") for argv in commands)
     # `command -v shred` names a command without running it.
     named = {id(word) for argv in commands if shell_commands.plain_name(argv[0]) == "command"
              and len(argv) > 1 and argv[1].value in ("-v", "-V") for word in argv[1:]}
@@ -551,7 +557,7 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
             level, reason = judge_rm(argv, cwd_known, links)
             verdicts.append((level if plain == "rm" else min(level, ASK), reason))
         if (plain == "find" or plain in FILE_OPTIONS_WITH_VALUE) and id(name) not in named:
-            verdicts.append(judge_delete(argv, cwd_known, links))
+            verdicts.append(judge_delete(argv, cwd_known, links, fed))
         if plain == "git" or expansion:
             verdicts.append(judge_git(argv))
         for level, reason in verdicts:
