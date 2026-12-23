@@ -160,7 +160,6 @@ class HooksFromTempDirTest(unittest.TestCase):
         with open(journal) as f:
             self.assertIn("feat/a", f.read())
         self.assertEqual(os.listdir(os.path.join(self.state, "git-ops", "pending")), [])
-        # A stop from the temporary directory keeps the entry for the next one.
         before = tree(self.home)
         self.assertEqual(self.stop(self.trial), "")
         self.assertEqual(tree(self.home), before)
