@@ -129,9 +129,28 @@ def is_local_commit(root: str, sha: str) -> bool:
     return git(root, "cat-file", "-e", f"{sha}^{{commit}}") is not None
 
 
-def is_rebasing(root: str) -> bool:
+def rebase_dirs(root: str) -> list[str]:
     paths = (git(root, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge", "--git-path", "rebase-apply") or "").splitlines()
-    return any(os.path.isdir(p) for p in paths)
+    return [p for p in paths if os.path.isdir(p)]
+
+
+def is_rebasing(root: str) -> bool:
+    return bool(rebase_dirs(root))
+
+
+def stopped_rebase(root: str) -> tuple[str | None, str | None] | None:
+    """Where `git rebase --abort` would return to: the branch (None for a detached HEAD) and the commit.
+    None when no rebase is stopped; a stopped `git am` has no head-name."""
+    for path in rebase_dirs(root):
+        try:
+            with open(os.path.join(path, "head-name")) as f:
+                name = f.read().strip()
+            with open(os.path.join(path, "orig-head")) as f:
+                head = f.read().strip()
+        except OSError:
+            continue
+        return name[len("refs/heads/") :] if name.startswith("refs/heads/") else None, head
+    return None
 
 
 def logs_no_push(root: str, ref: str) -> bool:

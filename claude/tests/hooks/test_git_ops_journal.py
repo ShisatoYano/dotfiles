@@ -346,6 +346,90 @@ class GitOpsJournalTest(JournalCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual([(e["op"], e["from"], e["to"]) for e in self.journal()], [("switch", "main", None)])
 
+    def commit_o(self, text: str) -> None:
+        """A commit of ours that conflicts with any other writing to o."""
+        with open(os.path.join(self.repo, "o"), "w") as f:
+            f.write(f"{text}\n")
+        git(self.repo, "add", "o")
+        git(self.repo, "commit", "-qm", text)
+
+    def status_command(self, report: str) -> str:
+        [command] = re.findall(r"戻すなら `([^`]*)`", report)
+        return command
+
+    def assert_back_on(self, undo: str, branch: str) -> None:
+        r = self.run_bash_between_hooks(undo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(git(self.repo, "symbolic-ref", "--short", "HEAD"), branch)
+        self.assertFalse(os.path.isdir(os.path.join(self.repo, ".git", "rebase-merge")))
+        self.assertFalse(os.path.isdir(os.path.join(self.repo, ".git", "rebase-apply")))
+
+    def test_undo_of_a_rebase_pull_stopped_on_a_conflict_returns_to_the_branch(self):
+        self.colleague_pushes()
+        self.commit_o("mine")
+        mine = git(self.repo, "rev-parse", "HEAD")
+        for pick in ("undo_command", "status_command"):
+            with self.subTest(command=pick):
+                self.assertNotEqual(self.run_bash_between_hooks("git pull -q --rebase origin main").returncode, 0)
+                report = self.report()
+                self.assertIn("解消途中の競合は破棄されます", report)
+                undo = self.undo_command(report, "切替") if pick == "undo_command" else self.status_command(report)
+                self.assert_back_on(undo, "main")
+                self.assertEqual(git(self.repo, "rev-parse", "HEAD"), mine)
+                self.report()
+
+    def test_undo_of_a_stopped_rebase_of_another_branch_returns_to_where_the_call_started(self):
+        git(self.repo, "switch", "-qc", "other")
+        self.commit_o("other")
+        other = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "switch", "-q", "main")
+        self.commit_o("main")
+        for backend, pick in (("--merge", "undo_command"), ("--apply", "undo_command"), ("--merge", "status_command")):
+            with self.subTest(backend=backend, command=pick):
+                self.assertNotEqual(self.run_bash_between_hooks(f"git rebase -q {backend} main other").returncode, 0)
+                report = self.report()
+                undo = self.undo_command(report, "切替") if pick == "undo_command" else self.status_command(report)
+                self.assert_back_on(undo, "main")
+                self.assertEqual(git(self.repo, "rev-parse", "other"), other)
+                self.report()
+
+    def test_status_of_a_stopped_rebase_returns_to_a_detached_start(self):
+        git(self.repo, "switch", "-qc", "other")
+        self.commit_o("other")
+        git(self.repo, "switch", "-q", "main")
+        self.commit_o("main")
+        git(self.repo, "switch", "-q", "--detach", "main~1")  # not where the rebase stops, so the status differs
+        head = git(self.repo, "rev-parse", "HEAD")
+        self.run_bash_between_hooks("git switch -q main")  # a rebase from a detached HEAD alone journals nothing
+        self.report()
+        self.assertNotEqual(self.run_bash_between_hooks("git rebase -q main other").returncode, 0)
+        self.assertTrue(os.path.isdir(os.path.join(self.repo, ".git", "rebase-merge")))
+        r = self.run_bash_between_hooks(self.status_command(self.report()))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(self.repo, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
+
+    def test_undo_restores_the_remote_after_a_force_push_over_a_commit_never_fetched(self):
+        theirs = self.colleague_pushes()
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q -f origin main")
+        undo = self.undo_command(self.report(), "push")
+        r = self.run_bash_between_hooks(undo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.remote_sha("main"), theirs)
+
+    def test_undo_commands_are_unchanged_after_a_finished_rebase_and_with_the_commit_at_hand(self):
+        git(self.repo, "branch", "other")
+        before = git(self.repo, "rev-parse", "HEAD")
+        repo = shlex.quote(os.path.realpath(self.repo))
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main && git rebase -q HEAD other")
+        after = self.remote_sha("main")
+        report = self.report()
+        self.assertEqual(self.undo_command(report, "切替"), f"git -C {repo} switch main")
+        self.assertEqual(self.status_command(report), f"git -C {repo} switch main")
+        self.assertEqual(self.undo_command(report, "push"),
+                         f"git -C {repo} push --force-with-lease=main:{after} origin {before}:refs/heads/main")
+        self.assertNotIn("破棄", report)
+
     def test_detach_another_session_makes_during_a_pull_is_not_journaled(self):
         r = self.run_bash_between_hooks("git pull -q origin main", meanwhile=lambda: git(self.repo, "switch", "-q", "--detach"))
         self.assertEqual(r.returncode, 0, r.stderr)

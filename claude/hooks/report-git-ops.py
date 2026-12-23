@@ -46,6 +46,20 @@ def back_to(branch: str | None, head: str | None) -> str:
     return q(branch) if branch else f"--detach {head}" if head else "<元のブランチ>"
 
 
+def return_command(repo: str | None, detached: bool, branch: str | None, head: str | None) -> tuple[str, str]:
+    """The command returning to a branch or commit, and a note on what it discards.
+    git refuses to switch while a rebase is stopped, so a HEAD it detached is returned by aborting it."""
+    g = f"git -C {q(repo)}" if repo else "git"
+    switch = f"{g} switch {back_to(branch, head)}"
+    rebase = state.stopped_rebase(repo) if repo and detached else None
+    if not rebase:
+        return switch, ""
+    to_branch, to_head = rebase
+    there = to_branch == branch and (branch is not None or to_head == head)
+    abort = f"{g} rebase --abort"
+    return abort if there else f"{abort} && {switch}", "(解消途中の競合は破棄されます)"
+
+
 def describe(e: dict) -> str:
     repo, op = e.get("repo"), e["op"]
     g = f"git -C {q(repo)}" if repo else "git"
@@ -57,7 +71,8 @@ def describe(e: dict) -> str:
         times = f"({e['count']}回)" if e.get("count", 1) > 1 else ""
         if e.get("from") and e.get("from") == e.get("to"):
             return f"切替{times} 最後は元の {e['from']} に戻っています(取り消し不要)"
-        return f"切替{times} {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / 取り消し: `{g} switch {back_to(e.get('from'), e.get('from_head'))}`"
+        undo, note = return_command(repo, not e.get("to"), e.get("from"), e.get("from_head"))
+        return f"切替{times} {e.get('from') or 'detached'} → {e.get('to') or 'detached'} / 取り消し: `{undo}`{note}"
     if op == "push":
         ref = f"{e['remote']}:{e['branch']}"
         if not e.get("verified"):
@@ -67,6 +82,8 @@ def describe(e: dict) -> str:
             )
         if e.get("before"):
             undo = f"{g} push --force-with-lease={q(e['branch'] + ':' + e['after'])} {q(e['remote'])} {q(e['before'] + ':refs/heads/' + e['branch'])}"
+            if repo and not state.is_local_commit(repo, e["before"]):
+                undo = f"{g} fetch {q(e['remote'])} {e['before']} && {undo}"
             return f"push {ref} {short(e['before'])} → {short(e['after'])} / 取り消し: `{undo}`"
         return f"push {ref}(新規、{short(e['after'])}) / 取り消し: `{g} push {q(e['remote'])} --delete {q(e['branch'])}`"
     if op == "worktree_add":
@@ -100,8 +117,8 @@ def status_lines(entries: list[dict], start: dict) -> list[str]:
         if now == first.get("branch") and (now or state.git(repo, "rev-parse", "HEAD") == first.get("head")):
             lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時と同じ)")
         else:
-            back = back_to(first.get("branch"), first.get("head"))
-            lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は {first.get('branch') or 'detached'}。戻すなら `git -C {q(repo)} switch {back}`)")
+            undo, note = return_command(repo, not now, first.get("branch"), first.get("head"))
+            lines.append(f"- {repo}: 今のブランチ {now or 'detached'}(セッション開始時は {first.get('branch') or 'detached'}。戻すなら `{undo}`{note})")
     return lines
 
 
