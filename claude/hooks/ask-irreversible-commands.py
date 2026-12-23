@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that asks the user before Bash commands
 that can't be taken back: every gh command that is not a read, a recursive
-rm outside the scratchpad, `git branch -D` and `git tag -d`. `gh repo delete`
-and a recursive rm whose targets can't be read are blocked.
+rm, find -delete, truncate or shred outside the scratchpad, `git branch -D`
+and `git tag -d`. `gh repo delete` and a recursive rm whose targets can't be
+read are blocked.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
@@ -52,8 +53,17 @@ recursive rm is also blocked when the same command makes a link (ln, or cp
 with -s or --symbolic-link cut to a prefix such as --sy), before or after it
 (a loop runs it again): the link doesn't exist yet when its target is
 resolved. Run apart, the link is followed.
+find with -delete (or -rm), truncate and shred pass when every target is under
+the scratchpad, resolved as for rm, and otherwise ask, never block: also when a
+target can't be read (expansion, glob, braces, {}, relative after a cd), a word
+may split into more, the same command makes a link, or truncate or shred gets
+its files from xargs. find's targets are its starting points (the cwd without
+one), read as GNU find and as bfs, which Claude Code's shell runs as find and
+which takes them after the expression too and as -f PATH; it asks with -L,
+-follow or -files0-from, which reach paths the command doesn't name. truncate
+and shred pass with --help or --version.
 Other removals pass: rm without a recursive flag (unless a word may become
-one, as above), find -delete, truncate and shred.
+one, as above), and overwriting with >, dd or another program.
 
 git branch asks with -D, or -d/--delete with -f/--force; git tag with
 -d/--delete. A long option counts in any prefix git's parse-options takes
@@ -72,8 +82,8 @@ message, doesn't ask.
 Printing permissionDecision "ask" on stdout prompts the user even in auto
 mode, and exit 2 blocks (Claude Code PreToolUse hook contract). Running past
 shell_commands.MAX_DEPTH or TIME_LIMIT asks, and so does an unexpected error
-when the command contains gh, rm or git (others pass, so a bug in this script
-can't break every Bash call).
+when the command contains gh, rm, git, delete, truncate or shred (others pass,
+so a bug in this script can't break every Bash call).
 """
 import json
 import os
@@ -159,6 +169,19 @@ GH_WORD = re.compile(r"(?<![A-Za-z0-9_])gh(?![A-Za-z0-9_-])")
 # cp's short options that take a value, so a group stops at them (cp -tdirs is no -s).
 CP_VALUE = set("St")
 RM_WORD = re.compile(r"(?<![A-Za-z0-9_])rm(?![A-Za-z0-9_-])")
+
+# find's words that take the next one as their value (GNU find and bfs; -fprintf takes two).
+FIND_VALUE = re.compile(
+    r"-([aBcm](min|newer|since|time)|newer[aBcm][aBcmt]|newer|samefile|i?(name|path|regex|wholename|lname)"
+    r"|type|xtype|size|user|group|uid|gid|perm|inum|links|used|fstype|context|flags|xattrname|regextype"
+    r"|maxdepth|mindepth|limit|printf|fls|fprint0?|D|S)"
+)
+FIND_OPERATORS = {"(", ")", "!", ","}
+# The short and long options of truncate and shred that take the next word as their value.
+FILE_OPTIONS_WITH_VALUE = {
+    "truncate": ("sr", ("size", "reference")),
+    "shred": ("ns", ("iterations", "size", "random-source")),
+}
 
 PASS, ASK, BLOCK = 0, 1, 2
 
@@ -330,6 +353,23 @@ def makes_link(argv: list) -> bool:
     return False
 
 
+def target_problem(word, cwd: str | None) -> tuple[str, bool]:
+    """Why deleting word's target needs the user ("" under the scratchpad), and whether it can't be read."""
+    if word.unsafe:
+        return "target built from an expansion or glob", True
+    path = os.path.expanduser(word.value)
+    if not os.path.isabs(path) and cwd is None:
+        return "relative target after cd", True
+    if "{}" in word.value:  # find -exec or xargs -I{} may fill it in
+        return "whose targets are not in the command", False
+    if not os.path.isabs(path):
+        path = os.path.join(cwd, path)
+    scratch = os.path.realpath(f"/tmp/claude-{os.getuid()}")
+    if not os.path.realpath(path).startswith(scratch + "/"):
+        return "outside the scratchpad", False
+    return "", False
+
+
 def judge_rm(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
     before, options, targets = rm_words(argv[1:])
     if any(may_be_flag(word) for word in before):
@@ -340,22 +380,96 @@ def judge_rm(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
         return BLOCK, "rm -r in the same command as ln or cp -s, whose link isn't made yet"
     if not targets:
         return ASK, "rm -r whose targets are not in the command"
-    scratch = os.path.realpath(f"/tmp/claude-{os.getuid()}")
     verdict = (PASS, "")
     for word in targets:
-        if word.unsafe:
-            return BLOCK, f"rm -r target built from an expansion or glob: {word.value}"
-        path = os.path.expanduser(word.value)
-        if not os.path.isabs(path) and cwd is None:
-            return BLOCK, f"rm -r relative target after cd: {word.value}"
-        if "{}" in word.value:  # find -exec or xargs -I{} may fill it in
-            verdict = (ASK, "rm -r whose targets are not in the command")
-            continue
-        if not os.path.isabs(path):
-            path = os.path.join(cwd, path)
-        if not os.path.realpath(path).startswith(scratch + "/"):
-            verdict = (ASK, f"rm -r outside the scratchpad: {word.value}")
+        problem, unread = target_problem(word, cwd)
+        if unread:
+            return BLOCK, f"rm -r {problem}: {word.value}"
+        if problem:
+            verdict = (ASK, f"rm -r {problem}: {word.value}")
     return verdict
+
+
+def find_deletion(args: list) -> tuple[bool, list]:
+    """Whether find deletes, and its starting points."""
+    deletes, paths, i = False, [], 0
+    while i < len(args):
+        value = args[i].value
+        i += 1
+        if value in shell_commands.FIND_EXEC:  # its command ends at ; or at the + after {}
+            start = i
+            while i < len(args) and args[i].value != ";" and not (
+                args[i].value == "+" and i > start and args[i - 1].value == "{}"
+            ):
+                i += 1
+            i += 1
+        elif value == "-f":
+            paths += args[i : i + 1]
+            i += 1
+        elif value == "-fprintf":
+            i += 2
+        elif FIND_VALUE.fullmatch(value):
+            i += 1
+        elif value in ("-delete", "-rm"):
+            deletes = True
+        elif not value.startswith("-") and value not in FIND_OPERATORS:
+            paths.append(args[i - 1])
+    return deletes, paths
+
+
+def file_operands(name: str, args: list) -> list | None:
+    """The files truncate or shred writes over, or None when it only prints help or its version."""
+    short, longs = FILE_OPTIONS_WITH_VALUE[name]
+    files, i = [], 0
+    while i < len(args):
+        value = args[i].value
+        i += 1
+        if value == "--":
+            return files + args[i:]
+        if value.startswith("--"):
+            option, eq, _ = value[2:].partition("=")
+            if "help".startswith(option) or (len(option) >= 4 and "version".startswith(option)):
+                return None
+            if not eq and any(long.startswith(option) for long in longs):
+                i += 1
+        elif value.startswith("-") and value != "-":
+            for k, c in enumerate(value[1:], 1):
+                if c in short:
+                    i += k == len(value) - 1  # else the rest of the group is the value
+                    break
+        else:
+            files.append(args[i - 1])
+    return files
+
+
+def judge_delete(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
+    """find -delete, truncate and shred."""
+    name, args = shell_commands.plain_name(argv[0]), argv[1:]
+    if name == "find":
+        deletes, targets = find_deletion(args)
+        if not deletes:
+            return PASS, ""
+        if any(word.value in ("-L", "-follow", "-files0-from") for word in args):
+            return ASK, "find -delete whose targets are not in the command"
+        if not targets:
+            dot = shell_commands.Word()
+            dot.chars.append(".")
+            targets = [dot]
+    else:
+        targets = file_operands(name, args)
+        if targets is None:
+            return PASS, ""
+        if not targets:  # xargs adds them from its input
+            return ASK, f"{name} whose targets are not in the command"
+    if any(word.injects for word in args):
+        return ASK, f"{name} argument may become more targets"
+    if links:
+        return ASK, f"{name} in the same command as ln or cp -s, whose link isn't made yet"
+    for word in targets:
+        problem, _ = target_problem(word, cwd)
+        if problem:
+            return ASK, f"{name} {problem}: {word.value}"
+    return PASS, ""
 
 
 def long_option(value: str, options: set) -> str | None:
@@ -416,6 +530,9 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
     cwd_known: str | None = cwd
     commands = shell_commands.runnable_words(command)
     links = any(makes_link(argv) for argv in commands)
+    # `command -v shred` names a command without running it.
+    named = {id(word) for argv in commands if shell_commands.plain_name(argv[0]) == "command"
+             and len(argv) > 1 and argv[1].value in ("-v", "-V") for word in argv[1:]}
     for argv in commands:
         name = argv[0]
         plain = shell_commands.plain_name(name)
@@ -433,6 +550,8 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
         if plain == "rm" or (expansion and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
             level, reason = judge_rm(argv, cwd_known, links)
             verdicts.append((level if plain == "rm" else min(level, ASK), reason))
+        if (plain == "find" or plain in FILE_OPTIONS_WITH_VALUE) and id(name) not in named:
+            verdicts.append(judge_delete(argv, cwd_known, links))
         if plain == "git" or expansion:
             verdicts.append(judge_git(argv))
         for level, reason in verdicts:
@@ -480,9 +599,9 @@ def main() -> int:
             ask(ASK_GUIDANCE.format(reason=reason))
         return 0
     except Exception as e:
-        # A bug must not stop every Bash call, only ones that may run gh, rm or git;
+        # A bug must not stop every Bash call, only ones that may run what is judged here;
         # past the depth or time limit, unread text may run them under any spelling.
-        if not re.search(r"gh|rm|git", command) and type(e).__name__ not in ("TooDeep", "OutOfTime"):
+        if not re.search(r"gh|rm|git|delete|truncate|shred", command) and type(e).__name__ not in ("TooDeep", "OutOfTime"):
             return 0
         ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))
         return 0

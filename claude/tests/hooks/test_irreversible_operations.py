@@ -30,7 +30,7 @@ EXAMPLES = {
     "マージ": ["gh pr merge 5"],
     "未コミットの変更の破棄": ["git restore file.txt"],
     "強制プッシュ": ["git push --force origin topic"],
-    "データの削除": ["rm -rf ~/data"],
+    "データの削除": ["rm -rf ~/data", "find ~/data -delete", "truncate -s 0 ~/data/x", "shred ~/data/x"],
     "外部へのメッセージ送信": ["mcp__claude_ai_Gmail__send_message"],
 }
 NOT_STOPPED = {
