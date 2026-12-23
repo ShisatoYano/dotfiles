@@ -30,8 +30,9 @@ relative path in a command that changes directory, mv's source (only where mv
 writes is judged), writes by other commands (sed -i, dd, python -c, a
 script), a heredoc no shell reads, and any write inside a working tree, asked
 for or not. Known false blocks: a ">" comparison in $(( )) or [[ ]] reads as a
-redirection, so it stops outside a working tree; and cp -r of a directory to a
-new name directly in a scratchpad stops, though it makes a subdirectory.
+redirection, so it stops outside a working tree; and, as directories are seen
+before the command runs, cp or mv to a directory directly in a scratchpad that
+the command makes (mkdir first, or cp -r to a new name) stops.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). As in block-worker-git-init-outside.py, running

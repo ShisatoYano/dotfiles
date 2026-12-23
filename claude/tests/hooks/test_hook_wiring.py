@@ -81,7 +81,6 @@ PRE_TOOL_USE = {
     "block-worker-write-outside.py": ("agents/worker.md", ["Bash", "Write", "Edit"]),
     "require-japanese-question.py": ("settings.json", ["AskUserQuestion"]),
 }
-# Hooks a second agent definition wires too.
 ALSO_WIRED = [("block-worker-write-outside.py", "agents/reviewer.md", ["Bash"])]
 
 MIN_GATE_TIMEOUT_SECONDS = 60
