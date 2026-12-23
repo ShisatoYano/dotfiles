@@ -13,6 +13,14 @@ issues/<n>/comments), `gh pr ready` and
 so a push after the merge check can't slip into the merge. `gh pr ready` whose
 last --undo is true (back to draft, which can be undone) passes; when the
 argument check can't run, every `gh pr ready` asks.
+The ask for one of these POSTs shows what it sends: the review's event, the
+start and length of the body, and the inline comments' path:line, read from
+the --input JSON or the body/event fields (-F body=@file read from the file,
+relative paths from the hook input's cwd). When that can't be read (no such
+file, broken JSON, an expansion in a field or path, stdin, inline comments
+given as fields, not a regular file (a pipe, /dev/stdin), gh not at a command
+position or behind a wrapper that changes its directory (env -C, sudo -i, ssh host gh,
+docker exec -w), or no argument check) the POST is blocked instead.
 Every other write through gh api to a pull request or issue (API merge,
 dismiss, edit, close, ...) and every GraphQL mutation (resolve thread, ...)
 is blocked and stays with the user; this hook makes that boundary a hard
@@ -63,14 +71,16 @@ bug in this script can't break every Bash call.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import time
+from typing import Callable
 
 try:
     from shell_commands import (
-        ANY_SHORT, ASSIGNMENT, MAX_DEPTH, NEEDS_PARSE, RESERVED, TIME_LIMIT, Clock, OutOfTime, Word,
-        command_positions, env_split_strings, split_commands, xargs_command,
+        ANY_SHORT, ASSIGNMENT, MAX_DEPTH, NEEDS_PARSE, RESERVED, TIME_LIMIT, WRAPPERS, Clock, OutOfTime,
+        Word, command_positions, env_split_strings, split_commands, xargs_command,
     )
     PARSER_LOADED = True
 except Exception:
@@ -96,6 +106,13 @@ CHAINED_GUIDANCE = (
 
 MERGE_ASK ="PRのマージにはユーザーの承認が必要です。マージ可否チェックの結果を確認してから承認してください。 (matched: {reason})"
 WRITE_ASK = "PRへの書き込み(レビュー送信・返信・コメント投稿・ドラフトの解除)にはユーザーの承認が必要です。送る内容を確認してから承認してください。 (matched: {reason})"
+UNREADABLE_GUIDANCE = (
+    "許可されたPR書き込み(gh api -X POST の reviews / replies / issues comments)の送る内容を読み取れないため止めました。 "
+    "({reason})\n"
+    "承認の確認で送る内容を見せるため、本文はWriteツールでファイルに書き、--input <JSONファイル> か -F body=@<ファイル> で渡してください。"
+    "パスや値に $・`・$( などの展開を使わず、標準入力(-)も使わないでください。インラインコメントは --input の JSON の comments に書いてください。"
+)
+PREVIEW_CHARS = 200
 
 GH_PR_MERGE = re.compile(r"\bgh\s+pr\s+merge\b")
 GH_PR_READY = re.compile(r"\bgh\s+pr\s+ready\b")
@@ -214,6 +231,9 @@ GH_ACTIONS = {"merge", "review", "comment", "alias"}
 class Run:
     searchers_trusted = True  # false when the command may make a search tool's name run something else
     searched = False  # the search exception was applied somewhere
+    cwd = ""  # the hook input's cwd: where gh runs when it is at a command position with no directory-changing wrapper
+    post_preview = None
+    unreadable_reason = ""
 
 
 def parse_flags(args: list[Word], start: int, short: dict, long: set,
@@ -272,7 +292,8 @@ def endpoint_path(value: str) -> str:
     return re.split(r"[?#]", path, 1)[0].strip("/")
 
 
-def judge_api(args: list[Word], start: int, injects: bool, alone: bool) -> tuple[int, str]:
+def judge_api(args: list[Word], start: int, injects: bool, alone: bool,
+              moved: Callable[[], bool] = lambda: False) -> tuple[int, str]:
     flags, positional = parse_flags(args, start, API_SHORT, API_LONG)
     if len(positional) < 2:
         return (BLOCK, "gh api endpoint may come from an expansion") if injects else (PASS, "")
@@ -320,17 +341,109 @@ def judge_api(args: list[Word], start: int, injects: bool, alone: bool) -> tuple
     if PR_SEGMENT.search(path):
         if method == "POST" and ALLOWED_ENDPOINT.fullmatch(path):
             if alone:
+                if moved():
+                    Run.unreadable_reason = "gh may run in another directory (not at a command position, or behind a wrapper that changes it)"
+                    return BLOCK, f"content can't be read: {Run.unreadable_reason}"
+                try:
+                    Run.post_preview = describe_post(path, flags)
+                except Unreadable as e:
+                    Run.unreadable_reason = str(e)
+                    return BLOCK, f"content can't be read: {e}"
                 return ASK, ""
             return BLOCK, "allowed POST combined with other commands"
         return BLOCK, f"gh api {method} {endpoint.value}"
     return PASS, ""
 
 
+class Unreadable(Exception):
+    """What an allowed POST sends can't be told from the command."""
+
+
+def read_file(path: str, word: Word) -> str:
+    if word.unsafe:
+        raise Unreadable(f"path built from an expansion: {path}")
+    if path == "-":
+        raise Unreadable("read from standard input")
+    if not path or path.startswith("~"):
+        raise Unreadable(f"path can't be resolved: {path}")
+    if not os.path.isabs(path):
+        if not Run.cwd:
+            raise Unreadable(f"relative path without the hook input's cwd: {path}")
+        path = os.path.join(Run.cwd, path)
+    if not os.path.isfile(path):
+        raise Unreadable(f"not a regular file: {path}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unreadable(f"can't read {path}: {e.__class__.__name__}") from None
+
+
+def describe_post(path: str, flags: list) -> str:
+    """What the POST to path sends, from its --input JSON or its fields."""
+    inputs = [(text, word) for name, text, word in flags if name == "input"]
+    fields = [(name, text, word) for name, text, word in flags if name in ("field", "raw-field")]
+    if inputs:
+        if fields:
+            raise Unreadable("--input together with fields")
+        text, word = inputs[-1]
+        if text is None:
+            raise Unreadable("--input without a file")
+        try:
+            data = json.loads(read_file(text, word))
+        except json.JSONDecodeError:
+            raise Unreadable(f"{text} is not valid JSON") from None
+        if not isinstance(data, dict):
+            raise Unreadable(f"{text} is not a JSON object")
+    else:
+        data = {}
+        for name, text, word in fields:
+            if text is None or word.unsafe:
+                raise Unreadable(f"field built from an expansion: {text}")
+            key, eq, value = text.partition("=")
+            if not eq:
+                raise Unreadable(f"field without a value: {text}")
+            if key.startswith("comments"):
+                raise Unreadable("inline comments given as fields")
+            if name == "field" and value.startswith("@"):
+                value = read_file(value[1:], word)
+            data[key] = value
+    lines = ["送る内容:"]
+    if path.endswith("/reviews"):
+        event = data.get("event")
+        lines.append(f"- 判定(event): {event}" if event else "- 判定(event): event なし")
+    body = data.get("body")
+    body = "" if body is None else str(body)
+    if body:
+        head = body[:PREVIEW_CHARS].replace("\n", "⏎")
+        more = "…" if len(body) > PREVIEW_CHARS else ""
+        lines.append(f"- 本文({len(body)}字): {head}{more}")
+    else:
+        lines.append("- 本文: 本文なし")
+    if path.endswith("/reviews"):
+        comments = data.get("comments") or []
+        if not isinstance(comments, list) or not all(isinstance(c, dict) for c in comments):
+            raise Unreadable("comments is not a list of objects")
+        lines.append(f"- インライン: {len(comments)}件")
+        for c in comments:
+            line, start = c.get("line"), c.get("start_line")
+            if line is None:
+                place = f"position {c['position']}" if "position" in c else "?"
+            elif start is not None:
+                place = f"{start}-{line}"
+            else:
+                place = str(line)
+            lines.append(f"  - {c.get('path', '?')}:{place}")
+    return "\n".join(lines)
+
+
 def judge_gh(args: list[Word], start: int, injects: bool, alone: bool, via_xargs: bool,
-             inferred: bool = False) -> tuple[int, str]:
+             inferred: bool = False, moved: Callable[[], bool] = lambda: False) -> tuple[int, str]:
     """Verdict for gh run with args[start:]. injects: one of them may expand
     into extra words; via_xargs: xargs may append more from its input;
-    inferred: the command word was only possibly gh (an expansion)."""
+    inferred: the command word was only possibly gh (an expansion);
+    moved: whether a wrapper before gh changes its working directory (asked only
+    when needed: scanning for it at every gh word would be quadratic)."""
     _, positional = parse_flags(args, start, ANY_SHORT, ANY_LONG, stop_after=2)
     undecided = (BLOCK if via_xargs else PASS, "gh subcommand left to xargs input")
     if not positional:
@@ -366,7 +479,7 @@ def judge_gh(args: list[Word], start: int, injects: bool, alone: bool, via_xargs
     if sub.value == "api":
         if via_xargs:
             return BLOCK, "gh api arguments added by xargs"
-        return judge_api(args, start, injects, alone)
+        return judge_api(args, start, injects, alone, moved)
     if len(positional) < 2:
         return undecided
     action = positional[1]
@@ -457,7 +570,8 @@ def judge_command(argv: list[Word], alone: bool) -> tuple[int, str]:
         (k for k, w in enumerate(argv) if not (ASSIGNMENT.match(w.value) or w.value in RESERVED)),
         n,
     )
-    runs = set(command_positions(argv, name))
+    positions = command_positions(argv, name)
+    runs = set(positions)
     if any(not argv[k].unsafe and argv[k].value in SHADOWERS for k in runs):
         Run.searchers_trusted = False
     if only_searches(argv, name):
@@ -479,7 +593,8 @@ def judge_command(argv: list[Word], alone: bool) -> tuple[int, str]:
         )
         if literal or inferred:
             verdict = judge_gh(
-                argv, k + 1, injects_from[k + 1], alone, k in xargs_runs, inferred=inferred
+                argv, k + 1, injects_from[k + 1], alone, k in xargs_runs, inferred=inferred,
+                moved=lambda k=k: moves_cwd(argv, positions, k),
             )
             if verdict[0] > best[0]:
                 best = verdict
@@ -488,6 +603,35 @@ def judge_command(argv: list[Word], alone: bool) -> tuple[int, str]:
         if value.rsplit("/", 1)[-1] in ("xargs", "parallel"):
             xargs_runs.update(command_positions(argv, xargs_command(argv, k)))
     return best
+
+
+def moves_cwd(argv: list[Word], positions: list[int], end: int) -> bool:
+    """Whether gh at argv[end] may run in a directory other than the hook's
+    cwd. False only when gh is where a command runs (positions: the command
+    position and each one after a wrapper) and no wrapper before it has an
+    option that changes the directory (env -C/--chdir, sudo -D/--chdir,
+    sudo -i/--login). gh anywhere else (ssh host gh, docker exec -w d c gh,
+    nsenter --wd=d gh) counts as moved. Any short option cluster with C or D
+    (and i for sudo), or a long option that abbreviates --chdir or --login,
+    counts, which can only over-block. One pass over argv up to end."""
+    if end not in positions:
+        return True
+    for i, k in enumerate(positions):
+        if k >= end:
+            break
+        word = argv[k]
+        tool = word.value.rsplit("/", 1)[-1]
+        if word.unsafe or tool not in WRAPPERS:
+            return True
+        for w in argv[k + 1 : positions[i + 1]]:
+            arg = w.value
+            if arg.startswith("--"):
+                name = arg[2:].partition("=")[0]
+                if arg != "--" and ("chdir".startswith(name) or (tool == "sudo" and "login".startswith(name))):
+                    return True
+            elif arg.startswith("-") and arg != "-" and ("C" in arg or "D" in arg or (tool == "sudo" and "i" in arg)):
+                return True
+    return False
 
 
 def first_positional_is_subcommand(argv: list[Word], start: int) -> bool:
@@ -531,6 +675,8 @@ def argv_check(command: str) -> tuple[int, str]:
     Clock.deadline = time.monotonic() + TIME_LIMIT
     Run.searchers_trusted = not (REDEFINED_SEARCHER.search(command) or "BASH_FUNC" in command)
     Run.searched = False
+    Run.post_preview = None
+    Run.unreadable_reason = ""
     try:
         verdict = analyze(command, 0, set())
         # An alias/hash/eval... found after a search was exempted voids that
@@ -553,8 +699,10 @@ def main() -> int:
         reason = find_pr_write_action(command)
         chained = is_chained_allowed_post(command)
         merge = GH_PR_MERGE.search(command)
-        write = is_allowed_post(command)
+        post = is_allowed_post(command)
+        write = post
         ready = GH_PR_READY.search(command)
+        Run.cwd = data.get("cwd") or ""
     except Exception:
         return 0
 
@@ -570,21 +718,35 @@ def main() -> int:
         argv_level, argv_reason = argv_check(command)
     except Exception:
         # Fall back to the regex checks alone; without the argument check
-        # --undo can't be read, so every gh pr ready asks.
+        # --undo can't be read, so every gh pr ready asks, and what an
+        # allowed POST sends can't be shown, so it is blocked.
+        if post:
+            print(UNREADABLE_GUIDANCE.format(reason=f"argument check unavailable: {command}"), file=sys.stderr)
+            return 2
         argv_level, argv_reason = PASS, ""
         write = write or ready
     if argv_level == BLOCK:
-        print(GUIDANCE.format(reason=f"{argv_reason}: {command}"), file=sys.stderr)
+        if Run.unreadable_reason:
+            print(UNREADABLE_GUIDANCE.format(reason=f"{Run.unreadable_reason}: {command}"), file=sys.stderr)
+        else:
+            print(GUIDANCE.format(reason=f"{argv_reason}: {command}"), file=sys.stderr)
+        return 2
+    if post and Run.post_preview is None:
+        # The regex sees an allowed POST the argument check found no content for.
+        print(UNREADABLE_GUIDANCE.format(reason=f"content not found: {command}"), file=sys.stderr)
         return 2
     if merge or write or argv_level == ASK:
         message = MERGE_ASK if merge else WRITE_ASK
+        reason = message.format(reason=command)
+        if Run.post_preview:
+            reason += "\n" + Run.post_preview
         print(
             json.dumps(
                 {
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "ask",
-                        "permissionDecisionReason": message.format(reason=command),
+                        "permissionDecisionReason": reason,
                     }
                 },
                 ensure_ascii=False,

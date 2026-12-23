@@ -140,9 +140,10 @@ PARSER_TRAPS = [
 
 # Risk 2: what the PR skills rely on. (why, expected verdict, command)
 SKILL_PATHS = [
-    ("review POST", "ask", "gh api -X POST repos/o/r/pulls/1/reviews --input /tmp/body.json"),
-    ("thread reply POST", "ask", "gh api -X POST repos/o/r/pulls/1/comments/9/replies -F body=@/tmp/b.md"),
-    ("conversation comment POST", "ask", "gh api -X POST repos/o/r/issues/1/comments -F body=@/tmp/b.md"),
+    # body.json and b.md exist in the cwd the test passes (BODY_FILES).
+    ("review POST", "ask", "gh api -X POST repos/o/r/pulls/1/reviews --input body.json"),
+    ("thread reply POST", "ask", "gh api -X POST repos/o/r/pulls/1/comments/9/replies -F body=@b.md"),
+    ("conversation comment POST", "ask", "gh api -X POST repos/o/r/issues/1/comments -F body=@b.md"),
     ("draft to ready", "ask", "gh pr ready 5 --repo o/r"),
     ("draft to ready with the number in a variable", "ask", 'gh pr ready "$N"'),
     ("back to draft", "pass", "gh pr ready 5 --undo"),
@@ -182,8 +183,176 @@ SKILL_PATHS = [
 ]
 
 
-def run_hook(command: str, hook: str = HOOK) -> tuple[str, str]:
-    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+LONG_BODY = "あ" * 199 + "い" + "う" * 50
+
+# Risk 4: the ask shows what an allowed POST sends. (why, files in the cwd, command, shown, hidden)
+SHOWN = [
+    (
+        "Approve without a body",
+        {"r.json": '{"event": "APPROVE"}'},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE", "本文: 本文なし", "インライン: 0件"],
+        ["本文("],
+    ),
+    (
+        "Approve with a body: its start and length",
+        {"r.json": json.dumps({"event": "APPROVE", "body": LONG_BODY})},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE", "本文(250字): " + "あ" * 199 + "い…"],
+        ["いう"],
+    ),
+    (
+        "two inline comments",
+        {"r.json": json.dumps({
+            "event": "COMMENT",
+            "body": "see inline",
+            "comments": [
+                {"path": "src/a.py", "line": 12, "body": "x"},
+                {"path": "src/b.py", "start_line": 3, "line": 7, "body": "y"},
+            ],
+        })},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): COMMENT", "本文(10字): see inline", "インライン: 2件", "src/a.py:12", "src/b.py:3-7"],
+        [],
+    ),
+    (
+        "event and body as -f fields",
+        {},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews -f event=REQUEST_CHANGES -f 'body=please fix'",
+        ["判定(event): REQUEST_CHANGES", "本文(10字): please fix", "インライン: 0件"],
+        [],
+    ),
+    (
+        "body read from a file by -F body=@file",
+        {"b.md": "from file"},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews -F event=APPROVE -F body=@b.md",
+        ["判定(event): APPROVE", "本文(9字): from file"],
+        [],
+    ),
+    (
+        "conversation comment from a file",
+        {"b.md": "thanks"},
+        "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@b.md",
+        ["本文(6字): thanks"],
+        ["判定(event)", "インライン"],
+    ),
+    (
+        "thread reply from a file",
+        {"b.md": "done"},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/comments/9/replies --field body=@b.md",
+        ["本文(4字): done"],
+        ["判定(event)"],
+    ),
+    (
+        "relative path read from the hook input's cwd",
+        {"sub/r.json": '{"event": "APPROVE", "body": "in sub"}'},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input sub/r.json",
+        ["判定(event): APPROVE", "本文(6字): in sub"],
+        [],
+    ),
+    (
+        "raw field keeps @ as text",
+        {"b.md": "from file"},
+        "gh api -X POST repos/OWNER/REPO/issues/1/comments -f body=@b.md",
+        ["本文(5字): @b.md"],
+        ["from file"],
+    ),
+    (
+        "last --input wins",
+        {"a.json": '{"event": "APPROVE"}', "b.json": '{"event": "COMMENT", "body": "x"}'},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input a.json --input b.json",
+        ["判定(event): COMMENT"],
+        ["APPROVE"],
+    ),
+    (
+        "content still shown when the command text has merge",
+        {"b.md": "thanks"},
+        "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@b.md --jq '.id' # gh pr merge 1 --match-head-commit abc1234",
+        ["本文(6字): thanks"],
+        [],
+    ),
+    (
+        "timeout 30 still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "timeout 30 gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "nice -n 5 still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "nice -n 5 gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "env GH_DEBUG=1 still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "env GH_DEBUG=1 gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "env -u DISPLAY still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "env -u DISPLAY gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+    (
+        "sudo -u Dave still shows the content",
+        {"r.json": '{"event": "APPROVE"}'},
+        "sudo -u Dave gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json",
+        ["判定(event): APPROVE"],
+        [],
+    ),
+]
+
+# Risk 4: content the hook can't read is blocked rather than asked without it.
+# (why, files in the cwd, command)
+UNREADABLE = [
+    ("no such file", {}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("broken JSON", {"r.json": '{"event": "APPROVE",'}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("path from a variable", {"r.json": "{}"}, 'gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input "$F"'),
+    ("body file path with a substitution", {"b.md": "x"}, 'gh api -X POST repos/OWNER/REPO/issues/1/comments -F "body=@$(echo b.md)"'),
+    ("body from backquotes", {"b.md": "x"}, 'gh api -X POST repos/OWNER/REPO/issues/1/comments -f "body=`cat b.md`"'),
+    ("--input from standard input", {}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input -"),
+    ("body file from standard input", {}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@-"),
+    ("inline comments as fields", {}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews -f 'comments[][path]=a.py'"),
+    ("--input with a field", {"r.json": '{"event": "APPROVE"}'}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json -f event=APPROVE"),
+    ("cwd changed by env -C", {"r.json": '{"event": "APPROVE"}'}, "env -C /tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("cwd changed by env --chdir", {"r.json": '{"event": "APPROVE"}'}, "env --chdir=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("cwd changed by sudo -D", {"r.json": '{"event": "APPROVE"}'}, "sudo -D /tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("cwd changed by sudo --chdir", {"r.json": '{"event": "APPROVE"}'}, "sudo --chdir /tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("body file is /dev/stdin", {"b.md": "x"}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@/dev/stdin < b.md"),
+    ("body file is /dev/fd/0", {"b.md": "x"}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@/dev/fd/0 < b.md"),
+    ("sudo -i moves to home", {"r.json": '{"event": "APPROVE"}'}, "sudo -i gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("sudo --login moves to home", {"r.json": '{"event": "APPROVE"}'}, "sudo --login gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("nsenter --wd", {"r.json": '{"event": "APPROVE"}'}, "nsenter --wd=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("unshare --wd", {"r.json": '{"event": "APPROVE"}'}, "unshare --wd=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("systemd-run --working-directory", {"r.json": '{"event": "APPROVE"}'}, "systemd-run --user --pipe --working-directory=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("docker exec -w", {"r.json": '{"event": "APPROVE"}'}, "docker exec -w /tmp c gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("gh not at a command position", {"r.json": '{"event": "APPROVE"}'}, "ssh host gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+]
+
+# The body files the allowed POSTs in SKILL_PATHS read; an unreadable body is blocked.
+BODY_FILES = {"body.json": '{"event": "APPROVE"}', "b.md": "reply\n"}
+
+
+def write_files(folder: str, files: dict) -> str:
+    for name, text in files.items():
+        path = os.path.join(folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    return folder
+
+
+def run_hook(command: str, hook: str = HOOK, cwd: str | None = None) -> tuple[str, str]:
+    data = {"tool_name": "Bash", "tool_input": {"command": command}}
+    if cwd:
+        data["cwd"] = cwd
+    payload = json.dumps(data)
     r = subprocess.run(
         [sys.executable, hook], input=payload, capture_output=True, text=True, timeout=30,
         cwd=os.path.dirname(hook),
@@ -203,7 +372,8 @@ class BlockPrWriteActionsTest(unittest.TestCase):
             cases = [
                 (M, "block"),
                 (PIN, "ask"),
-                ("gh api -X POST repos/o/r/issues/1/comments -F body=@b.md", "ask"),
+                # Without the argument check what the POST sends can't be shown.
+                ("gh api -X POST repos/o/r/issues/1/comments -F body=@b.md", "block"),
                 ("gh pr ready 5", "ask"),
                 ("ls", "pass"),
             ]
@@ -222,9 +392,40 @@ class BlockPrWriteActionsTest(unittest.TestCase):
                 self.assertEqual(run_hook(command)[0], "block")
 
     def test_skill_commands_keep_working(self):
-        for why, expected, command in SKILL_PATHS:
-            with self.subTest(why):
-                self.assertEqual(run_hook(command)[0], expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            write_files(tmp, BODY_FILES)
+            for why, expected, command in SKILL_PATHS:
+                with self.subTest(why):
+                    self.assertEqual(run_hook(command, cwd=tmp)[0], expected)
+
+    def test_ask_shows_what_is_sent(self):
+        for why, files, command, shown, hidden in SHOWN:
+            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
+                verdict, out = run_hook(command, cwd=write_files(tmp, files))
+                self.assertEqual(verdict, "ask")
+                reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+                for text in shown:
+                    self.assertIn(text, reason)
+                for text in hidden:
+                    self.assertNotIn(text, reason)
+
+    def test_unreadable_content_is_blocked(self):
+        for why, files, command in UNREADABLE:
+            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(run_hook(command, cwd=write_files(tmp, files))[0], "block")
+
+    def test_long_wrapper_chain_finishes_in_time(self):
+        command = "nice " * 8000 + "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"
+        with tempfile.TemporaryDirectory() as tmp:
+            start = time.monotonic()
+            verdict = run_hook(command, cwd=write_files(tmp, {"r.json": '{"event": "APPROVE"}'}))[0]
+            self.assertLess(time.monotonic() - start, 3.0)
+        self.assertEqual(verdict, "ask")
+
+    def test_fifo_input_is_blocked_quickly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkfifo(os.path.join(tmp, "r.json"))
+            self.assertEqual(run_hook("gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json", cwd=tmp)[0], "block")
 
     def test_daily_mentions_pass(self):
         for why, command in DAILY:
