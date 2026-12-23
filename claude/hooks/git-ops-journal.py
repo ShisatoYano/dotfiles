@@ -222,13 +222,13 @@ def pre(data: dict) -> None:
         root = state.repo_root(d)
         if root and root not in snaps:
             snaps[root] = state.snapshot(root)
-    remotes, push_logs = {}, {}
+    remotes, reflogs = {}, {}
     for d, remote in scan.pushes:
         root = state.repo_root(d)
         if root in snaps:
             remote = remote or state.push_remote(root, snaps[root]["branch"])
             remotes.setdefault(root, {})[remote] = state.remote_heads(root, remote)
-            push_logs.setdefault(root, {})[remote] = state.push_log(root, remote)
+            reflogs.setdefault(root, {})[remote] = state.reflog(root, remote)
     meta = state.load_json(state.meta_path(session), {})
     start = meta.setdefault("start", {})
     for root, snap in snaps.items():
@@ -238,7 +238,7 @@ def pre(data: dict) -> None:
         state.pending_path(session, tool_use_id),
         {
             "command": command, "opens_pr": scan.opens_pr, "creates_branch": scan.creates_branch, "switches": scan.switches,
-            "adds_worktree": scan.adds_worktree, "pulls": scan.pulls, "snapshots": snaps, "remotes": remotes, "push_logs": push_logs,
+            "adds_worktree": scan.adds_worktree, "pulls": scan.pulls, "snapshots": snaps, "remotes": remotes, "reflogs": reflogs,
         },
     )
 
@@ -266,9 +266,11 @@ def post(data: dict) -> None:
         )
         for remote, heads in pending["remotes"].get(root, {}).items():
             now = state.remote_heads(root, remote) if heads is not None else None
-            logs = pending.get("push_logs")
-            sent = state.pushed_since(remote, logs[root][remote], state.push_log(root, remote)) if logs else None
-            entries += state.push_changes(root, remote, heads, now, before["refs"], after["refs"], sent)
+            logs = pending.get("reflogs") or pending.get("push_logs")
+            sent, taken_in = state.pushed_since(remote, logs[root][remote], state.reflog(root, remote)) if logs else (None, {})
+            if "reflogs" not in pending:  # push_logs holds pushes only, so every earlier fetch would look new
+                taken_in = {}
+            entries += state.push_changes(root, remote, heads, now, before["refs"], after["refs"], sent, taken_in)
     if pending["opens_pr"]:
         output = json.dumps([data.get("tool_response"), data.get("error")])
         repo = next(iter(pending["snapshots"]), None)

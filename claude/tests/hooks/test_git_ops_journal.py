@@ -37,13 +37,16 @@ class JournalCase(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.home)
 
-    def run_bash_between_hooks(self, command: str, cwd: str | None = None, meanwhile=None) -> subprocess.CompletedProcess:
-        """meanwhile runs after the command and before the post hook, as a parallel session would."""
+    def run_bash_between_hooks(self, command: str, cwd: str | None = None, meanwhile=None, waiting=None) -> subprocess.CompletedProcess:
+        """waiting runs between the pre hook and the command, as others do while it waits for permission;
+        meanwhile runs after the command and before the post hook, as a parallel session would."""
         cwd = cwd or self.repo
         self.calls += 1
         payload = {"session_id": SESSION, "tool_use_id": f"t{self.calls}", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}
         pre = run_hook_process_args(JOURNAL, "pre", payload, self.home)
         self.assertEqual((pre.returncode, pre.stdout), (0, ""))
+        if waiting:
+            waiting()
         env = dict(os.environ, HOME=self.home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
         r = subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True, env=env)
@@ -126,6 +129,70 @@ class GitOpsJournalTest(JournalCase):
         self.run_bash_between_hooks("echo y > f2 && git add f2 && git commit -qm two && git pull -q --rebase origin main && git push -q origin main")
         self.run_bash_between_hooks(self.undo_command(self.report(), "push"))
         self.assertEqual(self.remote_sha("main"), theirs)
+
+    def test_undo_keeps_what_a_colleague_pushed_while_the_call_waited(self):
+        theirs = []
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git pull -q --rebase origin main && git push -q origin main",
+                                    waiting=lambda: theirs.append(self.colleague_pushes()))
+        self.run_bash_between_hooks(self.undo_command(self.report(), "push"))
+        self.assertEqual(self.remote_sha("main"), theirs[0])
+
+    def test_undo_keeps_a_branch_a_colleague_created_while_the_call_waited(self):
+        theirs = []
+        self.run_bash_between_hooks("git switch -qc feat && git pull -q origin feat && git commit -qm mine --allow-empty && git push -q origin feat",
+                                    waiting=lambda: theirs.append(self.colleague_pushes("feat")))
+        report = self.report()
+        self.assertNotIn("--delete", report)
+        self.run_bash_between_hooks(self.undo_command(report, "push"))
+        self.assertEqual(self.remote_sha("feat"), theirs[0])
+
+    def colleague_script(self) -> str:
+        """A command by which a colleague pushes to main in the middle of a call."""
+        other = os.path.join(self.home, "other")
+        if not os.path.isdir(other):
+            git(self.home, "clone", "-q", "-b", "main", self.repo + ".git", other)
+        self.script("colleague.sh", f"cd {shlex.quote(other)} && git pull -q && git commit -qm other --allow-empty && git push -q origin main")
+        return "../colleague.sh"
+
+    def test_undo_keeps_what_was_pulled_between_two_pushes(self):
+        push = "git commit -qm mine --allow-empty && git push -q origin main"
+        r = self.run_bash_between_hooks(f"{push} && {self.colleague_script()} && git pull -q --rebase origin main && {push}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        theirs = git(os.path.join(self.home, "other"), "rev-parse", "HEAD")
+        self.run_bash_between_hooks(self.undo_command(self.report(), "push"))
+        self.assertEqual(self.remote_sha("main"), theirs)
+
+    def earlier_pull_and_push(self) -> str:
+        """Reflog lines of earlier calls, and the commit the remote is at after them."""
+        self.colleague_pushes()
+        git(self.repo, "pull", "-q", "origin", "main")
+        git(self.repo, "commit", "-qm", "earlier", "--allow-empty")
+        git(self.repo, "push", "-q", "origin", "main")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def test_fetch_after_the_push_or_in_an_earlier_call_leaves_the_undo_as_it_was(self):
+        before = self.earlier_pull_and_push()
+        command = f"git commit -qm mine --allow-empty && git push -q origin main && {self.colleague_script()} && git fetch -q origin"
+        r = self.run_bash_between_hooks(command)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.pushes(), [("main", before, git(self.repo, "rev-parse", "HEAD"))])
+
+    def test_call_pending_with_push_lines_only_takes_no_earlier_fetch_for_its_own(self):
+        before = self.earlier_pull_and_push()
+        pending_dir = os.path.join(self.home, ".local/state/claude-code/git-ops/pending")
+
+        def as_the_previous_version():
+            [name] = os.listdir(pending_dir)
+            path = os.path.join(pending_dir, name)
+            with open(path) as f:
+                pending = json.load(f)
+            logs = pending.pop("reflogs", None) or pending["push_logs"]
+            pending["push_logs"] = {root: {remote: [l for l in lines if "\tupdate by push" in l] for remote, lines in by.items()} for root, by in logs.items()}
+            with open(path, "w") as f:
+                json.dump(pending, f)
+
+        self.run_bash_between_hooks("git commit -qm mine --allow-empty && git push -q origin main", meanwhile=as_the_previous_version)
+        self.assertEqual(self.pushes(), [("main", before, git(self.repo, "rev-parse", "HEAD"))])
 
     def test_stash_push_with_pull_is_not_a_push(self):
         git(self.repo, "branch", "-q", "-u", "origin/main")
@@ -249,7 +316,7 @@ class GitOpsJournalTest(JournalCase):
             path = os.path.join(pending_dir, name)
             with open(path) as f:
                 pending = json.load(f)
-            for key in ("switches", "adds_worktree", "pulls", "push_logs"):
+            for key in ("switches", "adds_worktree", "pulls", "reflogs"):
                 pending.pop(key, None)
             with open(path, "w") as f:
                 json.dump(pending, f)
@@ -345,6 +412,19 @@ class GitOpsJournalTest(JournalCase):
         [entry] = self.journal()
         self.assertEqual((entry["op"], entry["branch"], entry["after"], entry["verified"]),
                          ("push", "feat", git(wt, "rev-parse", "HEAD"), False))
+
+    def test_commit_pulled_while_the_remote_does_not_answer_is_what_the_push_replaced(self):
+        bindir = os.path.join(self.home, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "git"), "w") as f:
+            f.write(f'#!/bin/sh\ncase " $* " in *" ls-remote "*) exit 1;; esac\nexec {shlex.quote(shutil.which("git"))} "$@"\n')
+        os.chmod(os.path.join(bindir, "git"), 0o755)
+        theirs = []
+        with mock.patch.dict(os.environ, {"PATH": f"{bindir}:{os.environ['PATH']}"}):
+            self.run_bash_between_hooks("git commit -qm two --allow-empty && git pull -q --rebase origin main && git push -q origin main",
+                                        waiting=lambda: theirs.append(self.colleague_pushes()))
+        [entry] = self.journal()
+        self.assertEqual((entry["before"], entry["verified"]), (theirs[0], False))
 
     def test_earlier_push_is_not_taken_for_new_when_the_reflog_could_not_be_read_before(self):
         # Only the pre hook fails to read it; the older push would then look like this call's.

@@ -139,31 +139,40 @@ def logs_no_push(root: str, ref: str) -> bool:
     return git(root, "config", "--type=bool", "--get", "core.logAllRefUpdates") == "false" and git(root, "reflog", "exists", ref) is None
 
 
-def push_log(root: str, remote: str) -> list[str] | None:
-    """The reflog lines a push wrote on remote's tracking refs, newest first for each ref; None when git
-    couldn't tell, as old pushes would look new against an empty log."""
+def reflog(root: str, remote: str) -> list[str] | None:
+    """The reflog lines of remote's tracking refs, newest first for each ref; None when git couldn't tell,
+    as old pushes would look new against an empty log."""
     out = git(root, "log", "-g", "--date=unix", "--format=%gD%x09%H%x09%gs", f"--remotes={remote}")
     if out is None:
         return None
-    return [line for line in out.splitlines() if line.partition("\t")[2].partition("\t")[2].startswith("update by push")]
+    return [line.rstrip("\t") for line in out.splitlines()]  # git() strips the last line's empty message
 
 
-def pushed_since(remote: str, before: list[str] | None, after: list[str] | None) -> dict[str, str]:
-    """Each branch pushed between two push_log() of remote, with the commit the last of those pushes sent."""
+def pushed_since(remote: str, before: list[str] | None, after: list[str] | None) -> tuple[dict[str, str], dict[str, str]]:
+    """(sent, taken_in) between two reflog() of remote: each branch pushed, with the commit its last push sent;
+    and, of those, the ones fetched or pulled before that push, with the commit last taken in then."""
+    sent, taken_in, fetched = {}, {}, {}
     if before is None or after is None:
-        return {}
+        return sent, taken_in
     old = collections.Counter(before)
     prefix = f"refs/remotes/{remote}/"
-    sent = {}
-    for line in after:
+    for line in reversed(after):  # oldest first
         if old[line]:
             old[line] -= 1
             continue
-        selector, sha, _ = line.split("\t", 2)
+        selector, _, rest = line.partition("\t")
+        sha, _, message = rest.partition("\t")
         ref = selector.rsplit("@{", 1)[0]
-        if ref.startswith(prefix):
-            sent.setdefault(ref[len(prefix) :], sha)
-    return sent
+        if not ref.startswith(prefix):
+            continue
+        branch = ref[len(prefix) :]
+        if not message.startswith("update by push"):
+            fetched[branch] = sha
+            continue
+        sent[branch] = sha
+        if branch in fetched:
+            taken_in[branch] = fetched[branch]
+    return sent, taken_in
 
 
 def local_changes(
@@ -195,17 +204,20 @@ def local_changes(
 
 
 def push_changes(
-    root: str, remote: str, before: dict | None, after: dict | None, b_refs: dict, a_refs: dict, sent: dict[str, str] | None
+    root: str, remote: str, before: dict | None, after: dict | None, b_refs: dict, a_refs: dict, sent: dict[str, str] | None,
+    taken_in: dict[str, str],
 ) -> list[dict]:
     """The call's pushes: those sent, pushed_since() of the call, and branches the remote moved without a
     reflog line, to a tracking ref that already held that commit or, with no tracking ref, to a commit we
-    have. sent is None when the pre hook took no push_log()."""
+    have. sent is None when the pre hook took no reflog(). What a push replaced is taken_in's commit if the
+    branch has one, as others may have pushed after the pre hook looked."""
     prefix = f"refs/remotes/{remote}/"
     entries = []
     if before is not None and after is not None:
         for branch, sha in (sent or {}).items():
-            if before.get(branch) != sha:
-                entries.append({"op": "push", "remote": remote, "branch": branch, "before": before.get(branch), "after": sha, "verified": True})
+            replaced = taken_in.get(branch, before.get(branch))
+            if replaced != sha:
+                entries.append({"op": "push", "remote": remote, "branch": branch, "before": replaced, "after": sha, "verified": True})
         for branch, sha in after.items():
             if branch in (sent or {}) or before.get(branch) == sha:
                 continue
@@ -225,8 +237,9 @@ def push_changes(
                 if ref.startswith(prefix) and (git(root, "reflog", "show", "-1", "--format=%gs", ref) or "").startswith("update by push")
             }
         for branch, sha in sent.items():
-            if b_refs.get(prefix + branch) != sha:
-                entries.append({"op": "push", "remote": remote, "branch": branch, "before": b_refs.get(prefix + branch), "after": sha, "verified": False})
+            replaced = taken_in.get(branch, b_refs.get(prefix + branch))
+            if replaced != sha:
+                entries.append({"op": "push", "remote": remote, "branch": branch, "before": replaced, "after": sha, "verified": False})
     for e in entries:
         e["repo"] = root
     return entries
