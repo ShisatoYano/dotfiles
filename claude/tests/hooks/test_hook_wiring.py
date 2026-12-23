@@ -81,6 +81,7 @@ PRE_TOOL_USE = {
     "block-worker-write-outside.py": ("agents/worker.md", ["Bash", "Write", "Edit"]),
     "require-japanese-question.py": ("settings.json", ["AskUserQuestion"]),
 }
+ALSO_WIRED = [("block-worker-write-outside.py", "agents/reviewer.md", ["Bash"])]
 
 MIN_GATE_TIMEOUT_SECONDS = 60
 
@@ -110,11 +111,11 @@ def tools_reaching(settings_path: str, script: str, tools: list[str]) -> set[str
 def unreached(settings_path: str, agents_dir: str) -> dict[str, set[str]]:
     """The tools each PreToolUse hook misses where PRE_TOOL_USE says it is wired."""
     missed = {}
-    for script, (source, tools) in PRE_TOOL_USE.items():
+    for script, source, tools in [(s, *wired) for s, wired in PRE_TOOL_USE.items()] + ALSO_WIRED:
         path = settings_path if source == "settings.json" else os.path.join(agents_dir, os.path.basename(source))
         missing = set(tools) - tools_reaching(path, script, tools)
         if missing:
-            missed[script] = missing
+            missed.setdefault(script, set()).update(missing)
     return missed
 
 

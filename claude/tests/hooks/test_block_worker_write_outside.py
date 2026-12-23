@@ -3,7 +3,8 @@
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
 Expected verdicts come from the hook's docstring, not from its code. HOME and a
-repository are made in a temporary folder outside the scratchpad root.
+repository are made in a temporary folder outside the scratchpad root; the
+cases that need a real scratchpad folder make one under it.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -58,7 +59,8 @@ BLOCKED = [
 PASSED = [
     ("a relative path", "echo x > out.log"),
     ("a new folder in the repository", "cp a new/dir/b"),
-    ("the scratchpad", f"echo x > {IN}/f && cp a {IN}/b && tee {IN}/c"),
+    ("the scratchpad", f"echo x > {IN}/t/f && cp a {IN}/t/b && tee {IN}/t/c"),
+    ("a folder named scratchpad in the repository", "echo x > scratchpad/f"),
     ("the repository's .git", "echo msg > .git/msg"),
     ("/dev/null and descriptors", "make > /dev/null 2>&1; echo x >&2; echo x > /dev/stderr; exec 3>&-"),
     ("reading from outside", f"cat < /etc/hostname; cp {REPORT} report.md"),
@@ -107,7 +109,7 @@ class BlockWorkerWriteOutsideTest(unittest.TestCase):
         report = os.path.join(self.home, ".local", "state", "claude-code", "token-eff", "report.md")
         for tool in ("Write", "Edit"):
             for path, verdict in [(report, "block"), (os.path.join(self.repo, "new", "f"), "pass"),
-                                  (f"{IN}/f", "pass")]:
+                                  (f"{IN}/t/f", "pass"), (f"{IN}/f", "block")]:
                 with self.subTest(tool=tool, path=path):
                     self.assertEqual(self.file_verdict(tool, path), verdict)
 
@@ -132,6 +134,58 @@ class BlockWorkerWriteOutsideTest(unittest.TestCase):
         r = run_hook_process(HOOK, bash(f"echo x > {REPORT}", self.repo), self.home)
         self.assertEqual(r.returncode, 2)
         self.assertIn("状態: 相談", r.stderr)
+
+    def make_scratchpad(self):
+        """A real scratchpad folder under the root, with a subdirectory t."""
+        os.makedirs(ROOT, exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(tmp.cleanup)
+        pad = os.path.join(os.path.realpath(tmp.name), "scratchpad")
+        os.makedirs(os.path.join(pad, "t"))
+        return pad
+
+    def test_writes_directly_into_a_scratchpad_are_blocked(self):
+        pad = self.make_scratchpad()
+        os.symlink(pad, os.path.join(pad, "t", "link"))
+        cases = [
+            (f"echo x > {pad}/f", None),
+            (f"echo x >> {pad}/f", None),
+            (f"echo x | tee {pad}/f", None),
+            (f"cp a {pad}/f", None),
+            (f"mv a {pad}/f", None),
+            (f"cp a {pad}", None),
+            (f"mv a {pad}/", None),
+            (f"cp -t {pad} a b", None),
+            (f"echo x > {pad}/t/../f", None),
+            (f"echo x > {pad}/t/link/f", None),
+            ("echo x > f", pad),
+            ("cp ../a .", pad),
+        ]
+        for command, cwd in cases:
+            with self.subTest(command=command, cwd=cwd):
+                self.assertEqual(self.verdict(command, cwd), "block")
+        for tool in ("Write", "Edit"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.file_verdict(tool, f"{pad}/f"), "block")
+
+    def test_writes_under_a_scratchpad_pass(self):
+        pad = self.make_scratchpad()
+        for command in [
+            f"echo x > {pad}/t/f && echo x | tee {pad}/t/g && cp a {pad}/t/h && mv a {pad}/t/i",
+            f"cp a {pad}/t && mv a {pad}/t/",
+            f"echo msg > {pad}/.git/msg",
+            f"echo x > {pad}/t/new/f",
+            f"echo x > {os.path.dirname(pad)}/f",
+        ]:
+            with self.subTest(command):
+                self.assertEqual(self.verdict(command), "pass")
+
+    def test_message_for_a_scratchpad_points_to_the_given_directory(self):
+        r = run_hook_process(HOOK, bash(f"echo x > {IN}/f", self.repo), self.home)
+        self.assertEqual(r.returncode, 2)
+        for text in ("スクラッチパッド直下", "渡された一時ディレクトリの下", "状態: 相談"):
+            with self.subTest(text):
+                self.assertIn(text, r.stderr)
 
     def test_unexpected_input_passes(self):
         for payload in [{"tool_name": "Read", "tool_input": {"file_path": "/etc/x"}},
