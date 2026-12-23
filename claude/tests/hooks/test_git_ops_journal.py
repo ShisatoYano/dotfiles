@@ -71,7 +71,7 @@ class JournalCase(unittest.TestCase):
         if not r.stdout:
             return ""
         shown = json.loads(r.stdout)
-        self.assertEqual(list(shown), ["systemMessage"])  # no block decision
+        self.assertEqual(list(shown), ["systemMessage"])
         return shown["systemMessage"]
 
     def undo_command(self, report: str, op: str) -> str:

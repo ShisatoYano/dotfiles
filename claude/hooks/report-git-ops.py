@@ -11,11 +11,9 @@ a push of the wrong commits or a repository left on another branch would go
 unnoticed. Reporting at the end of every turn that changed something keeps
 each change in front of the user while it is still cheap to undo.
 
-The report is a systemMessage, shown to the user without going through the
-model: blocking the stop to have the model repeat it made the list the turn's
-last reply and buried the completion report before it. The report is built
-before the reported count is saved, so an error leaves the entries unreported.
-Any unexpected error fails open (exit 0, no output).
+A systemMessage, not a block: having the model repeat the list buried its
+completion report. Built before the count is saved, so an error leaves the
+entries unreported; any error fails open (exit 0, no output).
 """
 import json
 import os
