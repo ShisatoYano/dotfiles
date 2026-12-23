@@ -14,6 +14,9 @@ each change in front of the user while it is still cheap to undo.
 A systemMessage, not a block: having the model repeat the list buried its
 completion report. Built before the count is saved, so an error leaves the
 entries unreported; any error fails open (exit 0, no output).
+
+Says nothing while the cwd is a temporary directory (temp_dirs.py), leaving the
+entries to a later stop.
 """
 import json
 import os
@@ -21,6 +24,7 @@ import shlex
 import sys
 
 import git_ops_state as state
+import temp_dirs
 
 MESSAGE = (
     "このターンの git 操作と取り消し方です。取り消すかはユーザーが決めます。"
@@ -103,8 +107,9 @@ def status_lines(entries: list[dict], start: dict) -> list[str]:
 
 def main() -> int:
     try:
-        session = json.load(sys.stdin).get("session_id")
-        if not session:
+        data = json.load(sys.stdin)
+        session = data.get("session_id")
+        if not session or temp_dirs.is_temp_trial(data.get("cwd"), state.STATE_DIR):
             return 0
         journal = state.read_journal(session)
         meta = state.load_json(state.meta_path(session), {})

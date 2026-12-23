@@ -56,7 +56,7 @@ def called_scripts(settings_path: str) -> set[str]:
 
 
 # Modules the hooks import; settings.json never runs them itself.
-SHARED_MODULES = {"shell_commands.py", "git_ops_state.py"}
+SHARED_MODULES = {"shell_commands.py", "git_ops_state.py", "temp_dirs.py"}
 
 
 def hook_scripts() -> set[str]:

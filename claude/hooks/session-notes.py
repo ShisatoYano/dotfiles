@@ -26,6 +26,9 @@ context.
   claude/ has grown past AUDIT_THRESHOLD lines since the commit in
   AUDIT_RECORD, or when that record is missing; silent if git cannot tell.
 
+Does nothing for a trial in a temporary directory (temp_dirs.py): no output,
+and no note or reminder file is pruned or removed.
+
 Any unexpected error fails open (exit 0).
 """
 import json
@@ -34,6 +37,8 @@ import re
 import subprocess
 import sys
 import time
+
+import temp_dirs
 
 NOTES_DIR = os.path.expanduser("~/.local/state/claude-code/session-notes")
 WARN_DIR = os.path.expanduser("~/.local/state/claude-code/context-warnings")
@@ -116,7 +121,7 @@ def main() -> int:
     try:
         data = json.load(sys.stdin)
         session_id = data.get("session_id")
-        if not session_id:
+        if not session_id or temp_dirs.is_temp_trial(data.get("cwd"), NOTES_DIR):
             return 0
         source = data.get("source", "")
         cwd = os.path.abspath(data.get("cwd") or os.getcwd())
