@@ -158,8 +158,133 @@ class GitOpsJournalTest(JournalCase):
         git(self.repo, "switch", "-qc", "work")
         return wt
 
+    def feat_pushed(self) -> str:
+        """A feat branch of our own on the remote, and the commit it is at."""
+        git(self.repo, "switch", "-qc", "feat")
+        git(self.repo, "commit", "-qm", "mine", "--allow-empty")
+        git(self.repo, "push", "-q", "origin", "feat")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def pushes(self) -> list[tuple]:
+        return [(e["branch"], e["before"], e["after"]) for e in self.journal() if e["op"] == "push"]
+
+    def test_force_push_over_commits_never_fetched_is_journaled(self):
+        # The tracking ref already holds what we send, so the push writes no reflog line.
+        mine = self.feat_pushed()
+        other = os.path.join(self.home, "other")
+        git(self.home, "clone", "-q", "-b", "feat", self.repo + ".git", other)
+        git(other, "commit", "-qm", "theirs", "--allow-empty")
+        git(other, "push", "-q", "origin", "feat")
+        theirs = self.remote_sha("feat")
+        self.run_bash_between_hooks("git push -qf origin feat")
+        self.assertEqual(self.pushes(), [("feat", theirs, mine)])
+
+    def test_push_recreating_a_branch_deleted_on_the_remote_is_journaled_and_undone(self):
+        mine = self.feat_pushed()
+        git(self.repo + ".git", "branch", "-D", "feat")
+        self.run_bash_between_hooks("git push -q origin feat")
+        self.assertEqual(self.pushes(), [("feat", None, mine)])
+        self.run_bash_between_hooks(self.undo_command(self.report(), "push"))
+        self.assertEqual(self.remote_sha("feat"), "")
+
+    def test_push_without_reflogs_is_journaled_and_undone(self):
+        git(self.repo, "config", "core.logAllRefUpdates", "false")
+        shutil.rmtree(os.path.join(self.repo, ".git", "logs"))
+        before = git(self.repo, "rev-parse", "HEAD")
+        self.run_bash_between_hooks("git commit -qm two --allow-empty && git push -q origin main")
+        self.assertEqual(self.pushes(), [("main", before, git(self.repo, "rev-parse", "HEAD"))])
+        self.run_bash_between_hooks(self.undo_command(self.report(), "push"))
+        self.assertEqual(self.remote_sha("main"), before)
+
+    def test_reflogs_kept_after_logging_is_turned_off_still_tell_a_fetch_from_a_push(self):
+        git(self.repo, "config", "core.logAllRefUpdates", "false")
+
+        def other_session():
+            self.colleague_pushes()
+            git(self.repo, "fetch", "-q", "origin")
+
+        self.run_bash_between_hooks("git push -q origin main", meanwhile=other_session)
+        self.assertEqual(self.journal(), [])
+
+    def script(self, name: str, body: str) -> None:
+        path = os.path.join(self.home, name)
+        with open(path, "w") as f:
+            f.write(f"#!/bin/sh\n{body}\n")
+        os.chmod(path, 0o755)
+
+    def test_switch_and_worktree_by_another_program_next_to_git_are_journaled(self):
+        git(self.repo, "branch", "other")
+        with open(os.path.join(self.repo, "Makefile"), "w") as f:
+            f.write("sw:\n\tgit switch -q other\n")
+        self.script("sw.sh", "exec git switch -q other")
+        self.script("echo", "exec git switch -q other")  # a path, so not the echo known to switch nothing
+        forms = ["../sw.sh && git status -s", "../echo && git status -s", "git stash list; make -s sw",
+                 'B=other; C="git switch -q $B"; $C && git status -s', 'f() { git "$@"; }; f switch -q other; git status -s']
+        for command in forms:
+            with self.subTest(command=command):
+                r = self.run_bash_between_hooks(command)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("switch", [e["op"] for e in self.journal()])
+                self.run_bash_between_hooks(self.undo_command(self.report(), "切替"))
+                self.assertEqual(git(self.repo, "symbolic-ref", "--short", "HEAD"), "main")
+                self.report()
+        self.script("wt.sh", "exec git worktree add -q --detach ../by-script")
+        self.run_bash_between_hooks("../wt.sh && git status -s")
+        self.run_bash_between_hooks(self.undo_command(self.report(), "worktree作成"))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "by-script")))
+
+    def test_switch_next_to_programs_that_cannot_make_one_is_not_journaled(self):
+        git(self.repo, "branch", "theirs")
+        command = "cd . && pwd && echo x | grep x | head -1 | tail -1 | wc -l && ls && cat file.txt && for i in 1; do if true; then git status -s; fi; done"
+        r = self.run_bash_between_hooks(command, meanwhile=lambda: git(self.repo, "switch", "-q", "theirs"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.journal(), [])
+
+    def test_call_pending_from_the_previous_version_is_still_journaled(self):
+        # The hooks were updated while the call ran: its pre hook saved none of the newer keys.
+        pending_dir = os.path.join(self.home, ".local/state/claude-code/git-ops/pending")
+
+        def drop_newer_keys():
+            [name] = os.listdir(pending_dir)
+            path = os.path.join(pending_dir, name)
+            with open(path) as f:
+                pending = json.load(f)
+            for key in ("switches", "adds_worktree", "pulls", "push_logs"):
+                pending.pop(key, None)
+            with open(path, "w") as f:
+                json.dump(pending, f)
+
+        bindir = os.path.join(self.home, "bin")
+        os.makedirs(bindir)
+        flag = os.path.join(self.home, "fail-ls-remote")
+        with open(os.path.join(bindir, "git"), "w") as f:  # fails ls-remote while the flag exists
+            f.write(f'#!/bin/sh\ncase " $* " in *" ls-remote "*) [ -e {shlex.quote(flag)} ] && exit 1;; esac\nexec {shlex.quote(shutil.which("git"))} "$@"\n')
+        os.chmod(os.path.join(bindir, "git"), 0o755)
+        for branch, remote_answers in (("old1", True), ("old2", False)):
+            with self.subTest(remote_answers=remote_answers):
+                if not remote_answers:
+                    open(flag, "w").close()
+                with mock.patch.dict(os.environ, {"PATH": f"{bindir}:{os.environ['PATH']}"}):
+                    self.run_bash_between_hooks(f"git switch -qc {branch} && git push -q origin {branch}", meanwhile=drop_newer_keys)
+                self.assertEqual([(e["op"], e.get("verified")) for e in self.journal() if e.get("branch") == branch and e["op"] == "push"],
+                                 [("push", remote_answers)])
+
+    def test_rebase_pull_stopped_on_a_conflict_is_journaled_as_a_switch(self):
+        self.colleague_pushes()
+        with open(os.path.join(self.repo, "o"), "w") as f:
+            f.write("mine\n")
+        git(self.repo, "add", "o")
+        git(self.repo, "commit", "-qm", "conflicting")
+        r = self.run_bash_between_hooks("git pull -q --rebase origin main")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual([(e["op"], e["from"], e["to"]) for e in self.journal()], [("switch", "main", None)])
+
+    def test_detach_another_session_makes_during_a_pull_is_not_journaled(self):
+        r = self.run_bash_between_hooks("git pull -q origin main", meanwhile=lambda: git(self.repo, "switch", "-q", "--detach"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.journal(), [])
+
     def test_another_sessions_switch_and_pull_during_a_push_are_not_journaled(self):
-        # The push is confirmed long after the pre hook ran; meanwhile main moves and the main repository follows it.
         wt = self.worktree_on_feat()
 
         def other_session():

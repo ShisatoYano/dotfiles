@@ -36,8 +36,8 @@ NO_BRANCH_COMMANDS = {
     "reflog", "repack", "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "shortlog",
     "show", "show-ref", "sparse-checkout", "status", "tag", "version",
 }
-# git commands that leave a worktree on the branch it was on (a rebase pull stopped on a conflict aside,
-# which detaches HEAD until it is finished or aborted); branch, stash and submodule depend on their words
+# git commands that leave a worktree on the branch it was on (post() covers a rebase pull stopped on a
+# conflict, which detaches HEAD until it is finished or aborted); branch, stash and submodule depend on their words
 NO_SWITCH_COMMANDS = NO_BRANCH_COMMANDS | {"fetch", "pull", "push", "remote", "worktree"}
 # git commands that add or move no worktree
 NO_WORKTREE_COMMANDS = NO_BRANCH_COMMANDS | {"branch", "checkout", "fetch", "pull", "push", "remote", "stash", "switch"}
@@ -46,6 +46,13 @@ NO_WORKTREE_COMMANDS = NO_BRANCH_COMMANDS | {"branch", "checkout", "fetch", "pul
 BRANCH_NO_CREATE_OPTS = {
     "-l", "--list", "--show-current", "-d", "-D", "--delete", "--contains", "--no-contains", "--merged",
     "--no-merged", "--points-at", "-u", "--set-upstream-to", "--unset-upstream", "--edit-description",
+}
+# programs and shell words that neither switch branches nor add worktrees, as they run no other command; any other
+# program next to git may, and so may one named by a path or an expansion
+NO_SWITCH_PROGRAMS = {
+    "[", "basename", "cat", "cd", "cmp", "cut", "date", "df", "diff", "dirname", "du", "echo", "egrep", "exit",
+    "export", "false", "fgrep", "grep", "head", "jq", "ls", "mkdir", "printf", "pwd", "readlink", "realpath",
+    "set", "sleep", "stat", "tail", "test", "touch", "tr", "true", "uniq", "unset", "wc", "which", "done", "fi", "for",
 }
 # git rebase short options taking a value; the rest of the word, if any, is that value
 REBASE_SHORT_OPTS_WITH_ARG = "CSXrsx"
@@ -61,6 +68,7 @@ class Scan(NamedTuple):
     creates_branch: bool
     switches: bool
     adds_worktree: bool
+    pulls: bool
 
 
 def push_remote_arg(args: list[str]) -> str | None:
@@ -167,10 +175,13 @@ def scan_command(command: str, cwd: str) -> Scan:
 
     shell_commands.start_clock()
     dirs, pushes, opens_pr, runs_git = [cwd], [], False, False
-    creates = switches = adds_worktree = False
-    for tokens in shell_commands.runnable_commands(command):
-        name = os.path.basename(tokens[0]) if tokens else ""
+    creates = switches = adds_worktree = pulls = False
+    for words in shell_commands.runnable_words(command):
+        name = shell_commands.plain_name(words[0])
+        tokens = [name] + [w.value for w in words[1:]]
         if name not in ("git", "gh"):
+            if words[0].value not in NO_SWITCH_PROGRAMS:
+                switches = adds_worktree = True
             continue
         runs_git = True
         if name == "gh":
@@ -187,9 +198,10 @@ def scan_command(command: str, cwd: str) -> Scan:
         creates = creates or creates_branch(sub, args, where)
         switches = switches or may_switch(sub, args)
         adds_worktree = adds_worktree or may_add_worktree(sub, args)
+        pulls = pulls or sub == "pull"
         if sub == "push":
             pushes.append((where, push_remote_arg(args)))
-    return Scan(dirs, pushes, opens_pr, runs_git, creates, switches, adds_worktree)
+    return Scan(dirs, pushes, opens_pr, runs_git, creates, switches, adds_worktree, pulls)
 
 
 def pre(data: dict) -> None:
@@ -223,7 +235,7 @@ def pre(data: dict) -> None:
         state.pending_path(session, tool_use_id),
         {
             "command": command, "opens_pr": scan.opens_pr, "creates_branch": scan.creates_branch, "switches": scan.switches,
-            "adds_worktree": scan.adds_worktree, "snapshots": snaps, "remotes": remotes, "push_logs": push_logs,
+            "adds_worktree": scan.adds_worktree, "pulls": scan.pulls, "snapshots": snaps, "remotes": remotes, "push_logs": push_logs,
         },
     )
 
@@ -242,10 +254,15 @@ def post(data: dict) -> None:
         if not os.path.isdir(root):
             continue
         after = state.snapshot(root)
-        entries += state.local_changes(root, before, after, pending["creates_branch"], pending["switches"], pending["adds_worktree"])
+        # A pending file an older pre hook wrote has not every key; it is then judged as that version did.
+        switches = pending.get("switches", True) or (pending.get("pulls", False) and state.is_rebasing(root))
+        entries += state.local_changes(
+            root, before, after, pending.get("creates_branch", True), switches, pending.get("adds_worktree", True)
+        )
         for remote, heads in pending["remotes"].get(root, {}).items():
             now = state.remote_heads(root, remote) if heads is not None else None
-            sent = state.pushed_since(remote, pending["push_logs"][root][remote], state.push_log(root, remote))
+            logs = pending.get("push_logs")
+            sent = state.pushed_since(remote, logs[root][remote], state.push_log(root, remote)) if logs else None
             entries += state.push_changes(root, remote, heads, now, before["refs"], after["refs"], sent)
     if pending["opens_pr"]:
         output = json.dumps([data.get("tool_response"), data.get("error")])
