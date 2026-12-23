@@ -185,9 +185,7 @@ SKILL_PATHS = [
 
 LONG_BODY = "あ" * 199 + "い" + "う" * 50
 
-# Risk 4: a review sent with a body and inline comments the user didn't see in
-# the ask. The ask shows what the POST sends. (why, files in the cwd, command,
-# texts the reason must contain, texts it must not)
+# Risk 4: the ask shows what an allowed POST sends. (why, files in the cwd, command, shown, hidden)
 SHOWN = [
     (
         "Approve without a body",
@@ -252,6 +250,27 @@ SHOWN = [
         ["判定(event): APPROVE", "本文(6字): in sub"],
         [],
     ),
+    (
+        "raw field keeps @ as text",
+        {"b.md": "from file"},
+        "gh api -X POST repos/OWNER/REPO/issues/1/comments -f body=@b.md",
+        ["本文(5字): @b.md"],
+        ["from file"],
+    ),
+    (
+        "last --input wins",
+        {"a.json": '{"event": "APPROVE"}', "b.json": '{"event": "COMMENT", "body": "x"}'},
+        "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input a.json --input b.json",
+        ["判定(event): COMMENT"],
+        ["APPROVE"],
+    ),
+    (
+        "content still shown when the command text has merge",
+        {"b.md": "thanks"},
+        "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@b.md --jq '.id' # gh pr merge 1 --match-head-commit abc1234",
+        ["本文(6字): thanks"],
+        [],
+    ),
 ]
 
 # Risk 4: content the hook can't read is blocked rather than asked without it.
@@ -265,6 +284,13 @@ UNREADABLE = [
     ("--input from standard input", {}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input -"),
     ("body file from standard input", {}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@-"),
     ("inline comments as fields", {}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews -f 'comments[][path]=a.py'"),
+    ("--input with a field", {"r.json": '{"event": "APPROVE"}'}, "gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json -f event=APPROVE"),
+    ("cwd changed by env -C", {"r.json": '{"event": "APPROVE"}'}, "env -C /tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("cwd changed by env --chdir", {"r.json": '{"event": "APPROVE"}'}, "env --chdir=/tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("cwd changed by sudo -D", {"r.json": '{"event": "APPROVE"}'}, "sudo -D /tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("cwd changed by sudo --chdir", {"r.json": '{"event": "APPROVE"}'}, "sudo --chdir /tmp gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json"),
+    ("body file is /dev/stdin", {"b.md": "x"}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@/dev/stdin < b.md"),
+    ("body file is /dev/fd/0", {"b.md": "x"}, "gh api -X POST repos/OWNER/REPO/issues/1/comments -F body=@/dev/fd/0 < b.md"),
 ]
 
 # The body files the allowed POSTs in SKILL_PATHS read; an unreadable body is blocked.
@@ -345,6 +371,11 @@ class BlockPrWriteActionsTest(unittest.TestCase):
         for why, files, command in UNREADABLE:
             with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
                 self.assertEqual(run_hook(command, cwd=write_files(tmp, files))[0], "block")
+
+    def test_fifo_input_is_blocked_quickly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkfifo(os.path.join(tmp, "r.json"))
+            self.assertEqual(run_hook("gh api -X POST repos/OWNER/REPO/pulls/1/reviews --input r.json", cwd=tmp)[0], "block")
 
     def test_daily_mentions_pass(self):
         for why, command in DAILY:
