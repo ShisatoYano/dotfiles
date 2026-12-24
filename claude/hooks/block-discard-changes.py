@@ -18,6 +18,21 @@ throw changes away and are blocked, as is `git worktree remove -f/--force`,
 which removes a worktree with uncommitted or untracked changes in it (in
 any prefix git takes, such as --forc).
 
+The hook does not follow `cd`, except to let `git checkout <commit>` through,
+and only when the whole command is plain: every simple command is literally cd,
+git, echo, head or tail (no assignment, reserved word or wrapper), there are at
+most MAX_CDS cds, each taking one fixed directory, git takes no global option
+but -C and --no-pager, and there is no "(" or backtick (substitutions,
+subshells, functions), "<<", "${", "$[", "}<" or "}>" anywhere, quoted or not.
+<commit> must then resolve in the hook's cwd or where some cd may lead, and
+match a tracked path in none of them (any cd may fail, leaving git where it
+was). A relative cd keeps the command blocked when the environment has CDPATH.
+
+Limit: the repositories are read as they are before the command runs, so what
+an earlier git command or redirect in it changes is not seen. Nor is what git
+itself runs (submodule foreach, rebase -x, an alias), here as everywhere in
+this hook.
+
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or TIME_LIMIT
 blocks too, and so does an unexpected error when the command contains "git"
@@ -25,6 +40,7 @@ blocks too, and so does an unexpected error when the command contains "git"
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -61,6 +77,14 @@ OPTS_WITH_ARG = {
     "--config-env",
 }
 
+# The only commands a line may run for a checkout after cd to pass.
+PLAIN_COMMANDS = {"cd", "git", "echo", "head", "tail"}
+# Substitutions, subshells and functions, heredocs, and ways to assign a variable (CDPATH).
+NOT_PLAIN = re.compile(r"[(`]|<<|\$[{\[]|\}[<>]")
+# Each cd can triple the places to check.
+MAX_CDS = 4
+
+
 def git_subcommand(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
     """Return (subcommand, its args, directory git runs in)."""
     if not tokens or tokens[0] != "git":
@@ -92,7 +116,83 @@ def is_commit(rev: str, cwd: str) -> bool:
             == 0
         )
     except (OSError, subprocess.SubprocessError):
-        return False  # unresolvable (e.g. wrong cwd after `cd`): treat as pathspec
+        return False  # can't tell (no such directory, git missing or slow): treat as pathspec
+
+
+def may_be_tracked(path: str, cwd: str) -> bool:
+    """Whether path may match a tracked file in cwd, deleted ones included."""
+    if not os.path.isdir(cwd):
+        return False  # git can't run there
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", "--", path],
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "LC_ALL": "C"},  # for the message below
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    # 1: no match. Any other failure leaves it unknown, except outside a repository.
+    return result.returncode != 1 and b"not a git repository" not in result.stderr
+
+
+def cd_target(word) -> str | None:
+    """The directory `cd <word>` names, or None when the text doesn't fix it."""
+    value = word.value
+    if word.unsafe or value.startswith("-"):
+        return None
+    pieces = word.pieces()
+    if not value.startswith("~") or not pieces[0][1]:
+        return value  # a quoted or escaped ~ is a plain name
+    if value == "~" or (value.startswith("~/") and pieces[1][1]):
+        return os.path.expanduser(value)
+    return None  # ~user, ~+, ~-
+
+
+def points_git_elsewhere(argv) -> bool:
+    """Whether a git command has a global option other than -C and --no-pager,
+    such as --git-dir, --work-tree or -c core.worktree=..."""
+    i = 1
+    while i < len(argv) and argv[i].value in ("-C", "--no-pager"):
+        i += 2 if argv[i].value == "-C" else 1
+    return i < len(argv) and argv[i].value.startswith("-")
+
+
+def cd_places(command: str, cwd: str) -> list[str] | None:
+    """cwd and every directory the cds of a plain command (see above) may lead to, or None if it isn't one."""
+    if NOT_PLAIN.search(command.replace("\\\n", "")):
+        return None
+    places, count = [cwd], 0
+    for argv in shell_commands.split_commands(command)[0]:
+        name = argv[0].value
+        if name not in PLAIN_COMMANDS or (name == "git" and points_git_elsewhere(argv)):
+            return None
+        if name != "cd":
+            continue
+        target = cd_target(argv[1]) if len(argv) == 2 else None
+        count += 1
+        if target is None or count > MAX_CDS:
+            return None
+        if not os.path.isabs(target) and os.environ.get("CDPATH"):
+            return None
+        # Any earlier cd may have failed, so build on every place so far. bash takes ".." off the
+        # path's text (normpath), but follows symlinks instead when that names no directory.
+        joined = [os.path.join(place, target) for place in places]
+        places = list(dict.fromkeys(places + joined + [os.path.normpath(path) for path in joined]))
+    return places
+
+
+def switches_after_cd(tokens: list[str], command: str, cwd: str) -> bool:
+    """Whether a `git checkout <word>` blocked in cwd can only switch, given the command's cds."""
+    runs = [run for place in cd_places(command, cwd) or [] if (run := git_subcommand(tokens, place))]
+    if not runs or len(runs[0][1]) != 1:
+        return False  # not a plain command, or more than the one word (-f <commit> discards)
+    rev = runs[0][1][0]
+    # -C is relative to the place. realpath is where git ends up, and merges spellings of one place.
+    dirs = list(dict.fromkeys(os.path.realpath(run[2]) for run in runs))
+    return any(is_commit(rev, d) for d in dirs) and not any(may_be_tracked(rev, d) for d in dirs)
 
 
 def switch_discards(args: list[str]) -> bool:
@@ -195,7 +295,7 @@ def find_discard(command: str, cwd: str) -> str | None:
         if not parsed:
             continue
         reason = discard_reason(*parsed)
-        if reason:
+        if reason and not (parsed[0] == "checkout" and switches_after_cd(tokens, command, cwd)):
             return f"{reason}: {segment}"
     return None
 
