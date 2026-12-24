@@ -33,8 +33,11 @@ expansion, the variables the command assigns one literal value (and $HOME) and
 word splitting. Blocked: a target outside every working tree and the scratchpad
 root, another session's scratchpad (by the hook input's scratchpad_dir), a
 scratchpad folder or one holding such folders (named or matched by a glob), and
-directly in one, a glob, braces or a file. Directories directly in it and what
-lies under them pass.
+directly in one, a glob, a file or a link, and a name that does not exist if
+braces spelled it out or truncate or shred is given it. Directories directly in
+it and what lies under them pass, so braces naming only existing directories
+there do too. Under the session's own scratchpad (when known), a folder merely
+named scratchpad is not taken for one.
 
 Known limits, which pass: a written path bash expands ($VAR, globs, braces), a
 relative path in a command that changes directory, mv's source (only where mv
@@ -149,7 +152,10 @@ def resolved(path: str, writes: bool) -> str:
 
 def in_scratchpad_itself(path: str, pad: str | None) -> bool:
     parent = os.path.dirname(path)
-    return parent == pad or os.path.basename(parent) == "scratchpad"
+    # Under the session's own scratchpad, a folder merely named scratchpad is an ordinary one.
+    if pad and path.startswith(pad + "/"):
+        return parent == pad
+    return os.path.basename(parent) == "scratchpad"
 
 
 def refused(real: str, pad: str | None, writes: bool, listed: bool) -> str | None:

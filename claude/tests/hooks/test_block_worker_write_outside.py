@@ -313,6 +313,16 @@ class BlockWorkerWriteOutsideTest(unittest.TestCase):
                 self.assertEqual(self.delete_verdict(command, pad, pad), "block")
         self.assertEqual(self.delete_verdict("rm f", pad, f"{pad}/t"), "pass")
 
+    def test_a_folder_named_scratchpad_under_ones_own_is_an_ordinary_one(self):
+        # A glob match was judged by its parent's name even under the session's own scratchpad.
+        pad, _ = self.make_session()
+        os.makedirs(f"{pad}/t/scratchpad/d")
+        open(f"{pad}/t/scratchpad/f", "w").close()
+        for command in (f"rm -rf {pad}/t/scratchpad/*", f"rm -rf {pad}/t/*/*",
+                        f"find {pad}/t/scratchpad/* -delete"):
+            with self.subTest(command):
+                self.assertEqual(self.delete_verdict(command, pad), "pass")
+
     def test_without_scratchpad_dir_other_sessions_are_not_told_apart(self):
         pad, other = self.make_session()
         for command, verdict in [
