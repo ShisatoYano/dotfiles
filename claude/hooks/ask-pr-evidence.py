@@ -16,11 +16,12 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 --body-file/-F file, read relative to the cwd after any plain `cd`. For
 --body-file - (a heredoc) the whole command text stands in for the body.
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
-UI) is not seen; --web, --fill and a body built from $(...) ask.
+UI) is not seen. --web and --fill add no evidence, so without a body that
+passes they ask, as does a body built from $(...).
 A quoted heredoc given to python, python3 or node is read as data only when
-the command has no pipe, no redirection other than stderr's (2>...), no $(...),
-`...`, ${...}, <(...) or >(...) and no coproc anywhere outside quoted heredoc
-bodies; otherwise it is read as shell text, which may ask although no PR is
+the command has no pipe, no output redirection other than stderr's (2>...), no
+$(...), `...`, ${...}, <(...) or >(...) and no coproc anywhere outside quoted
+heredoc bodies (an unquoted heredoc's body counts); otherwise it is read as shell text, which may ask although no PR is
 created (python3 - <<'EOF' | tee log). Read as data, a `gh pr create` that the
 script itself hands to a shell is not seen.
 
@@ -39,13 +40,14 @@ output of ~/dotfiles/claude/scripts/compare_hooks.py. Bodies are read as
 above; this check comes after the two above, so it asks only for a draft
 with evidence.
 
-A lone, literal draft `gh pr create` with evidence, without -R/--repo/-w/--web
-in any spelling, from a session branch (--head, else the current one) is
-allowed without a prompt.
+A lone, literal draft `gh pr create` with evidence, with no word starting with
+-R, --repo, -w or --web (one inside a group of short flags, -dw, is not seen),
+from a session branch (--head, else the current one) is allowed without a
+prompt.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the prompt appears even in auto mode. An unexpected error asks
-when the command mentions `pr create`, and passes otherwise, so a bug in this
+when the command mentions `pr create` or `pr new`, and passes otherwise, so a bug in this
 script can't break every Bash call.
 """
 import json

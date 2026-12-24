@@ -298,7 +298,7 @@ class Piece(NamedTuple):
     kind: str  # "substitution", "heredoc", "herestring", "input" (target of <) or "target"
     owner: int  # index of the command it belongs to
     quoted: bool = False  # heredoc with a quoted delimiter: no expansion in the body
-    takes_stdout: bool = False  # target of a redirection other than stderr's
+    takes_stdout: bool = False  # target of an output redirection other than stderr's
 
 
 class Pieces(list):
@@ -704,10 +704,11 @@ def substitutions_in(text: str) -> list[str]:
 
 def output_may_be_taken(commands: list[list[Word]], pieces: list[Piece], pipes: set[int]) -> bool:
     """Whether a command line has anything that can hand a command's stdout to
-    something else: a pipe, a redirection other than stderr's, a substitution or
-    coproc. Not narrowed to the command it belongs to, so groups, loops and
-    exec are covered."""
+    something else: a pipe, an output redirection other than stderr's, a
+    substitution (also one in an unquoted heredoc body) or coproc. Not narrowed
+    to the command it belongs to, so groups, loops and exec are covered."""
     return (bool(pipes) or any(p.kind == "substitution" or p.takes_stdout for p in pieces)
+            or any(p.kind == "heredoc" and not p.quoted and substitutions_in(p.text) for p in pieces)
             or any(w.value == "coproc" for argv in commands for w in argv))
 
 

@@ -66,6 +66,7 @@ OUTPUT_TAKEN = [
     ("a loop written to a file", "for i in 1; do {script}\n{body}\ndone > f.sh; sh f.sh"),
     ("stdout redirected by exec", "exec > f.sh\n{script}\n{body}\nsh f.sh"),
     ("a coprocess", 'coproc {script}\n{body}\nread l <&"${{COPROC[0]}}"; eval "$l"'),
+    ("a substitution in an unquoted heredoc written to a file", "tee f.sh <<A\n$({script}\n{body}\n)\nA\nsh f.sh"),
 ]
 PRINTERS = [
     ("python3 - <<'EOF'", 'print("$(gh pr create --title t --body x)")\nEOF'),
