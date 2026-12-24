@@ -23,8 +23,9 @@ context.
   a new session_id. Notes from other directories are never listed, to avoid
   resuming the wrong task. Also, in every cwd since the settings apply to all
   projects, asks for a whole-settings audit before a settings task when
-  claude/ has grown past AUDIT_THRESHOLD lines since the commit in
-  AUDIT_RECORD, or when that record is missing; silent if git cannot tell.
+  claude/, not counting claude/tests, has grown past AUDIT_THRESHOLD lines
+  since the commit in AUDIT_RECORD, or when that record is missing; silent if
+  git cannot tell.
 
 Does nothing for a trial in a temporary directory (temp_dirs.py): no output,
 and no note or reminder file is pruned or removed.
@@ -48,8 +49,9 @@ MAX_LISTED = 3
 NOTE_FORMAT = os.path.expanduser("~/.claude/skills/session-pickup/references/progress-record-format.md")
 DOTFILES = os.path.expanduser("~/dotfiles")
 AUDIT_RECORD = os.path.expanduser("~/.local/state/claude-code/principle-audit/last-audit")
-# Why: provisional, from one case (#141): counted from #140, claude/ grew 999 lines by #141 and 1,037 by #142.
-AUDIT_THRESHOLD = 1000
+# Why: provisional, from one case (#141): counted from #140, claude/ outside claude/tests grew 487 lines by #141
+# and 525 by #142.
+AUDIT_THRESHOLD = 500
 SHORTSTAT = re.compile(r"(?: \d+ files? changed(?:, (\d+) insertions?\(\+\))?(?:, \d+ deletions?\(-\))?)?\n?")
 ENTRY_POINTS = "タスクを始めるときは`task-workflow`、前の作業の続きは`session-pickup`を使ってください。"
 
@@ -93,7 +95,7 @@ def recent_notes_for(cwd: str, exclude: str, now: float) -> list[tuple[float, st
 
 
 def audit_reminder() -> str | None:
-    """Ask for a whole-settings audit if claude/ grew too much since the last one."""
+    """Ask for a whole-settings audit if claude/, not counting claude/tests, grew too much since the last one."""
     if not os.path.isdir(DOTFILES):
         return None
     try:
@@ -106,13 +108,13 @@ def audit_reminder() -> str | None:
     elif not re.fullmatch(r"[0-9a-f]{4,40}", commit):
         return None
     else:
-        r = subprocess.run(["git", "-C", DOTFILES, "diff", "--shortstat", commit, "origin/main", "--", "claude"],
-                           capture_output=True, text=True, timeout=2)
+        r = subprocess.run(["git", "-C", DOTFILES, "diff", "--shortstat", commit, "origin/main", "--", "claude",
+                            ":(exclude)claude/tests"], capture_output=True, text=True, timeout=2)
         m = SHORTSTAT.fullmatch(r.stdout) if r.returncode == 0 else None
         added = int(m.group(1) or 0) if m else 0
         if added <= AUDIT_THRESHOLD:
             return None
-        reason = f"前回の全体点検から`claude/`に{added:,}行足されたので"
+        reason = f"前回の全体点検から`claude/`にテスト以外で{added:,}行足されたので"
     return (f"{reason}、設定を変えるタスクを始める前に、全体点検(全体が目的・原則・設計思想から外れていないか)をするかユーザーに聞いてください。"
             f"点検を終えたら、点検したコミットを{AUDIT_RECORD}に書いてください。")
 
