@@ -1,7 +1,8 @@
 """Split a bash command line into simple commands the way bash does.
 
 Shared by the PreToolUse hooks and git-ops-journal.py, which also share
-is_pr_create. They are started as `python3 <path>`, so this file's directory
+is_pr_create and how rm, find, truncate and shred read their arguments.
+They are started as `python3 <path>`, so this file's directory
 is on sys.path and `import shell_commands` finds it.
 """
 import os
@@ -60,7 +61,13 @@ class Word:
         self.starts_expanded = False  # begins with an expansion, quoted or not: "$M" may be -XPUT
         self.flag_expanded = False  # an expansion among a "-" word's flag letters: -"$M"
         self.braces: list[list[bool]] = []  # open unquoted "{": [has "," or "..", has "-" alternative]
+        self.bare: set[int] = set()  # indices of chars outside quotes and backslashes
+        self.expanding: set[int] = set()  # indices of chars that are an expansion
         self._lead = ""
+
+    def pieces(self) -> list[tuple[str, bool, bool]]:
+        """(text, unquoted, is an expansion) for each of chars."""
+        return [(c, i in self.bare, i in self.expanding) for i, c in enumerate(self.chars)]
 
     @property
     def lead(self) -> str:
@@ -105,6 +112,9 @@ class Word:
         if not self.flag_expanded and self.lead == "-":
             self.flag_expanded = among_flag_letters(self.head())
         self.expands = True
+        self.expanding.add(len(self.chars))
+        if not in_quotes:
+            self.bare.add(len(self.chars))
         self.splits = self.splits or not in_quotes
 
 
@@ -438,6 +448,7 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
             i += 1
         else:
             word = cur()
+            word.bare.add(len(word.chars))
             word.chars.append(c)
             # Brace expansion is tracked in this one pass; a look-ahead per "{"
             # made a run of them quadratic.
@@ -459,6 +470,34 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
             i += 1
     end_command()
     return commands, nested, pipes
+
+
+def brace_expansions(pieces: list, start: int = 0) -> list[list]:
+    """Word.pieces() of each word bash's brace expansion makes of pieces, at
+    unquoted {a,b} only: a sequence ({1..3}) stays as written."""
+    for i in range(start, len(pieces)):
+        Clock.check_time()
+        if pieces[i] != ("{", True, False):
+            continue
+        depth, cuts = 1, [i]
+        for j in range(i + 1, len(pieces)):
+            text, bare, _ = pieces[j]
+            if not bare:
+                continue
+            if text == "," and depth == 1:
+                cuts.append(j)
+            depth += (text == "{") - (text == "}")
+            if not depth:
+                break
+        if depth or len(cuts) == 1:
+            continue
+        head, tail = pieces[:i], pieces[j + 1 :]
+        return [
+            word
+            for a, b in zip(cuts, cuts[1:] + [j])
+            for word in brace_expansions(head + pieces[a + 1 : b] + tail, i)
+        ]
+    return [pieces]
 
 
 def arithmetic_end(src: str, i: int, cmd: list[Word]) -> int:
@@ -668,7 +707,7 @@ def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: 
 
 
 def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False,
-                   redirects: list[str] | None = None) -> list[list[Word]]:
+                   redirects: list[str] | None = None, assigned: list[Word] | None = None) -> list[list[Word]]:
     """Every simple command bash may run from src, as Words starting at the command
     name (through wrappers, xargs and find -exec), in order, nested ones after; a
     command find -exec runs ends before its ; or +. The Words keep what bash may
@@ -679,7 +718,9 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     stays text. feeds: src's output is what a shell reads, as in `sh < <(src)`.
     redirects: when given, gets the targets of output redirections (a >
     comparison in [[ ]] reads as one too), and a heredoc or here-string is read
-    only when a shell reads it."""
+    only when a shell reads it.
+    assigned: when given, gets the words of the commands that only assign
+    variables (A=x), which are not in the result."""
     Clock.check_time()
     if depth > MAX_DEPTH:
         raise TooDeep
@@ -709,6 +750,8 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
         owned.setdefault(piece.owner, []).append(piece)
     for index, argv in enumerate(commands):
         Clock.check_time()
+        if assigned is not None and all(ASSIGNMENT.match(w.value) or w.value in RESERVED for w in argv):
+            assigned.extend(w for w in argv if ASSIGNMENT.match(w.value))
         receiver = ""
         for words in runs[index]:
             name = plain_name(words[0])
@@ -735,8 +778,82 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
             elif piece.kind == "heredoc" and not piece.quoted:
                 texts.extend((text, False) for text in substitutions_in(piece.text))
     for text, feeds_text in texts:
-        result.extend(runnable_words(text, depth + 1, seen, feeds_text, redirects))
+        result.extend(runnable_words(text, depth + 1, seen, feeds_text, redirects, assigned))
     return result
+
+
+# --- What rm, find, truncate and shred delete ---------------------------------
+
+# find's words that take the next one as their value (GNU find and bfs; -fprintf takes two).
+FIND_VALUE = re.compile(
+    r"-([aBcm](min|newer|since|time)|newer[aBcm][aBcmt]|newer|samefile|i?(name|path|regex|wholename|lname)"
+    r"|type|xtype|size|user|group|uid|gid|perm|inum|links|used|fstype|context|flags|xattrname|regextype"
+    r"|maxdepth|mindepth|limit|printf|fls|fprint0?|D|S)"
+)
+FIND_OPERATORS = {"(", ")", "!", ","}
+FILE_OPTIONS_WITH_VALUE = {
+    "truncate": ("sr", ("size", "reference")),
+    "shred": ("ns", ("iterations", "size", "random-source")),
+}
+
+
+def rm_words(args: list) -> tuple[list, list, list]:
+    """rm's words before --, its options (GNU rm reads them anywhere before --) and its targets."""
+    end = next((k for k, word in enumerate(args) if word.value == "--"), len(args))
+    options = [word for word in args[:end] if word.value.startswith("-") and word.value != "-"]
+    return args[:end], options, [word for word in args[:end] if word not in options] + args[end + 1 :]
+
+
+def find_deletion(args: list) -> tuple[bool, list]:
+    """Whether find deletes, and its starting points."""
+    deletes, paths, i = False, [], 0
+    while i < len(args):
+        value = args[i].value
+        i += 1
+        if value in FIND_EXEC:  # its command ends at ; or at the + after {}
+            start = i
+            while i < len(args) and args[i].value != ";" and not (
+                args[i].value == "+" and i > start and args[i - 1].value == "{}"
+            ):
+                i += 1
+            i += 1
+        elif value == "-f":
+            paths += args[i : i + 1]
+            i += 1
+        elif value == "-fprintf":
+            i += 2
+        elif FIND_VALUE.fullmatch(value):
+            i += 1
+        elif value in ("-delete", "-rm"):
+            deletes = True
+        elif not value.startswith("-") and value not in FIND_OPERATORS:
+            paths.append(args[i - 1])
+    return deletes, paths
+
+
+def file_operands(name: str, args: list) -> list | None:
+    """The files truncate or shred writes over, or None when it only prints help or its version."""
+    short, longs = FILE_OPTIONS_WITH_VALUE[name]
+    files, i = [], 0
+    while i < len(args):
+        value = args[i].value
+        i += 1
+        if value == "--":
+            return files + args[i:]
+        if value.startswith("--"):
+            option, eq, _ = value[2:].partition("=")
+            if "help".startswith(option) or (len(option) >= 4 and "version".startswith(option)):
+                return None
+            if not eq and any(long.startswith(option) for long in longs):
+                i += 1
+        elif value.startswith("-") and value != "-":
+            for k, c in enumerate(value[1:], 1):
+                if c in short:
+                    i += k == len(value) - 1  # else the rest of the group is the value
+                    break
+        else:
+            files.append(args[i - 1])
+    return files
 
 
 def is_pr_create(tokens: list[str]) -> bool:
