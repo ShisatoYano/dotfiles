@@ -222,6 +222,77 @@ PASSED = [
     ("cp without -s, then rm -r in the scratchpad", f"cp -a /home/user/x {SCRATCH}/s/y && rm -rf {SCRATCH}/s/y"),
     ("cp -t whose value has an s, then rm -r", f"cp -t{SCRATCH}/s /home/user/x && rm -rf {SCRATCH}/s/y"),
     ("ln, then rm without -r", f"ln -s /home/user/x {SCRATCH}/s/L && rm -f {SCRATCH}/s/L"),
+    ("rm of a file outside the scratchpad", "rm /home/user/x"),
+    ("find without -delete", "find /home/user -name x -print"),
+    ("find whose -name value is -exec", "find /home/user -name -exec"),
+    ("truncate --help", "truncate --help"),
+    ("truncate --version", "truncate --version"),
+    ("shred --version", "shred --version"),
+    ("shred --help before a file", "shred --help /home/user/x"),
+    ("command -v shred", "command -v shred truncate"),
+    ("truncate as grep's pattern", "grep -rn truncate /home/user"),
+    ("deletions only in a commit message", "git commit -m 'find / -delete; truncate -s 0 a; shred b'"),
+    ("deletions only in a heredoc to cat", "cat <<'EOF'\nfind /home -delete\nshred /home/x\nEOF"),
+]
+
+
+# Deletions other than rm: asked when a target is outside the scratchpad, passed
+# when every one is under it. {d} is the folder deleted from. (why, command)
+DELETIONS = [
+    ("find -delete", "find {d} -name x -delete"),
+    ("find -delete after -P", "find -P {d} -delete"),
+    ("find with a second starting point", "find {s}/ok {d} -delete"),
+    ("find -delete through env", "env find {d} -delete"),
+    ("find -delete in sh -c", "sh -c 'find {d} -delete'"),
+    ("find -delete run by find -exec", "find . -maxdepth 0 -exec find {d} -delete \\;"),
+    # The find of Claude Code's shell is bfs: paths may follow the expression, -rm deletes.
+    ("bfs: path after the expression", "find -name x {d} -delete"),
+    ("bfs: -f path", "find -f {d} -delete"),
+    ("bfs: -rm", "find {d} -name x -rm"),
+    ("truncate -s 0", "truncate -s 0 {d}/f"),
+    ("truncate -s0 attached", "truncate -s0 {d}/f"),
+    ("truncate --size=0", "truncate --size=0 {d}/f"),
+    ("truncate -cs 0", "truncate -cs 0 {d}/f"),
+    ("truncate with options after the file", "truncate {d}/f -s 0"),
+    ("truncate with a second file", "truncate -s 0 {s}/ok {d}/f"),
+    ("truncate after --", "truncate -s 0 -- {d}/f"),
+    ("shred", "shred {d}/f"),
+    ("shred -u with -n", "shred -u -n 3 {d}/f"),
+    ("shred --iterations 3", "shred --iterations 3 --remove {d}/f"),
+]
+
+# Deletions whose targets can't be read, so they ask wherever they lead. (why, command)
+DELETIONS_UNREAD = [
+    ("find -delete from a variable", 'find "$D" -delete'),
+    ("find -delete from a glob", f"find {SCRATCH}/s/* -delete"),
+    ("find -delete from a list", f"find -files0-from {SCRATCH}/s/list -delete"),
+    ("find -delete following links", f"find -L {SCRATCH}/s -delete"),
+    ("find -delete with -follow", f"find {SCRATCH}/s -follow -delete"),
+    ("find -delete run by find -exec", f"find {SCRATCH}/s -exec find {{}} -delete \\;"),
+    ("find -delete with -L grouped with another flag", "find -EL . -delete"),
+    ("find -delete with an unquoted glob that may add paths", f"find {SCRATCH}/s/d ! -name *.log -delete"),
+    ("find -delete with braces in a name", f"find {SCRATCH}/s/d ! -name {{a.log,b.log}} -delete"),
+    ("find -delete with braces that add a path", f"find {SCRATCH}/s/d ! -name {{a,/home/user}} -delete"),
+    ("find -delete with paths from xargs", "cat list | xargs -I% find % -delete"),
+    ("truncate of a variable", 'truncate -s 0 "$F"'),
+    ("truncate whose size may split into files", f"truncate -s $N {SCRATCH}/s/f"),
+    ("truncate with files from xargs", "cat list | xargs truncate -s 0"),
+    ("shred with files from xargs", "cat list | xargs shred"),
+    ("truncate with files from xargs after a named one", f"cat list | xargs truncate -s 0 {SCRATCH}/s/ok"),
+    ("shred of what xargs -I fills in", "cat list | xargs -I% shred -u %"),
+    ("shred in sh -c run by xargs", "cat list | xargs -I% sh -c 'shred %'"),
+    # xargs behind a wrapper the hook doesn't know, or named by a variable path.
+    ("shred by xargs under flock", f"cat list | flock {SCRATCH}/s/k xargs shred -u"),
+    ("shred by xargs under taskset", "cat list | taskset 1 xargs shred"),
+    ("shred by busybox xargs", "cat list | busybox xargs shred -u"),
+    ("shred by xargs under $HOME", "cat list | $HOME/bin/xargs shred -u"),
+    ("truncate by a quoted variable path to xargs", 'cat list | "$B/xargs" truncate -s 0'),
+    ("truncate by wrapped xargs after a named one", f"cat list | taskset 1 xargs truncate -s 0 {SCRATCH}/s/ok"),
+    ("shred run by find -exec", f"find {SCRATCH}/s -exec shred -u {{}} +"),
+    ("find -delete relative after cd", f"cd {SCRATCH}/s && find . -delete"),
+    ("find -delete without a path after cd", f"cd {SCRATCH}/s && find -delete"),
+    ("truncate relative after cd", f"cd {SCRATCH}/s && truncate -s 0 f"),
+    ("shred through a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && shred {SCRATCH}/s/L"),
 ]
 
 
@@ -269,6 +340,38 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
         out = os.path.join(self._tmp.name, "out")
         os.symlink("/home", out)
         self.assertEqual(self.verdict(f"rm -r {out}/x"), "ask")
+
+    def test_deletions_outside_the_scratchpad_ask(self):
+        for why, command in DELETIONS:
+            with self.subTest(why, command=command):
+                self.assertEqual(self.verdict(command.format(d="/home/user", s=f"{SCRATCH}/s")), "ask")
+
+    def test_deletions_under_the_scratchpad_pass(self):
+        for why, command in DELETIONS:
+            with self.subTest(why, command=command):
+                self.assertEqual(self.verdict(command.format(d=f"{SCRATCH}/s/d", s=f"{SCRATCH}/s"), f"{SCRATCH}/s/w"), "pass")
+
+    def test_deletions_whose_targets_cannot_be_read_ask(self):
+        for why, command in DELETIONS_UNREAD:
+            with self.subTest(why, command=command):
+                self.assertEqual(self.verdict(command, f"{SCRATCH}/s/w"), "ask")
+
+    def test_relative_deletions_are_read_from_the_cwd(self):
+        for command in ("find -delete", "find -name x -delete", "find . -delete", "truncate -s 0 f", "shred f"):
+            with self.subTest(command=command):
+                self.assertEqual(self.verdict(command, f"{SCRATCH}/s/w"), "pass")
+                self.assertEqual(self.verdict(command, "/home/user"), "ask")
+
+    def test_find_delete_with_a_quoted_pattern_passes(self):
+        self.assertEqual(self.verdict(f"find {SCRATCH}/s/d -name '*.log' -delete", "/home/user"), "pass")
+
+    def test_deletions_are_judged_by_their_real_path(self):
+        out = os.path.join(self._tmp.name, "home")
+        os.symlink("/home", out)
+        for command in (f"find {out}/ -delete", f"truncate -s 0 {out}/x", f"shred {out}/x",
+                        f"shred {SCRATCH}/../x"):
+            with self.subTest(command=command):
+                self.assertEqual(self.verdict(command), "ask")
 
     def test_rm_with_a_link_made_in_the_same_command_tells_to_split_them(self):
         r = run_hook_process(HOOK, bash(f"ln -s /home {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/x", self._tmp.name), self._tmp.name)
