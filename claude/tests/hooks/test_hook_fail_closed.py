@@ -31,7 +31,7 @@ HOOKS = [
     ("block-git-push.py", "block", GIT_COMMANDS),
     ("block-discard-changes.py", "block", GIT_COMMANDS),
     ("ask-irreversible-commands.py", "ask", IRREVERSIBLE_COMMANDS),
-    ("block-worker-write-outside.py", "block", ["cp a b", "git log > out"]),
+    ("block-worker-write-outside.py", "block", ["cp a b", "git log > out", "rm a", "find . -delete"]),
 ]
 OTHER_COMMANDS = ["ls", "echo hi"]
 
@@ -43,7 +43,7 @@ def runnable_commands(src, depth=0, seen=None):
     raise RuntimeError("judging failed")
 
 
-def runnable_words(src, depth=0, seen=None, feeds=False, redirects=None):
+def runnable_words(src, depth=0, seen=None, feeds=False, redirects=None, assigned=None):
     raise RuntimeError("judging failed")
 '''
 

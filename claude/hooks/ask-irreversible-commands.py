@@ -174,19 +174,8 @@ GH_WORD = re.compile(r"(?<![A-Za-z0-9_])gh(?![A-Za-z0-9_-])")
 CP_VALUE = set("St")
 RM_WORD = re.compile(r"(?<![A-Za-z0-9_])rm(?![A-Za-z0-9_-])")
 
-# find's words that take the next one as their value (GNU find and bfs; -fprintf takes two).
-FIND_VALUE = re.compile(
-    r"-([aBcm](min|newer|since|time)|newer[aBcm][aBcmt]|newer|samefile|i?(name|path|regex|wholename|lname)"
-    r"|type|xtype|size|user|group|uid|gid|perm|inum|links|used|fstype|context|flags|xattrname|regextype"
-    r"|maxdepth|mindepth|limit|printf|fls|fprint0?|D|S)"
-)
-FIND_OPERATORS = {"(", ")", "!", ","}
 # -L, also among other short flags (bfs -EL).
 FIND_FOLLOW = re.compile(r"-[A-Za-z0-9]*L[A-Za-z0-9]*")
-FILE_OPTIONS_WITH_VALUE = {
-    "truncate": ("sr", ("size", "reference")),
-    "shred": ("ns", ("iterations", "size", "random-source")),
-}
 
 PASS, ASK, BLOCK = 0, 1, 2
 
@@ -323,15 +312,8 @@ def rm_recursive(value: str) -> bool:
     return value.startswith("-") and value != "-" and ("r" in value or "R" in value)
 
 
-def rm_words(args: list) -> tuple[list, list, list]:
-    """rm's words before --, its options (GNU rm reads them anywhere before --) and its targets."""
-    end = next((k for k, word in enumerate(args) if word.value == "--"), len(args))
-    options = [word for word in args[:end] if word.value.startswith("-") and word.value != "-"]
-    return args[:end], options, [word for word in args[:end] if word not in options] + args[end + 1 :]
-
-
 def has_rm_recursive(args: list) -> bool:
-    return any(rm_recursive(word.value) for word in rm_words(args)[1])
+    return any(rm_recursive(word.value) for word in shell_commands.rm_words(args)[1])
 
 
 def makes_link(argv: list) -> bool:
@@ -376,7 +358,7 @@ def target_problem(word, cwd: str | None) -> tuple[str, bool]:
 
 
 def judge_rm(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
-    before, options, targets = rm_words(argv[1:])
+    before, options, targets = shell_commands.rm_words(argv[1:])
     if any(may_be_flag(word) for word in before):
         return BLOCK, "rm argument may become flags"
     if not any(rm_recursive(word.value) for word in options):
@@ -395,63 +377,11 @@ def judge_rm(argv: list, cwd: str | None, links: bool) -> tuple[int, str]:
     return verdict
 
 
-def find_deletion(args: list) -> tuple[bool, list]:
-    """Whether find deletes, and its starting points."""
-    deletes, paths, i = False, [], 0
-    while i < len(args):
-        value = args[i].value
-        i += 1
-        if value in shell_commands.FIND_EXEC:  # its command ends at ; or at the + after {}
-            start = i
-            while i < len(args) and args[i].value != ";" and not (
-                args[i].value == "+" and i > start and args[i - 1].value == "{}"
-            ):
-                i += 1
-            i += 1
-        elif value == "-f":
-            paths += args[i : i + 1]
-            i += 1
-        elif value == "-fprintf":
-            i += 2
-        elif FIND_VALUE.fullmatch(value):
-            i += 1
-        elif value in ("-delete", "-rm"):
-            deletes = True
-        elif not value.startswith("-") and value not in FIND_OPERATORS:
-            paths.append(args[i - 1])
-    return deletes, paths
-
-
-def file_operands(name: str, args: list) -> list | None:
-    """The files truncate or shred writes over, or None when it only prints help or its version."""
-    short, longs = FILE_OPTIONS_WITH_VALUE[name]
-    files, i = [], 0
-    while i < len(args):
-        value = args[i].value
-        i += 1
-        if value == "--":
-            return files + args[i:]
-        if value.startswith("--"):
-            option, eq, _ = value[2:].partition("=")
-            if "help".startswith(option) or (len(option) >= 4 and "version".startswith(option)):
-                return None
-            if not eq and any(long.startswith(option) for long in longs):
-                i += 1
-        elif value.startswith("-") and value != "-":
-            for k, c in enumerate(value[1:], 1):
-                if c in short:
-                    i += k == len(value) - 1  # else the rest of the group is the value
-                    break
-        else:
-            files.append(args[i - 1])
-    return files
-
-
 def judge_delete(argv: list, cwd: str | None, links: bool, fed: bool) -> tuple[int, str]:
     """find -delete, truncate and shred."""
     name, args = shell_commands.plain_name(argv[0]), argv[1:]
     if name == "find":
-        deletes, targets = find_deletion(args)
+        deletes, targets = shell_commands.find_deletion(args)
         if not deletes:
             return PASS, ""
         if any(word.value in ("-follow", "-files0-from") or FIND_FOLLOW.fullmatch(word.value) for word in args):
@@ -461,7 +391,7 @@ def judge_delete(argv: list, cwd: str | None, links: bool, fed: bool) -> tuple[i
             dot.chars.append(".")
             targets = [dot]
     else:
-        targets = file_operands(name, args)
+        targets = shell_commands.file_operands(name, args)
         if targets is None:
             return PASS, ""
     if fed:
@@ -558,7 +488,7 @@ def judge(command: str, cwd: str) -> tuple[int, str]:
         if plain == "rm" or (expansion and (RM_WORD.search(name.value) or has_rm_recursive(argv[1:]))):
             level, reason = judge_rm(argv, cwd_known, links)
             verdicts.append((level if plain == "rm" else min(level, ASK), reason))
-        if (plain == "find" or plain in FILE_OPTIONS_WITH_VALUE) and id(name) not in named:
+        if (plain == "find" or plain in shell_commands.FILE_OPTIONS_WITH_VALUE) and id(name) not in named:
             verdicts.append(judge_delete(argv, cwd_known, links, fed))
         if plain == "git" or expansion:
             verdicts.append(judge_git(argv))

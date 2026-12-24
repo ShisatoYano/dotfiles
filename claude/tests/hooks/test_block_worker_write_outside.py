@@ -75,6 +75,72 @@ PASSED = [
 ]
 
 
+# Deletions run in the repository. {pad} is the session's scratchpad, holding a
+# file f, a directory t and a link link -> t; {other} is another session's, with
+# t/f. (why, command)
+DELETE_BLOCKED = [
+    ("rm outside", "rm /etc/x"),
+    ("rm -rf of HOME", "rm -rf ~"),
+    ("rm's target after --", "rm -f -- /etc/x"),
+    ("rmdir", "rmdir /etc/x"),
+    ("find -delete", "find /etc -name x -delete"),
+    ("find -rm", "find /etc -rm"),
+    ("truncate", "truncate -s 0 /etc/x"),
+    ("shred", "shred -u /etc/x"),
+    ("after env", "env rm /etc/x"),
+    ("in bash -c's string", "bash -c 'rm /etc/x'"),
+    ("an absolute path after cd", "cd sub && rm /etc/x"),
+    ("a variable set in the command", "D=/etc; rm $D/x"),
+    ("a variable built from another", 'D=/etc && E="${{D}}/sub" && rm -rf "$E"'),
+    ("an exported variable", "export D=/etc; rm $D/x"),
+    ("$HOME", 'rm -rf "$HOME/x"'),
+    ("HOME set only for another command", "HOME={pad}/t make; rm -rf ${{HOME}}/x"),
+    ("another session's file", "rm {other}/t/f"),
+    ("another session's scratchpad", "rm -rf {other}"),
+    ("the folder holding another session's scratchpad", "rm -rf {other}/.."),
+    ("the scratchpad root", "rm -rf {root}"),
+    ("every folder under the root", "rm -rf {root}/*"),
+    ("find in another session", "find {other}/t -delete"),
+    ("truncate in another session", "truncate -s 0 {other}/t/f"),
+    ("the scratchpad itself", "rm -rf {pad}"),
+    ("the scratchpad with a slash", "rm -rf {pad}/"),
+    ("find from the scratchpad", "find {pad} -name f -delete"),
+    ("a file directly in it", "rm {pad}/f"),
+    ("a link directly in it", "rm {pad}/link"),
+    ("a glob directly in it", "rm -rf {pad}/*"),
+    ("a glob that names directories too", "rm -rf {pad}/t*"),
+    ("braces directly in it", "rm {pad}/{{a,b}}"),
+    ("a glob through a variable", "S={pad}; rm $S/*"),
+    ("out of a subdirectory with ..", "rm {pad}/t/../f"),
+    ("truncate creating a file directly in it", "truncate -s 0 {pad}/new"),
+]
+
+DELETE_PASSED = [
+    ("a file under a directory in the scratchpad", "rm {pad}/t/f"),
+    ("a directory directly in it", "rm -rf {pad}/t"),
+    ("the same with a slash", "rm -rf {pad}/t/"),
+    ("rmdir of it", "rmdir {pad}/t"),
+    ("a glob in it", "rm -rf {pad}/t/*"),
+    ("find in it", "find {pad}/t -delete"),
+    ("through a variable", 'S={pad}/t; rm -rf "$S"'),
+    ("a name that does not exist", "rm -rf {pad}/missing && mkdir {pad}/missing"),
+    ("the working tree", "rm -rf build && rm -f {repo}/x && find . -name '*.pyc' -delete"),
+    ("a link in the repository to outside", "rm {repo}/out"),
+    ("/dev/null", "truncate -s 0 /dev/null; shred /dev/null"),
+    ("a relative path after cd", "cd /etc && rm x"),
+    ("an unknown variable", 'rm -rf "$OUT/x" /etc/$F'),
+    ("a command substitution", "D=$(mktemp -d); rm -rf $D/x"),
+    ("a variable with two values", "D=/etc; D=$PWD; rm $D/x"),
+    ("a loop variable", "f=/etc/x; for f in a b; do rm $f; done"),
+    ("a variable read", "f=/etc/x; read f; rm $f"),
+    ("$HOME in single quotes, a relative name", "rm '$HOME/x'"),
+    ("what find -exec fills in", "find . -exec rm {{}} ;"),
+    ("find without -delete", "find /etc -name x"),
+    ("truncate --help", "truncate --help /etc/x"),
+    ("text only", "git commit -m 'rm -rf /etc'"),
+]
+
+
 class BlockWorkerWriteOutsideTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -186,6 +252,62 @@ class BlockWorkerWriteOutsideTest(unittest.TestCase):
         for text in ("スクラッチパッド直下", "渡された一時ディレクトリの下", "状態: 相談"):
             with self.subTest(text):
                 self.assertIn(text, r.stderr)
+
+    def make_session(self):
+        """The session's scratchpad and another's, with what DELETE_* name."""
+        pad, other = self.make_scratchpad(), self.make_scratchpad()
+        for path in (f"{pad}/f", f"{pad}/t/f", f"{other}/t/f"):
+            open(path, "w").close()
+        os.symlink(f"{pad}/t", f"{pad}/link")
+        link = os.path.join(self.repo, "out")
+        os.symlink("/etc", link)
+        self.addCleanup(os.remove, link)
+        return pad, other
+
+    def delete_verdict(self, command, pad, cwd=None):
+        payload = bash(command, cwd or self.repo)
+        if pad:
+            payload["scratchpad_dir"] = pad
+        return run_hook(HOOK, payload, self.home)
+
+    def test_deletions(self):
+        pad, other = self.make_session()
+        names = {"pad": pad, "other": other, "root": ROOT, "repo": self.repo}
+        for cases, verdict in [(DELETE_BLOCKED, "block"), (DELETE_PASSED, "pass")]:
+            for why, command in cases:
+                with self.subTest(why):
+                    self.assertEqual(self.delete_verdict(command.format(**names), pad), verdict)
+
+    def test_relative_deletions_are_read_from_cwd(self):
+        pad, _ = self.make_session()
+        for command in ("rm f", "find -delete"):
+            with self.subTest(command):
+                self.assertEqual(self.delete_verdict(command, pad, pad), "block")
+        self.assertEqual(self.delete_verdict("rm f", pad, f"{pad}/t"), "pass")
+
+    def test_without_scratchpad_dir_other_sessions_are_not_told_apart(self):
+        pad, other = self.make_session()
+        for command, verdict in [
+            ("rm /etc/x", "block"),
+            (f"rm -rf {other}", "block"),
+            (f"rm -rf {pad}/*", "block"),
+            (f"rm -rf {ROOT}", "block"),
+            (f"rm {other}/t/f", "pass"),
+            (f"rm -rf {pad}/t", "pass"),
+        ]:
+            with self.subTest(command):
+                self.assertEqual(self.delete_verdict(command, None), verdict)
+
+    def test_delete_messages(self):
+        pad, other = self.make_session()
+        for command, text in [(f"rm {pad}/f", "直下のファイル"), (f"rm {other}/t/f", "作業ツリーと自分のセッション"),
+                              ("rm /etc/x", "作業ツリーと自分のセッション")]:
+            with self.subTest(command):
+                payload = dict(bash(command, self.repo), scratchpad_dir=pad)
+                r = run_hook_process(HOOK, payload, self.home)
+                self.assertEqual(r.returncode, 2)
+                self.assertIn(text, r.stderr)
+                self.assertIn("状態: 相談", r.stderr)
 
     def test_unexpected_input_passes(self):
         for payload in [{"tool_name": "Read", "tool_input": {"file_path": "/etc/x"}},
