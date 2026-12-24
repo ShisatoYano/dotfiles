@@ -298,6 +298,7 @@ class Piece(NamedTuple):
     kind: str  # "substitution", "heredoc", "herestring", "input" (target of <) or "target"
     owner: int  # index of the command it belongs to
     quoted: bool = False  # heredoc with a quoted delimiter: no expansion in the body
+    takes_stdout: bool = False  # target of an output redirection other than stderr's
 
 
 class Pieces(list):
@@ -310,8 +311,9 @@ class Pieces(list):
     def append(self, text: str) -> None:
         super().append(Piece(text, "substitution", self.owner()))
 
-    def add(self, text: str, kind: str, owner: int | None = None, quoted: bool = False) -> None:
-        super().append(Piece(text, kind, self.owner() if owner is None else owner, quoted))
+    def add(self, text: str, kind: str, owner: int | None = None, quoted: bool = False,
+            takes_stdout: bool = False) -> None:
+        super().append(Piece(text, kind, self.owner() if owner is None else owner, quoted, takes_stdout))
 
 
 def split_commands(src: str) -> tuple[list[list[Word]], list[str]]:
@@ -344,7 +346,7 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
         if expect and expect[0] == "heredoc":
             heredocs.append((word.value, expect[1], word.quoted, len(commands)))
         elif expect:
-            nested.add(word.value, expect[0])
+            nested.add(word.value, expect[0], takes_stdout=expect[1:] == (True,))
         elif word.value in ("{", "}") and not word.quoted:
             end_command()
         else:
@@ -424,11 +426,11 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
             word.chars.append(src[i : j + 1])
             i = j + 1
         elif c in "<>" or src.startswith("&>", i):
-            word = state["word"]
+            word, fd = state["word"], ""
             if word is not None and not word.quoted and (
                 word.value.isdigit() or FD_VARIABLE.fullmatch(word.value)
             ):
-                state["word"] = None  # fd number or {varname}, e.g. 2>&1, {fd}>file
+                state["word"], fd = None, word.value  # fd number or {varname}, e.g. 2>&1, {fd}>file
             else:
                 end_word()
             op = "&>>" if src.startswith("&>>", i) else "&>" if c == "&" else next(
@@ -438,7 +440,7 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
             if op in ("<<", "<<-"):
                 state["expect"] = ("heredoc", op == "<<-")
             else:
-                state["expect"] = ({"<<<": "herestring", "<": "input"}.get(op, "target"),)
+                state["expect"] = ({"<<<": "herestring", "<": "input"}.get(op, "target"), ">" in op and fd != "2")
         elif c == "(" and state["word"] is None and (k := arithmetic_end(src, i, state["cmd"])):
             for text in substitutions_in(src[i + 2 : k - 2]):
                 nested.append(text)
@@ -700,14 +702,27 @@ def substitutions_in(text: str) -> list[str]:
     return [piece.text for piece in found]
 
 
-def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False) -> list[list[str]]:
+def output_may_be_taken(commands: list[list[Word]], pieces: list[Piece], pipes: set[int]) -> bool:
+    """Whether a command line has anything that can hand a command's stdout to
+    something else: a pipe, an output redirection other than stderr's, a
+    substitution (also one in an unquoted heredoc body) or coproc. Not narrowed
+    to the command it belongs to, so groups, loops and exec are covered."""
+    return (bool(pipes) or any(p.kind == "substitution" or p.takes_stdout for p in pieces)
+            or any(p.kind == "heredoc" and not p.quoted and substitutions_in(p.text) for p in pieces)
+            or any(w.value == "coproc" for argv in commands for w in argv))
+
+
+def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False,
+                      data_receivers: frozenset[str] = frozenset()) -> list[list[str]]:
     """Every simple command bash may run from src, as words starting at the command
     name (plain_name of it), in order, nested ones after. See runnable_words."""
-    return [[plain_name(argv[0])] + [w.value for w in argv[1:]] for argv in runnable_words(src, depth, seen, feeds)]
+    return [[plain_name(argv[0])] + [w.value for w in argv[1:]]
+            for argv in runnable_words(src, depth, seen, feeds, data_receivers=data_receivers)]
 
 
 def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False,
-                   redirects: list[str] | None = None, assigned: list[Word] | None = None) -> list[list[Word]]:
+                   redirects: list[str] | None = None, assigned: list[Word] | None = None,
+                   data_receivers: frozenset[str] = frozenset()) -> list[list[Word]]:
     """Every simple command bash may run from src, as Words starting at the command
     name (through wrappers, xargs and find -exec), in order, nested ones after; a
     command find -exec runs ends before its ; or +. The Words keep what bash may
@@ -720,15 +735,20 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     comparison in [[ ]] reads as one too), and a heredoc or here-string is read
     only when a shell reads it.
     assigned: when given, gets the words of the commands that only assign
-    variables (A=x), which are not in the result."""
+    variables (A=x), which are not in the result.
+    data_receivers: commands whose quoted heredoc is also read as data, unless
+    src, or a text it is nested in, may hand their output to something else
+    (output_may_be_taken)."""
     Clock.check_time()
     if depth > MAX_DEPTH:
         raise TooDeep
     seen = set() if seen is None else seen
-    if (src, feeds) in seen:
+    if (src, feeds, data_receivers) in seen:
         return []
-    seen.add((src, feeds))
+    seen.add((src, feeds, data_receivers))
     commands, pieces, pipes = split_commands_detailed(src)
+    if data_receivers and output_may_be_taken(commands, pieces, pipes):
+        data_receivers = frozenset()
     if redirects is not None:
         redirects.extend(p.text for p in pieces if p.kind == "target")
     result: list[list[Word]] = []
@@ -773,12 +793,13 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
                 texts.append((piece.text[2:-1] if piece.text.endswith(")") else piece.text[2:], True))
             elif piece.kind not in ("heredoc", "herestring"):
                 continue
-            elif feeds_shell[index] or (receiver not in DATA_ONLY and (redirects is None or receiver in SHELLS)):
+            elif feeds_shell[index] or (receiver not in DATA_ONLY and not (piece.quoted and receiver in data_receivers)
+                                        and (redirects is None or receiver in SHELLS)):
                 texts.append((piece.text, False))
             elif piece.kind == "heredoc" and not piece.quoted:
                 texts.extend((text, False) for text in substitutions_in(piece.text))
     for text, feeds_text in texts:
-        result.extend(runnable_words(text, depth + 1, seen, feeds_text, redirects, assigned))
+        result.extend(runnable_words(text, depth + 1, seen, feeds_text, redirects, assigned, data_receivers))
     return result
 
 

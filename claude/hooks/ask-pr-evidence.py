@@ -16,7 +16,14 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 --body-file/-F file, read relative to the cwd after any plain `cd`. For
 --body-file - (a heredoc) the whole command text stands in for the body.
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
-UI) is not seen; --web, --fill and a body built from $(...) ask.
+UI) is not seen. --web and --fill add no evidence, so without a body that
+passes they ask, as does a body built from $(...).
+A quoted heredoc given to python, python3 or node is read as data only when
+the command has no pipe, no output redirection other than stderr's (2>...), no
+$(...), `...`, ${...}, <(...) or >(...) and no coproc anywhere outside quoted
+heredoc bodies (an unquoted heredoc's body counts); otherwise it is read as shell text, which may ask although no PR is
+created (python3 - <<'EOF' | tee log). Read as data, a `gh pr create` that the
+script itself hands to a shell is not seen.
 
 A PR is a draft when gh reads --draft/-d as true, the way pflag does: the
 last one wins, --draft=<bool> and -d=<bool> set the value, -d may lead a group
@@ -33,13 +40,14 @@ output of ~/dotfiles/claude/scripts/compare_hooks.py. Bodies are read as
 above; this check comes after the two above, so it asks only for a draft
 with evidence.
 
-A lone, literal draft `gh pr create` with evidence, without -R/--repo/-w/--web
-in any spelling, from a session branch (--head, else the current one) is
-allowed without a prompt.
+A lone, literal draft `gh pr create` with evidence, with no word starting with
+-R, --repo, -w or --web (one inside a group of short flags, -dw, is not seen),
+from a session branch (--head, else the current one) is allowed without a
+prompt.
 
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the prompt appears even in auto mode. An unexpected error asks
-when the command mentions `pr create`, and passes otherwise, so a bug in this
+when the command mentions `pr create` or `pr new`, and passes otherwise, so a bug in this
 script can't break every Bash call.
 """
 import json
@@ -82,6 +90,8 @@ VALUE_LONG = {"assignee", "base", "body", "body-file", "head", "label", "milesto
               "project", "recover", "repo", "reviewer", "template", "title"}
 # strconv.ParseBool, which pflag uses for a boolean's value.
 TRUE = {"1", "t", "T", "true", "TRUE", "True"}
+# Their quoted heredoc is a script in their own language, where a backquote is not a substitution.
+SCRIPT_READERS = frozenset({"python", "python3", "node"})
 
 
 def ask(reason: str) -> None:
@@ -161,9 +171,13 @@ def is_draft(tokens: list[str]) -> bool:
     return draft
 
 
+def commands_in(command: str) -> list[list[str]]:
+    return shell_commands.runnable_commands(command, data_receivers=SCRIPT_READERS)
+
+
 def creates_ready(command: str) -> str | None:
     """The first `gh pr create` bash may run from command that is not a draft."""
-    for tokens in shell_commands.runnable_commands(command):
+    for tokens in commands_in(command):
         if shell_commands.is_pr_create(tokens) and not is_draft(tokens):
             return " ".join(tokens)
     return None
@@ -171,7 +185,7 @@ def creates_ready(command: str) -> str | None:
 
 def creates_without_evidence(command: str, cwd: str) -> str | None:
     """The first `gh pr create` bash may run from command whose body has no evidence."""
-    for tokens in shell_commands.runnable_commands(command):
+    for tokens in commands_in(command):
         # Follow plain `cd <dir>` so a relative body file resolves like the shell would.
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
@@ -182,7 +196,7 @@ def creates_without_evidence(command: str, cwd: str) -> str | None:
 
 def compares_without_table(command: str, cwd: str) -> str | None:
     """The first comparison claim in a `gh pr create` body that has no `compared` marker."""
-    for tokens in shell_commands.runnable_commands(command):
+    for tokens in commands_in(command):
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
         elif shell_commands.is_pr_create(tokens):
