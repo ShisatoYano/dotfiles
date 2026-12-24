@@ -18,11 +18,18 @@ throw changes away and are blocked, as is `git worktree remove -f/--force`,
 which removes a worktree with uncommitted or untracked changes in it (in
 any prefix git takes, such as --forc).
 
-The hook does not follow `cd`, except to let `git checkout <commit>` through:
-<commit> resolves where some cd may lead, and is a tracked path neither there
-nor in the hook's cwd (a failed or subshell cd leaves git in the cwd). Any cd
-it can't follow, pushd or popd, and anything else that points git elsewhere
-(env -C, --git-dir, GIT_DIR), keep the command blocked.
+The hook does not follow `cd`, except to let `git checkout <commit>` through,
+and only when the whole command is plain: every simple command is literally cd,
+git, echo, head or tail (no assignment, reserved word or wrapper), there are at
+most MAX_CDS cds, each taking one fixed directory, git takes no global option
+but -C and --no-pager, and there is no "(" or backtick (substitutions,
+subshells, functions), "<<", "${", "$[", "}<" or "}>" anywhere, quoted or not.
+<commit> must then resolve in the hook's cwd or where some cd may lead, and
+match a tracked path in none of them (any cd may fail, leaving git where it
+was). A relative cd keeps the command blocked when the environment has CDPATH.
+
+Limit: the repositories are read as they are before the command runs, so what
+an earlier git command or redirect in it changes is not seen.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or TIME_LIMIT
@@ -68,11 +75,11 @@ OPTS_WITH_ARG = {
     "--config-env",
 }
 
-# A relative cd in these may run again or out of the order it is written in.
-REORDERS_CD = re.compile(r"\b(for|while|until|select|function|eval)\b|\(\s*\)")
-# These point git at a place the cds don't lead to.
-MOVES_GIT = re.compile(r"GIT_(DIR|WORK_TREE|INDEX_FILE)\b|--git-dir|--work-tree|--chdir|\benv\b[^\n;&|]*\s-[A-Za-z]*C")
-# Each relative cd doubles the places to check.
+# The only commands a line may run for a checkout after cd to pass.
+PLAIN_COMMANDS = {"cd", "git", "echo", "head", "tail"}
+# Substitutions, subshells and functions, heredocs, and ways to assign a variable (CDPATH).
+NOT_PLAIN = re.compile(r"[(`]|<<|\$[{\[]|\}[<>]")
+# Each cd can triple the places to check.
 MAX_CDS = 4
 
 
@@ -142,12 +149,23 @@ def cd_target(word) -> str | None:
     return None  # ~user, ~+, ~-
 
 
+def points_git_elsewhere(argv) -> bool:
+    """Whether a git command has a global option other than -C and --no-pager,
+    such as --git-dir, --work-tree or -c core.worktree=..."""
+    i = 1
+    while i < len(argv) and argv[i].value in ("-C", "--no-pager"):
+        i += 2 if argv[i].value == "-C" else 1
+    return i < len(argv) and argv[i].value.startswith("-")
+
+
 def cd_places(command: str, cwd: str) -> list[str] | None:
-    """cwd and every directory the command's cds may lead to, or None if that can't be told."""
+    """cwd and every directory the cds of a plain command (see above) may lead to, or None if it isn't one."""
+    if NOT_PLAIN.search(command.replace("\\\n", "")):
+        return None
     places, count = [cwd], 0
-    for argv in shell_commands.runnable_words(command):
-        name = shell_commands.plain_name(argv[0])
-        if name in ("pushd", "popd") or (name == "builtin" and any(w.value in ("cd", "pushd", "popd") for w in argv)):
+    for argv in shell_commands.split_commands(command)[0]:
+        name = argv[0].value
+        if name not in PLAIN_COMMANDS or (name == "git" and points_git_elsewhere(argv)):
             return None
         if name != "cd":
             continue
@@ -155,29 +173,24 @@ def cd_places(command: str, cwd: str) -> list[str] | None:
         count += 1
         if target is None or count > MAX_CDS:
             return None
-        if not os.path.isabs(target) and (
-            REORDERS_CD.search(command) or "CDPATH" in command or os.environ.get("CDPATH")
-        ):
+        if not os.path.isabs(target) and os.environ.get("CDPATH"):
             return None
-        # Any earlier cd may have failed or stayed in a subshell, so build on every place so far.
-        # normpath because cd takes ".." off the path's text, not through symlinks.
-        places += [os.path.normpath(os.path.join(place, target)) for place in places]
-        places = list(dict.fromkeys(places))
+        # Any earlier cd may have failed, so build on every place so far. bash takes ".." off the
+        # path's text (normpath), but follows symlinks instead when that names no directory.
+        joined = [os.path.join(place, target) for place in places]
+        places = list(dict.fromkeys(places + joined + [os.path.normpath(path) for path in joined]))
     return places
 
 
 def switches_after_cd(tokens: list[str], command: str, cwd: str) -> bool:
     """Whether a `git checkout <word>` blocked in cwd can only switch, given the command's cds."""
-    _, args, _ = git_subcommand(tokens, cwd)
-    if len(args) != 1 or args[0].startswith("-"):
-        return False  # flags such as -f or -p discard even when the word is a commit
-    if MOVES_GIT.search(command):
-        return False
-    places = cd_places(command, cwd)
-    if places is None:
-        return False
-    dirs = [git_subcommand(tokens, place)[2] for place in places]  # -C is relative to the place
-    return any(is_commit(args[0], d) for d in dirs) and not any(may_be_tracked(args[0], d) for d in dirs)
+    runs = [run for place in cd_places(command, cwd) or [] if (run := git_subcommand(tokens, place))]
+    if not runs or len(runs[0][1]) != 1:
+        return False  # not a plain command, or more than the one word (-f <commit> discards)
+    rev = runs[0][1][0]
+    # -C is relative to the place. realpath is where git ends up, and merges spellings of one place.
+    dirs = list(dict.fromkeys(os.path.realpath(run[2]) for run in runs))
+    return any(is_commit(rev, d) for d in dirs) and not any(may_be_tracked(rev, d) for d in dirs)
 
 
 def switch_discards(args: list[str]) -> bool:

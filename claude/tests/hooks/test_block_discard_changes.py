@@ -119,8 +119,10 @@ CD_PASSED = [
     ("cd under ~", "cd ~/other && git checkout feat"),
     ("relative cds in a row", "cd .. && cd other && git checkout feat"),
     ("a relative -C after a cd", "cd ../other && git -C inner checkout topic"),
-    ("cd inside sh -c", "sh -c 'cd ../other && git checkout feat'"),
-    ("an absolute cd may run in a loop", "for i in 1 2; do cd {base}/other; git checkout feat; done"),
+    ("output piped to tail", "cd ../other && git checkout feat 2>&1 | tail -1"),
+    ("echo, head and more git around it",
+     "cd ../other && git --no-pager status | head -3; git checkout feat > /dev/null && echo $?"),
+    ("a line continuation", "cd ../other && \\\ngit checkout feat"),
 ]
 
 CD_BLOCKED = [
@@ -143,18 +145,39 @@ CD_BLOCKED = [
     ("cd -", "cd ../other && cd - && git checkout feat"),
     ("cd to ~+", "cd ~+/../other && git checkout feat"),
     ("cd with an option", "cd -P ../other && git checkout feat"),
+    ("cd with two words", "cd ../other inner && git checkout feat"),
     ("cd with no directory", "cd ../other && cd && git checkout feat"),
+    ("a word that is no commit where cd leads", "cd ../other && git checkout nosuch"),
     ("pushd", "pushd ../other && git checkout feat"),
     ("popd after a cd", "cd ../other && popd; git checkout feat"),
     ("builtin cd after a cd", "cd ../other && builtin cd .. && git checkout feat"),
-    ("a relative cd with eval, which reorders them", "eval 'cd ..'; cd other && git checkout feat"),
-    ("a relative cd with a loop, which repeats it", "for i in 1 2; do cd ../other; done; git checkout feat"),
-    ("a relative cd with a function, which repeats it", "f() {{ cd ../other; }}; f; git checkout feat"),
-    ("a relative cd that CDPATH may redirect", "export CDPATH=/tmp; cd ../other && git checkout feat"),
     ("more cds than are followed", "cd . && cd . && cd . && cd . && cd ../other && git checkout feat"),
+    # Only cd, git, echo, head and tail may run.
+    ("another command", "cd ../other && ls && git checkout feat"),
+    ("sh -c", "sh -c 'cd ../other && git checkout feat'"),
+    ("a wrapper", "cd ../other && env git checkout feat"),
+    ("a path to git", "cd ../other && /usr/bin/git checkout feat"),
+    ("an assignment prefix", "cd ../other && A=1 git checkout feat"),
+    ("a reserved word", "cd ../other && ! git checkout feat"),
+    ("a loop", "for i in 1 2; do cd {base}/other; git checkout feat; done"),
+    ("eval", "eval 'cd ..'; cd other && git checkout feat"),
+    ("CDPATH set in the command", "export CDPATH=/tmp; cd ../other && git checkout feat"),
+    ("CDPATH assigned by an expansion", "cd ../other && echo ${{CDPATH:=/tmp}} && git checkout feat"),
+    ("the same split over lines", "cd ../other && echo $\\\n{{CDPATH:=/tmp}} && git checkout feat"),
+    ("a variable assigned by a redirect", "cd ../other && echo {{CDPATH}}>/dev/null && git checkout feat"),
+    ("a function named like an allowed command", "echo() {{ cd inner; }}; cd ../other && git checkout feat"),
+    ("a subshell", "(cd ../other && git checkout feat)"),
+    ("a command substitution", "cd ../other && echo $(date) && git checkout feat"),
+    ("backticks", "cd ../other && echo `date` && git checkout feat"),
+    ("a process substitution", "cd ../other && head <(date) && git checkout feat"),
+    ("a heredoc", "cd ../other && head <<E\nx\nE\ngit checkout feat"),
+    ("a here-string", "cd ../other && head <<< x && git checkout feat"),
+    # git pointed somewhere the cds don't lead to.
     ("env -C moves git after the cd", "cd ../other/inner && env -C ../../here/inner git checkout deep"),
     ("--git-dir and --work-tree move git",
      "cd ../other/inner && git --git-dir=../../here/inner/.git --work-tree=../../here/inner checkout deep"),
+    ("core.worktree moves git", "cd ../other/inner && git -c core.worktree={base}/here/inner checkout deep"),
+    ("another git command with a global option", "cd ../other && git -c a.b=c status && git checkout feat"),
     ("GIT_DIR moves git",
      "cd ../other/inner && GIT_DIR=../../here/inner/.git GIT_WORK_TREE=../../here/inner git checkout deep"),
     ("a repo whose index can't be read", "cd ../broken && git checkout feat"),
@@ -217,3 +240,62 @@ class CheckoutAfterCdTest(unittest.TestCase):
     def test_cdpath_in_the_environment_blocks_a_relative_cd(self):
         with mock.patch.dict(os.environ, {"CDPATH": self.base}):
             self.assertEqual(self.verdict("cd ../other && git checkout feat"), "block")
+
+
+# Run from here/ with super/ beside it (see CheckoutAfterCdIntoNestedReposTest): forms a
+# review got through, each able to run git somewhere with a tracked docs/a. (why, command)
+NESTED_BLOCKED = [
+    ("xargs -I{}", "cd ../super && ls -d sub* | xargs -I{} sh -c 'cd {} && git checkout docs'"),
+    ("xargs -I%", "cd ../super && ls -d sub* | xargs -I% sh -c 'cd % && git checkout docs'"),
+    ("xargs with a fixed prefix",
+     "(cd ../super); ls ../super | grep sub | xargs -I{} sh -c 'cd ../super/{} && git checkout docs'"),
+    ("find -exec sh -c", "cd ../super && find . -mindepth 2 -name .git -exec sh -c 'cd {}/.. && git checkout docs' \\;"),
+    ("find -execdir", "cd ../super && find . -mindepth 2 -name .git -execdir git checkout docs \\;"),
+    ("sourcing a heredoc", ". /dev/stdin <<'E'\ncd ../super\nE\ncd sub && git checkout docs"),
+    ("trap DEBUG", "cd ../super && trap 'cd sub 2>/dev/null' DEBUG; git checkout docs"),
+    ("set -P", "(cd ../super); set -P; cd ../super/link/../.. && git checkout docs"),
+    ("the same sh -c text twice",
+     "sh -c 'cd .. && git checkout docs'; sh -c 'cd ../super/sub/docs && sh -c \"cd .. && git checkout docs\"'; "
+     "cd ../super"),
+    # No super/y exists by the text of link/../y, so bash follows the link to up/deep/y.
+    ("cd through a symlink and ..", "cd ../super && cd link/../y && git checkout docs"),
+    # super/sub by the text of sub/link/.., up/deep by the link.
+    ("cd .. out of a symlink", "cd ../super && cd sub/link && cd .. && git checkout docs"),
+]
+
+
+class CheckoutAfterCdIntoNestedReposTest(unittest.TestCase):
+    """super/ has the branch docs; super/sub, super/sub2, up/ and up/deep/y have a
+    tracked docs/a, and super/link and super/sub/link are symlinks to up/deep/x."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        base = cls._tmp.name
+        cls.here = make_repo(os.path.join(base, "here"))
+        make_repo(os.path.join(base, "super"), ("docs",))
+        for name in ("super/sub", "super/sub2", "up", "up/deep/y"):
+            path = make_repo(os.path.join(base, name))
+            os.makedirs(os.path.join(path, "docs"))
+            with open(os.path.join(path, "docs", "a"), "w") as f:
+                f.write("x\n")
+            git(path, "add", "docs/a")
+            git(path, "commit", "-q", "-m", "docs")
+        os.makedirs(os.path.join(base, "up", "deep", "x"))
+        for link in ("super/link", "super/sub/link"):
+            os.symlink(os.path.join(base, "up", "deep", "x"), os.path.join(base, link))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def verdict(self, command):
+        return run_hook(HOOK, bash(command, self.here), self._tmp.name)
+
+    def test_switching_the_outer_repo_passes(self):
+        self.assertEqual(self.verdict("cd ../super && git checkout docs"), "pass")
+
+    def test_what_may_discard_in_a_nested_repo_is_blocked(self):
+        for why, command in NESTED_BLOCKED:
+            with self.subTest(why):
+                self.assertEqual(self.verdict(command), "block")
