@@ -1,7 +1,8 @@
 """Split a bash command line into simple commands the way bash does.
 
 Shared by the PreToolUse hooks and git-ops-journal.py, which also share
-is_pr_create. They are started as `python3 <path>`, so this file's directory
+is_pr_create and how rm, find, truncate and shred read their arguments.
+They are started as `python3 <path>`, so this file's directory
 is on sys.path and `import shell_commands` finds it.
 """
 import os
@@ -60,7 +61,13 @@ class Word:
         self.starts_expanded = False  # begins with an expansion, quoted or not: "$M" may be -XPUT
         self.flag_expanded = False  # an expansion among a "-" word's flag letters: -"$M"
         self.braces: list[list[bool]] = []  # open unquoted "{": [has "," or "..", has "-" alternative]
+        self.bare: set[int] = set()  # indices of chars outside quotes and backslashes
+        self.expanding: set[int] = set()  # indices of chars that are an expansion
         self._lead = ""
+
+    def pieces(self) -> list[tuple[str, bool, bool]]:
+        """(text, unquoted, is an expansion) for each of chars."""
+        return [(c, i in self.bare, i in self.expanding) for i, c in enumerate(self.chars)]
 
     @property
     def lead(self) -> str:
@@ -105,6 +112,9 @@ class Word:
         if not self.flag_expanded and self.lead == "-":
             self.flag_expanded = among_flag_letters(self.head())
         self.expands = True
+        self.expanding.add(len(self.chars))
+        if not in_quotes:
+            self.bare.add(len(self.chars))
         self.splits = self.splits or not in_quotes
 
 
@@ -438,6 +448,7 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
             i += 1
         else:
             word = cur()
+            word.bare.add(len(word.chars))
             word.chars.append(c)
             # Brace expansion is tracked in this one pass; a look-ahead per "{"
             # made a run of them quadratic.
@@ -459,6 +470,34 @@ def split_commands_detailed(src: str) -> tuple[list[list[Word]], list[Piece], se
             i += 1
     end_command()
     return commands, nested, pipes
+
+
+def brace_expansions(pieces: list, start: int = 0) -> list[list]:
+    """Word.pieces() of each word bash's brace expansion makes of pieces, at
+    unquoted {a,b} only: a sequence ({1..3}) stays as written."""
+    for i in range(start, len(pieces)):
+        Clock.check_time()
+        if pieces[i] != ("{", True, False):
+            continue
+        depth, cuts = 1, [i]
+        for j in range(i + 1, len(pieces)):
+            text, bare, _ = pieces[j]
+            if not bare:
+                continue
+            if text == "," and depth == 1:
+                cuts.append(j)
+            depth += (text == "{") - (text == "}")
+            if not depth:
+                break
+        if depth or len(cuts) == 1:
+            continue
+        head, tail = pieces[:i], pieces[j + 1 :]
+        return [
+            word
+            for a, b in zip(cuts, cuts[1:] + [j])
+            for word in brace_expansions(head + pieces[a + 1 : b] + tail, i)
+        ]
+    return [pieces]
 
 
 def arithmetic_end(src: str, i: int, cmd: list[Word]) -> int:
