@@ -97,8 +97,9 @@ class AuditReminderTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def make_dotfiles(self, added: int, deleted: int = 0) -> str:
-        """~/dotfiles whose origin/main adds `added` and deletes `deleted` lines under claude/ from the returned commit."""
+    def make_dotfiles(self, added: int, deleted: int = 0, tests: int = 0) -> str:
+        """~/dotfiles whose origin/main adds `added` and deletes `deleted` lines under claude/, and adds `tests` lines
+        under claude/tests, from the returned commit."""
         repo = os.path.join(self.home, "dotfiles")
         os.makedirs(os.path.join(repo, "claude"))
         git(repo, "init", "-q", "-b", "main")
@@ -111,6 +112,9 @@ class AuditReminderTest(unittest.TestCase):
         os.remove(old)
         with open(os.path.join(repo, "claude", "a.md"), "w") as f:
             f.write("x\n" * added)
+        os.makedirs(os.path.join(repo, "claude", "tests"))
+        with open(os.path.join(repo, "claude", "tests", "t.py"), "w") as f:
+            f.write("x\n" * tests)
         with open(os.path.join(repo, "outside.md"), "w") as f:
             f.write("x\n" * 5000)
         git(repo, "add", "-A")
@@ -140,15 +144,26 @@ class AuditReminderTest(unittest.TestCase):
                 self.assertIn(self.record, out)
 
     def test_counts_only_lines_added_under_claude(self):
-        # 1,000 is the provisional threshold; lines outside claude/ are not settings, nor are deleted lines.
-        for added, deleted, asks in ((1000, 0, False), (1001, 0, True), (1000, 500, False)):
+        # 500 is the provisional threshold; lines outside claude/ are not settings, nor are deleted lines.
+        for added, deleted, asks in ((500, 0, False), (501, 0, True), (500, 500, False)):
             with self.subTest(added=added, deleted=deleted):
                 shutil.rmtree(os.path.join(self.home, "dotfiles"), ignore_errors=True)
                 self.write_record(self.make_dotfiles(added, deleted) + "\n")
                 out = self.start()
                 self.assertEqual(self.ASK in out, asks, out)
                 if asks:
-                    self.assertIn("`claude/`に1,001行足されたので", out)
+                    self.assertIn("`claude/`にテスト以外で501行足されたので", out)
+
+    def test_does_not_count_lines_added_under_claude_tests(self):
+        # Tests are not settings to audit: they must neither trigger the audit nor inflate the reported count.
+        for added, asks in ((0, False), (501, True)):
+            with self.subTest(added=added):
+                shutil.rmtree(os.path.join(self.home, "dotfiles"), ignore_errors=True)
+                self.write_record(self.make_dotfiles(added, tests=1001))
+                out = self.start()
+                self.assertEqual(self.ASK in out, asks, out)
+                if asks:
+                    self.assertIn("`claude/`にテスト以外で501行足されたので", out)
 
     def test_silent_when_git_cannot_tell(self):
         # A broken setup must not pass for a missing record, nor hide the rest of the output.
