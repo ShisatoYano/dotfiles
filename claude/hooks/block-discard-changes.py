@@ -29,7 +29,9 @@ match a tracked path in none of them (any cd may fail, leaving git where it
 was). A relative cd keeps the command blocked when the environment has CDPATH.
 
 Limit: the repositories are read as they are before the command runs, so what
-an earlier git command or redirect in it changes is not seen.
+an earlier git command or redirect in it changes is not seen. Nor is what git
+itself runs (submodule foreach, rebase -x, an alias), here as everywhere in
+this hook.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or TIME_LIMIT
