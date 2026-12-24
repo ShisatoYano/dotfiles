@@ -12,8 +12,9 @@ Run from the repository root:
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from .hook_runner import bash, hook_path, make_repo, run_hook
+from .hook_runner import bash, git, hook_path, make_repo, run_hook
 
 HOOK = hook_path("block-discard-changes.py", "BLOCK_DISCARD_CHANGES_HOOK")
 
@@ -105,3 +106,114 @@ class BlockDiscardChangesTest(unittest.TestCase):
         for why, command in PASSED:
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "pass")
+
+
+# `cd` with `git checkout <word>`, run from here/ (names: see CheckoutAfterCdTest). (why, command)
+CD_PASSED = [
+    ("cd then a branch of that repo", "cd ../other && git checkout feat"),
+    ("the same after ;", "cd ../other; git checkout feat"),
+    ("the same on the next line", "cd ../other\ngit checkout feat"),
+    ("a commit only that repo has", "cd ../other && git checkout {commit}"),
+    ("an absolute cd", "cd {base}/other && git checkout feat"),
+    ("a quoted cd", 'cd "../other" && git checkout feat'),
+    ("cd under ~", "cd ~/other && git checkout feat"),
+    ("relative cds in a row", "cd .. && cd other && git checkout feat"),
+    ("a relative -C after a cd", "cd ../other && git -C inner checkout topic"),
+    ("cd inside sh -c", "sh -c 'cd ../other && git checkout feat'"),
+    ("an absolute cd may run in a loop", "for i in 1 2; do cd {base}/other; git checkout feat; done"),
+]
+
+CD_BLOCKED = [
+    ("a tracked file where cd leads", "cd ../other && git checkout only-theirs"),
+    ("a tracked file and also a branch where cd leads", "cd ../other && git checkout theirs"),
+    # A failed or subshell cd leaves git in the hook's cwd.
+    ("a branch there, a file here: cd skipped", "false && cd ../other; git checkout mine"),
+    ("a branch there, a file here: cd in a subshell", "(cd ../other); git checkout mine"),
+    ("a branch there, a file here: cd that runs", "cd ../other && git checkout mine"),
+    ("a branch there, a deleted tracked file here", "(cd ../other); git checkout removed"),
+    ("a branch there, a tracked directory here", "(cd ../other); git checkout lib"),
+    ("every file", "cd ../other && git checkout ."),
+    ("a file where the second cd leads if the subshell's is dropped", "(cd ../other) && cd inner && git checkout deep"),
+    ("a relative -C from the cwd after a subshell's cd", "(cd ../other) && git -C inner checkout deep"),
+    ("-f throws changes away even when switching", "cd ../other && git checkout -f feat"),
+    ("-p discards hunks", "cd ../other && git checkout -p feat"),
+    ("cd to a variable", 'cd "$DIR" && git checkout feat'),
+    ("an unknown cd after a known one", 'cd ../other && cd "$DIR" && git checkout feat'),
+    ("cd to a glob", "cd ../othe* && git checkout feat"),
+    ("cd -", "cd ../other && cd - && git checkout feat"),
+    ("cd to ~+", "cd ~+/../other && git checkout feat"),
+    ("cd with an option", "cd -P ../other && git checkout feat"),
+    ("cd with no directory", "cd ../other && cd && git checkout feat"),
+    ("pushd", "pushd ../other && git checkout feat"),
+    ("popd after a cd", "cd ../other && popd; git checkout feat"),
+    ("builtin cd after a cd", "cd ../other && builtin cd .. && git checkout feat"),
+    ("a relative cd with eval, which reorders them", "eval 'cd ..'; cd other && git checkout feat"),
+    ("a relative cd with a loop, which repeats it", "for i in 1 2; do cd ../other; done; git checkout feat"),
+    ("a relative cd with a function, which repeats it", "f() {{ cd ../other; }}; f; git checkout feat"),
+    ("a relative cd that CDPATH may redirect", "export CDPATH=/tmp; cd ../other && git checkout feat"),
+    ("more cds than are followed", "cd . && cd . && cd . && cd . && cd ../other && git checkout feat"),
+    ("env -C moves git after the cd", "cd ../other/inner && env -C ../../here/inner git checkout deep"),
+    ("--git-dir and --work-tree move git",
+     "cd ../other/inner && git --git-dir=../../here/inner/.git --work-tree=../../here/inner checkout deep"),
+    ("GIT_DIR moves git",
+     "cd ../other/inner && GIT_DIR=../../here/inner/.git GIT_WORK_TREE=../../here/inner git checkout deep"),
+    ("a repo whose index can't be read", "cd ../broken && git checkout feat"),
+]
+
+
+class CheckoutAfterCdTest(unittest.TestCase):
+    """here/ is the hook's cwd, with tracked mine, removed (deleted) and lib/.
+    other/ has branches feat, mine, removed, lib and theirs, and tracked theirs
+    and only-theirs. deep is a tracked file in here/inner and a branch in
+    other/inner, which also has the branch topic."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        base = cls.base = cls._tmp.name
+
+        def repo(name, branches=(), files=()):
+            path = make_repo(os.path.join(base, name), branches)
+            for file in files:
+                os.makedirs(os.path.dirname(os.path.join(path, file)), exist_ok=True)
+                with open(os.path.join(path, file), "w") as f:
+                    f.write("x\n")
+            if files:
+                git(path, "add", *files)
+                git(path, "commit", "-q", "-m", "files")
+            return path
+
+        cls.here = repo("here", files=("mine", "removed", "lib/a"))
+        os.remove(os.path.join(cls.here, "removed"))
+        other = repo("other", ("feat", "mine", "removed", "lib", "theirs"), ("theirs", "only-theirs"))
+        cls.commit = git(other, "rev-parse", "HEAD")
+        repo("here/inner", files=("deep",))
+        repo("other/inner", ("deep", "topic"))
+        broken = repo("broken", ("feat",))
+        with open(os.path.join(broken, ".git", "index"), "w") as f:
+            f.write("broken")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def verdict(self, command, cwd=None):
+        command = command.format(base=self.base, commit=self.commit)
+        return run_hook(HOOK, bash(command, cwd or self.here), self.base)
+
+    def test_switching_after_cd_passes(self):
+        for why, command in CD_PASSED:
+            with self.subTest(why):
+                self.assertEqual(self.verdict(command), "pass")
+
+    def test_a_cwd_outside_any_repository_has_nothing_to_lose(self):
+        self.assertEqual(self.verdict("cd other && git checkout feat", self.base), "pass")
+
+    def test_what_may_discard_after_cd_is_blocked(self):
+        for why, command in CD_BLOCKED:
+            with self.subTest(why):
+                self.assertEqual(self.verdict(command), "block")
+
+    def test_cdpath_in_the_environment_blocks_a_relative_cd(self):
+        with mock.patch.dict(os.environ, {"CDPATH": self.base}):
+            self.assertEqual(self.verdict("cd ../other && git checkout feat"), "block")

@@ -18,6 +18,12 @@ throw changes away and are blocked, as is `git worktree remove -f/--force`,
 which removes a worktree with uncommitted or untracked changes in it (in
 any prefix git takes, such as --forc).
 
+The hook does not follow `cd`, except to let `git checkout <commit>` through:
+<commit> resolves where some cd may lead, and is a tracked path neither there
+nor in the hook's cwd (a failed or subshell cd leaves git in the cwd). Any cd
+it can't follow, pushd or popd, and anything else that points git elsewhere
+(env -C, --git-dir, GIT_DIR), keep the command blocked.
+
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or TIME_LIMIT
 blocks too, and so does an unexpected error when the command contains "git"
@@ -25,6 +31,7 @@ blocks too, and so does an unexpected error when the command contains "git"
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -61,6 +68,14 @@ OPTS_WITH_ARG = {
     "--config-env",
 }
 
+# A relative cd in these may run again or out of the order it is written in.
+REORDERS_CD = re.compile(r"\b(for|while|until|select|function|eval)\b|\(\s*\)")
+# These point git at a place the cds don't lead to.
+MOVES_GIT = re.compile(r"GIT_(DIR|WORK_TREE|INDEX_FILE)\b|--git-dir|--work-tree|--chdir|\benv\b[^\n;&|]*\s-[A-Za-z]*C")
+# Each relative cd doubles the places to check.
+MAX_CDS = 4
+
+
 def git_subcommand(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
     """Return (subcommand, its args, directory git runs in)."""
     if not tokens or tokens[0] != "git":
@@ -92,7 +107,77 @@ def is_commit(rev: str, cwd: str) -> bool:
             == 0
         )
     except (OSError, subprocess.SubprocessError):
-        return False  # unresolvable (e.g. wrong cwd after `cd`): treat as pathspec
+        return False  # can't tell (no such directory, git missing or slow): treat as pathspec
+
+
+def may_be_tracked(path: str, cwd: str) -> bool:
+    """Whether path may match a tracked file in cwd, deleted ones included."""
+    if not os.path.isdir(cwd):
+        return False  # git can't run there
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", "--", path],
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "LC_ALL": "C"},  # for the message below
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    # 1: no match. Any other failure leaves it unknown, except outside a repository.
+    return result.returncode != 1 and b"not a git repository" not in result.stderr
+
+
+def cd_target(word) -> str | None:
+    """The directory `cd <word>` names, or None when the text doesn't fix it."""
+    value = word.value
+    if word.unsafe or value.startswith("-"):
+        return None
+    pieces = word.pieces()
+    if not value.startswith("~") or not pieces[0][1]:
+        return value  # a quoted or escaped ~ is a plain name
+    if value == "~" or (value.startswith("~/") and pieces[1][1]):
+        return os.path.expanduser(value)
+    return None  # ~user, ~+, ~-
+
+
+def cd_places(command: str, cwd: str) -> list[str] | None:
+    """cwd and every directory the command's cds may lead to, or None if that can't be told."""
+    places, count = [cwd], 0
+    for argv in shell_commands.runnable_words(command):
+        name = shell_commands.plain_name(argv[0])
+        if name in ("pushd", "popd") or (name == "builtin" and any(w.value in ("cd", "pushd", "popd") for w in argv)):
+            return None
+        if name != "cd":
+            continue
+        target = cd_target(argv[1]) if len(argv) == 2 else None
+        count += 1
+        if target is None or count > MAX_CDS:
+            return None
+        if not os.path.isabs(target) and (
+            REORDERS_CD.search(command) or "CDPATH" in command or os.environ.get("CDPATH")
+        ):
+            return None
+        # Any earlier cd may have failed or stayed in a subshell, so build on every place so far.
+        # normpath because cd takes ".." off the path's text, not through symlinks.
+        places += [os.path.normpath(os.path.join(place, target)) for place in places]
+        places = list(dict.fromkeys(places))
+    return places
+
+
+def switches_after_cd(tokens: list[str], command: str, cwd: str) -> bool:
+    """Whether a `git checkout <word>` blocked in cwd can only switch, given the command's cds."""
+    _, args, _ = git_subcommand(tokens, cwd)
+    if len(args) != 1 or args[0].startswith("-"):
+        return False  # flags such as -f or -p discard even when the word is a commit
+    if MOVES_GIT.search(command):
+        return False
+    places = cd_places(command, cwd)
+    if places is None:
+        return False
+    dirs = [git_subcommand(tokens, place)[2] for place in places]  # -C is relative to the place
+    return any(is_commit(args[0], d) for d in dirs) and not any(may_be_tracked(args[0], d) for d in dirs)
 
 
 def switch_discards(args: list[str]) -> bool:
@@ -195,7 +280,7 @@ def find_discard(command: str, cwd: str) -> str | None:
         if not parsed:
             continue
         reason = discard_reason(*parsed)
-        if reason:
+        if reason and not (parsed[0] == "checkout" and switches_after_cd(tokens, command, cwd)):
             return f"{reason}: {segment}"
     return None
 
