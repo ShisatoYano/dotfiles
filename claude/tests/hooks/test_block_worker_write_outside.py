@@ -314,7 +314,6 @@ class BlockWorkerWriteOutsideTest(unittest.TestCase):
         self.assertEqual(self.delete_verdict("rm f", pad, f"{pad}/t"), "pass")
 
     def test_a_folder_named_scratchpad_under_ones_own_is_an_ordinary_one(self):
-        # A glob match was judged by its parent's name even under the session's own scratchpad.
         pad, _ = self.make_session()
         os.makedirs(f"{pad}/t/scratchpad/d")
         open(f"{pad}/t/scratchpad/f", "w").close()
