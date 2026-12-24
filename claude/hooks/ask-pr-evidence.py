@@ -17,8 +17,12 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 --body-file - (a heredoc) the whole command text stands in for the body.
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
 UI) is not seen; --web, --fill and a body built from $(...) ask.
-A quoted heredoc given to python, python3 or node is read as data, so a
-`gh pr create` that such a script itself hands to a shell is not seen.
+A quoted heredoc given to python, python3 or node is read as data only when
+the command has no pipe, no redirection other than stderr's (2>...), no $(...),
+`...`, ${...}, <(...) or >(...) and no coproc anywhere outside quoted heredoc
+bodies; otherwise it is read as shell text, which may ask although no PR is
+created (python3 - <<'EOF' | tee log). Read as data, a `gh pr create` that the
+script itself hands to a shell is not seen.
 
 A PR is a draft when gh reads --draft/-d as true, the way pflag does: the
 last one wins, --draft=<bool> and -d=<bool> set the value, -d may lead a group
