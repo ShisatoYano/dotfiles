@@ -33,6 +33,10 @@ ASKED = [
     ("an image only in a shell comment", "gh pr create --title t --body x # ![a](b)"),
     ("only the second PR has an image", "gh pr create --title t --body x; gh pr create --title u --body '![a](b)'"),
     ("the body file after cd is prose only", "cd sub && gh pr create -t t -F figure.md"),
+    ("a substitution bash expands in an unquoted python3 heredoc", "python3 - <<EOF\nx = \"$(gh pr create --title t)\"\nEOF"),
+    ("a python3 heredoc's output piped to sh", "python3 - <<'EOF' | sh\ngh pr create --title t --body x\nEOF"),
+    ("a bash heredoc", "bash <<'EOF'\ngh pr create --title t --body x\nEOF"),
+    ("a PR after a python3 heredoc", "python3 - <<'EOF'\nprint(1)\nEOF\ngh pr create --title t --body x"),
 ]
 
 # PR creations with evidence that are not drafts, as pflag reads --draft/-d. (why, command)
@@ -77,6 +81,8 @@ PASSED = [
     ("a stated reason for no figure", HEREDOC.format(body="<!-- no-figure: docs only -->")),
     ("pr create only inside a commit message", "git commit -m 'gh pr create later'"),
     ("other gh pr commands", "gh pr view 1"),
+    ("pr create only in a string of a python3 heredoc", "python3 - <<'EOF'\nx = \"`gh pr create`\"\nEOF"),
+    ("pr create only in a string of a node heredoc", "node - <<'EOF'\nconst x = \"`gh pr create`\";\nEOF"),
 ]
 
 

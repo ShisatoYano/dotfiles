@@ -700,14 +700,17 @@ def substitutions_in(text: str) -> list[str]:
     return [piece.text for piece in found]
 
 
-def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False) -> list[list[str]]:
+def runnable_commands(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False,
+                      data_receivers: frozenset[str] = frozenset()) -> list[list[str]]:
     """Every simple command bash may run from src, as words starting at the command
     name (plain_name of it), in order, nested ones after. See runnable_words."""
-    return [[plain_name(argv[0])] + [w.value for w in argv[1:]] for argv in runnable_words(src, depth, seen, feeds)]
+    return [[plain_name(argv[0])] + [w.value for w in argv[1:]]
+            for argv in runnable_words(src, depth, seen, feeds, data_receivers=data_receivers)]
 
 
 def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: bool = False,
-                   redirects: list[str] | None = None, assigned: list[Word] | None = None) -> list[list[Word]]:
+                   redirects: list[str] | None = None, assigned: list[Word] | None = None,
+                   data_receivers: frozenset[str] = frozenset()) -> list[list[Word]]:
     """Every simple command bash may run from src, as Words starting at the command
     name (through wrappers, xargs and find -exec), in order, nested ones after; a
     command find -exec runs ends before its ; or +. The Words keep what bash may
@@ -720,7 +723,9 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
     comparison in [[ ]] reads as one too), and a heredoc or here-string is read
     only when a shell reads it.
     assigned: when given, gets the words of the commands that only assign
-    variables (A=x), which are not in the result."""
+    variables (A=x), which are not in the result.
+    data_receivers: commands whose quoted heredoc is also read as data, unless
+    a shell reads their output down a pipeline."""
     Clock.check_time()
     if depth > MAX_DEPTH:
         raise TooDeep
@@ -773,12 +778,13 @@ def runnable_words(src: str, depth: int = 0, seen: set | None = None, feeds: boo
                 texts.append((piece.text[2:-1] if piece.text.endswith(")") else piece.text[2:], True))
             elif piece.kind not in ("heredoc", "herestring"):
                 continue
-            elif feeds_shell[index] or (receiver not in DATA_ONLY and (redirects is None or receiver in SHELLS)):
+            elif feeds_shell[index] or (receiver not in DATA_ONLY and not (piece.quoted and receiver in data_receivers)
+                                        and (redirects is None or receiver in SHELLS)):
                 texts.append((piece.text, False))
             elif piece.kind == "heredoc" and not piece.quoted:
                 texts.extend((text, False) for text in substitutions_in(piece.text))
     for text, feeds_text in texts:
-        result.extend(runnable_words(text, depth + 1, seen, feeds_text, redirects, assigned))
+        result.extend(runnable_words(text, depth + 1, seen, feeds_text, redirects, assigned, data_receivers))
     return result
 
 

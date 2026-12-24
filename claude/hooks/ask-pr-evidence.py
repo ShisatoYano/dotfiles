@@ -17,6 +17,8 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 --body-file - (a heredoc) the whole command text stands in for the body.
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
 UI) is not seen; --web, --fill and a body built from $(...) ask.
+A quoted heredoc given to python, python3 or node is read as data, so a
+`gh pr create` that such a script itself hands to a shell is not seen.
 
 A PR is a draft when gh reads --draft/-d as true, the way pflag does: the
 last one wins, --draft=<bool> and -d=<bool> set the value, -d may lead a group
@@ -82,6 +84,8 @@ VALUE_LONG = {"assignee", "base", "body", "body-file", "head", "label", "milesto
               "project", "recover", "repo", "reviewer", "template", "title"}
 # strconv.ParseBool, which pflag uses for a boolean's value.
 TRUE = {"1", "t", "T", "true", "TRUE", "True"}
+# Their quoted heredoc is a script in their own language, where a backquote is not a substitution.
+SCRIPT_READERS = frozenset({"python", "python3", "node"})
 
 
 def ask(reason: str) -> None:
@@ -161,9 +165,13 @@ def is_draft(tokens: list[str]) -> bool:
     return draft
 
 
+def commands_in(command: str) -> list[list[str]]:
+    return shell_commands.runnable_commands(command, data_receivers=SCRIPT_READERS)
+
+
 def creates_ready(command: str) -> str | None:
     """The first `gh pr create` bash may run from command that is not a draft."""
-    for tokens in shell_commands.runnable_commands(command):
+    for tokens in commands_in(command):
         if shell_commands.is_pr_create(tokens) and not is_draft(tokens):
             return " ".join(tokens)
     return None
@@ -171,7 +179,7 @@ def creates_ready(command: str) -> str | None:
 
 def creates_without_evidence(command: str, cwd: str) -> str | None:
     """The first `gh pr create` bash may run from command whose body has no evidence."""
-    for tokens in shell_commands.runnable_commands(command):
+    for tokens in commands_in(command):
         # Follow plain `cd <dir>` so a relative body file resolves like the shell would.
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
@@ -182,7 +190,7 @@ def creates_without_evidence(command: str, cwd: str) -> str | None:
 
 def compares_without_table(command: str, cwd: str) -> str | None:
     """The first comparison claim in a `gh pr create` body that has no `compared` marker."""
-    for tokens in shell_commands.runnable_commands(command):
+    for tokens in commands_in(command):
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
         elif shell_commands.is_pr_create(tokens):
