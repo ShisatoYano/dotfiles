@@ -281,6 +281,13 @@ DELETIONS_UNREAD = [
     ("truncate with files from xargs after a named one", f"cat list | xargs truncate -s 0 {SCRATCH}/s/ok"),
     ("shred of what xargs -I fills in", "cat list | xargs -I% shred -u %"),
     ("shred in sh -c run by xargs", "cat list | xargs -I% sh -c 'shred %'"),
+    # xargs behind a wrapper the hook doesn't know, or named by a variable path.
+    ("shred by xargs under flock", f"cat list | flock {SCRATCH}/s/k xargs shred -u"),
+    ("shred by xargs under taskset", "cat list | taskset 1 xargs shred"),
+    ("shred by busybox xargs", "cat list | busybox xargs shred -u"),
+    ("shred by xargs under $HOME", "cat list | $HOME/bin/xargs shred -u"),
+    ("truncate by a quoted variable path to xargs", 'cat list | "$B/xargs" truncate -s 0'),
+    ("truncate by wrapped xargs after a named one", f"cat list | taskset 1 xargs truncate -s 0 {SCRATCH}/s/ok"),
     ("shred run by find -exec", f"find {SCRATCH}/s -exec shred -u {{}} +"),
     ("find -delete relative after cd", f"cd {SCRATCH}/s && find . -delete"),
     ("find -delete without a path after cd", f"cd {SCRATCH}/s && find -delete"),
