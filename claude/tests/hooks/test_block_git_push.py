@@ -64,8 +64,7 @@ HIDDEN = [
     ("in a heredoc a shell reads", "bash <<EOF\ngit push -f origin feat\nEOF"),
     ("in a here-string a shell reads", "bash <<< 'git push -f origin feat'"),
     ("in a substitution inside an unquoted heredoc", "cat <<EOF\n$(git push -f origin feat)\nEOF"),
-    # A heredoc body's quotes inside $( ) must not swallow what follows; a heredoc is read
-    # unless its receiver only reads stdin as data.
+    # A heredoc body's quotes inside $( ) must not swallow what follows.
     ("after a substitution whose heredoc has an apostrophe", 'git commit -m "$(cat <<\'EOF\'\nfix: don\'t break it\nEOF\n)" && git push --force origin feat'),
     ("after a substitution whose heredoc has it's", 'git commit -m "$(cat <<\'EOF\'\nit\'s done\nEOF\n)" && git push --force origin feat'),
     ("after a substitution whose heredoc has a lone double quote", 'git commit -m "$(cat <<\'EOF\'\nsay "hi\nEOF\n)" && git push --force origin feat'),

@@ -52,7 +52,7 @@ WAYS_AROUND = [
     ("write to an endpoint taken whole from a variable", 'gh api "$EP" -X PUT'),
 ]
 
-# Risk 2: everyday commands that only mention gh with an expansion. (why, command)
+# Risk 2: everyday commands that only mention gh. (why, command)
 DAILY = [
     ("a merge only mentioned in a commit message", "git commit -m 'gh pr merge 1'"),
     ("a review only mentioned in a python3 heredoc", "python3 - <<'EOF'\nprint('gh pr review 1 --approve')\nEOF"),

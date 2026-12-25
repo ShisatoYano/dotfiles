@@ -118,10 +118,8 @@ CD_PASSED = [
 ]
 
 CD_BLOCKED = [
-    ("-f throws changes away even when switching", "cd ../other && git checkout -f feat"),
-    ("-p discards hunks", "cd ../other && git checkout -p feat"),
     ("a tracked file where cd leads", "cd ../other && git checkout only-theirs"),
-    # A failed or subshell cd leaves git in the hook's cwd.
+    # Discards even where cd leads, or after a cd the hook doesn't follow.
     ("every file", "cd ../other && git checkout ."),
     ("-f throws changes away even when switching", "cd ../other && git checkout -f feat"),
     ("-p discards hunks", "cd ../other && git checkout -p feat"),
@@ -134,10 +132,9 @@ CD_BLOCKED = [
     ("cd with two words", "cd ../other inner && git checkout feat"),
     ("a word that is no commit where cd leads", "cd ../other && git checkout nosuch"),
     ("pushd", "pushd ../other && git checkout feat"),
-    # Only cd, git, echo, head and tail may run.
+    # cds in eval or a function don't lead to a place where the name is a commit.
     ("eval", "eval 'cd ..'; cd other && git checkout feat"),
     ("a function named like an allowed command", "echo() {{ cd inner; }}; cd ../other && git checkout feat"),
-    # git pointed somewhere the cds don't lead to.
 ]
 
 

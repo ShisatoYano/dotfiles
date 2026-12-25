@@ -86,13 +86,10 @@ ASKED = [
     ("branch -df", "git branch -df foo"),
     ("branch -D after git -C", "git -C repo branch -D foo"),
     ("tag --delete", "git tag --delete v1"),
-    # A flag cobra doesn't know takes the next word as its value, so the subcommand comes after it.
-    # GNU rm and git's parse-options take a long option cut to a prefix only it has.
     # Only the real graphql endpoint is read as GraphQL.
     ("api DELETE of a ref named graphql", "gh api -X DELETE repos/o/r/git/refs/heads/graphql"),
     ("api PATCH of a ref named graphql", "gh api -X PATCH repos/o/r/git/refs/heads/graphql -f sha=abc -F force=true"),
     ("api DELETE of a label named graphql", "gh api -X DELETE repos/o/r/labels/graphql"),
-    # A command name built from an expansion.
     ("label clone overwrites this repo's labels", "gh label clone other/repo --force"),
 ]
 
