@@ -24,10 +24,10 @@ Left to the other hooks, so their verdicts stand: gh pr create/new
 (ask-pr-evidence.py) and gh pr ready/merge/review/comment
 (block-pr-write-actions.py), and the gh api POSTs that submit a review, reply to
 a review comment or comment at issues/<n>/comments (shell_commands.is_pr_post):
-that hook asks with what they send, and a second ask here, with the command
-alone, would hide it. Every other gh api write to a pull request or issue asks
-here too; block-pr-write-actions.py blocks the ones it doesn't allow, and a
-block wins over an ask.
+that hook asks, and the one confirmation per POST is left to it, as a reason
+here would carry only the command, not what it sends. Every other gh api write
+to a pull request or issue asks here too; block-pr-write-actions.py blocks the
+ones it doesn't allow, and a block wins over an ask.
 
 rm with -r/-R/--recursive passes when every target is under /tmp/claude-<uid>/
 (the scratchpad), after symlinks and .. are resolved, and asks when one is

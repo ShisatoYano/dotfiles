@@ -78,7 +78,7 @@ class IrreversibleOperationsTest(unittest.TestCase):
                     self.assertTrue(verdicts(SETTINGS, example, self.repo) & {"ask", "block"})
 
     def test_every_ask_about_a_pr_post_shows_what_is_sent(self):
-        # With two asks the screen showed the one without the body, so every wired hook is run.
+        # Every wired hook is run, as each one that asks about a POST has to show what is sent.
         with open(os.path.join(self.repo, "b.md"), "w", encoding="utf-8") as f:
             f.write("x\n")
         scripts = [s for s in sorted(called_scripts(SETTINGS)) if tools_reaching(SETTINGS, s, ["Bash"])]
