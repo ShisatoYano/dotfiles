@@ -347,6 +347,11 @@ API_FLAGS = {"-X": "method", "--method": "method", "-f": "field", "--raw-field":
              "-q": "", "--jq": "", "-t": "", "--template": "", "-p": "", "--preview": "",
              "--cache": "", "--hostname": "", "-R": "", "--repo": ""}
 MUTATION = re.compile(r"\bmutation\b")
+# The POSTs to a pull request that block-pr-write-actions.py asks about, showing what they send.
+PR_POST_PATH = re.compile(
+    r"repos/[^/]+/[^/]+/"
+    r"(?:pulls/\d+/reviews|pulls/\d+/comments/\d+/replies|issues/\d+/comments)"
+)
 
 
 def git_call(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
@@ -422,6 +427,12 @@ def gh_api(args: list[Word]) -> tuple[str, str, Word | None]:
         )
         return path, "MUTATION" if unread else "GET", endpoint
     return path, method or ("POST" if fields or inputs else "GET"), endpoint
+
+
+def is_pr_post(path: str, method: str) -> bool:
+    """Whether gh_api's path and method submit a review, reply to a review comment
+    or comment in a pull request's conversation."""
+    return method == "POST" and bool(PR_POST_PATH.fullmatch(path))
 
 
 # --- What rm, find, truncate and shred delete ---------------------------------

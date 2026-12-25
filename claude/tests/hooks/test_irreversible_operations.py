@@ -5,7 +5,8 @@ Principles: 原則4「人間をボトルネックにさせない」, 原則5「�
 
 Each item of the list has one example call per operation it names, which some
 PreToolUse hook must ask about or block, or a reason in NOT_STOPPED.
-Other spellings are left to the tests of the single hooks.
+Other spellings are left to the tests of the single hooks. For the PR POSTs that
+are allowed with an approval, every ask must also show what is sent.
 
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
@@ -15,8 +16,8 @@ import os
 import tempfile
 import unittest
 
-from .hook_runner import HOOKS_DIR, bash, make_repo, run_hook
-from .test_hook_wiring import PRE_TOOL_USE, SETTINGS, tools_reaching
+from .hook_runner import HOOKS_DIR, bash, make_repo, run_hook, run_hook_process
+from .test_hook_wiring import PRE_TOOL_USE, SETTINGS, called_scripts, tools_reaching
 
 CLAUDE_MD = os.path.join(HOOKS_DIR, os.pardir, "CLAUDE.md")
 LIST_START = "- やり直せない操作は事前に確認を取る: "
@@ -38,6 +39,13 @@ NOT_STOPPED = {
         "the command differs per project, so no hook can tell a deployment from other commands; "
         "the existing hooks do ask about one through gh or an MCP tool",
 }
+
+# Allowed with an approval, which has to show what is sent (b.md is in the cwd).
+PR_POSTS = [
+    "gh api -X POST repos/o/r/pulls/1/reviews -f event=COMMENT -F body=@b.md",
+    "gh api -X POST repos/o/r/pulls/1/comments/9/replies -F body=@b.md",
+    "gh api -X POST repos/o/r/issues/1/comments -F body=@b.md",
+]
 
 
 def listed_operations(text: str) -> list[str]:
@@ -68,6 +76,25 @@ class IrreversibleOperationsTest(unittest.TestCase):
             for example in examples:
                 with self.subTest(item, example=example):
                     self.assertTrue(verdicts(SETTINGS, example, self.repo) & {"ask", "block"})
+
+    def test_every_ask_about_a_pr_post_shows_what_is_sent(self):
+        # With two asks the screen showed the one without the body, so every wired hook is run.
+        with open(os.path.join(self.repo, "b.md"), "w", encoding="utf-8") as f:
+            f.write("x\n")
+        scripts = [s for s in sorted(called_scripts(SETTINGS)) if tools_reaching(SETTINGS, s, ["Bash"])]
+        for command in PR_POSTS:
+            with self.subTest(command):
+                reasons = {}
+                for script in scripts:
+                    r = run_hook_process(os.path.join(HOOKS_DIR, script), bash(command, self.repo),
+                                         home=os.path.dirname(self.repo))
+                    self.assertEqual(r.returncode, 0, f"{script}: {r.stderr}")
+                    if r.stdout:
+                        output = json.loads(r.stdout)["hookSpecificOutput"]
+                        self.assertEqual(output["permissionDecision"], "ask", script)
+                        reasons[script] = output["permissionDecisionReason"]
+                self.assertTrue(reasons, "no hook asks")
+                self.assertEqual([s for s, reason in reasons.items() if "送る内容:" not in reason], [])
 
     def test_the_verdict_comes_from_the_wired_hook(self):
         with open(SETTINGS, encoding="utf-8") as f:

@@ -25,6 +25,8 @@ is blocked and stays with the user; this hook makes that boundary a hard
 system-level guarantee instead of relying solely on Skill prose. The other gh
 writes are not judged here: ask-irreversible-commands.py asks before every gh
 command that is not a read, and ask-pr-evidence.py judges gh pr create.
+ask-irreversible-commands.py leaves the allowed POSTs (shell_commands.is_pr_post)
+to this hook, so the only prompt for one is the ask that shows what it sends.
 
 gh is judged where bash runs it (shell_commands.parse), so text that only
 mentions these commands passes. Rare shapes pass too: gh or its subcommand
@@ -74,10 +76,6 @@ HEX_SHA = re.compile(r"[0-9a-f]{7,40}")
 # Values strconv.ParseBool reads as true, which pflag uses for --undo=<value>.
 TRUE_VALUES = {"1", "t", "T", "true", "TRUE", "True"}
 PR_SEGMENT = re.compile(r"(?:^|/)(?:pulls|issues)(?:/|$)")
-ALLOWED_ENDPOINT = re.compile(
-    r"repos/[^/]+/[^/]+/"
-    r"(?:pulls/\d+/reviews|pulls/\d+/comments/\d+/replies|issues/\d+/comments)"
-)
 
 PASS, ASK, BLOCK = 0, 1, 2
 
@@ -140,7 +138,7 @@ def judge_api(args: list, alone: bool, cwd: str) -> tuple[int, str]:
         return BLOCK, "gh api write to an endpoint built from an expansion"
     if not PR_SEGMENT.search(path):
         return PASS, ""
-    if method == "POST" and ALLOWED_ENDPOINT.fullmatch(path):
+    if shell_commands.is_pr_post(path, method):
         if not alone:
             return BLOCK, "chained"
         try:
