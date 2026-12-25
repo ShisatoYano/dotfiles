@@ -13,7 +13,7 @@ import os
 import tempfile
 import unittest
 
-from .hook_runner import bash, hook_path, run_hook, run_hook_process
+from .hook_runner import bash, hook_path, run_hook
 
 HOOK = hook_path("ask-irreversible-commands.py", "ASK_IRREVERSIBLE_COMMANDS_HOOK")
 SCRATCH = f"/tmp/claude-{os.getuid()}"
@@ -53,10 +53,7 @@ ASKED = [
     # The ways the list is read.
     ("api POST implied by a field", "gh api repos/o/r/labels -f name=x"),
     ("api POST implied by --input", "gh api repos/o/r/labels --input body.json"),
-    ("api method inside a group of short flags", "gh api -iXDELETE repos/o/r/git/refs/heads/x"),
     ("api method from a variable", 'gh api -X "$M" repos/o/r'),
-    ("api flags from word splitting", "gh api repos/o/r $FLAGS"),
-    ("api endpoint that may be a flag", 'gh api "$EP"'),
     ("graphql query from a file", "gh api graphql -F query=@q.graphql"),
     ("graphql query from a substitution", 'gh api graphql -f query="$(cat q.graphql)"'),
     ("graphql --input", "gh api graphql --input q.json"),
@@ -64,9 +61,7 @@ ASKED = [
     ("an extension or alias", "gh my-alias 1"),
     ("action from a variable", "gh issue $ACTION 1"),
     ("group from a variable", "gh $GROUP close 1"),
-    ("--repo value that may split before the action", "gh -R $R issue list"),
     ("browse", "gh browse"),
-    ("gh named by a variable", "G=gh; $G issue close 1"),
     ("gh in sh -c", "sh -c 'gh issue close 1'"),
     ("rm -R", "rm -R /home/user/x"),
     ("rm --recursive", "rm --recursive /home/user/x"),
@@ -85,7 +80,6 @@ ASKED = [
     ("rm -r run by find -exec through a wrapper", "find /home/user -name x -exec sudo rm -rf {} +"),
     ("rm -r run by an -exec after a test's -exec value", "find /home/user -name -exec -exec rm -rf {} +"),
     ("rm -r run by an -exec after a test's -ok value", "find /home/user -path -ok -exec rm -rf {} +"),
-    ("heredoc to a find -exec with no end", "find . -exec cat <<'EOF'\nrm -rf /home/user/x\nEOF"),
     ("rm -r of an absolute path with .. after cd", f"cd /home/user && rm -r {SCRATCH}/s/../../../home/user/x"),
     ("branch -d --force", "git branch -d --force foo"),
     ("branch --delete --force", "git branch --delete --force foo"),
@@ -93,34 +87,12 @@ ASKED = [
     ("branch -D after git -C", "git -C repo branch -D foo"),
     ("tag --delete", "git tag --delete v1"),
     # A flag cobra doesn't know takes the next word as its value, so the subcommand comes after it.
-    ("unknown flag before the group eats search", "gh --comment search issue close 1"),
-    ("unknown flag before the group eats search, pr", "gh --title search pr edit 1"),
-    ("unknown short flag before the group eats status", "gh -t status issue create -b x"),
-    ("unknown flag before the group eats help", "gh --body help issue comment 1"),
-    ("unknown flag before api eats version", "gh --template version api -X DELETE repos/o/r/git/refs/heads/x"),
-    ("unknown flag between group and action eats view", "gh pr --title view edit 1"),
-    ("unknown flag between group and action eats list", "gh issue --comment list close 1"),
-    ("unknown flag between group and action eats get", "gh config --host get set editor nano"),
     # GNU rm and git's parse-options take a long option cut to a prefix only it has.
-    ("rm --rec", "rm --rec /home/yano/x"),
-    ("rm --recur -f", "rm --recur -f /home/yano/x"),
-    ("branch --del --forc", "git branch --del --forc b1"),
-    ("branch --delete --forc", "git branch --delete --forc b1"),
-    ("branch --del -f", "git branch --del -f b1"),
-    ("tag --del", "git tag --del v1"),
-    ("tag --dele", "git tag --dele v1"),
     # Only the real graphql endpoint is read as GraphQL.
     ("api DELETE of a ref named graphql", "gh api -X DELETE repos/o/r/git/refs/heads/graphql"),
     ("api PATCH of a ref named graphql", "gh api -X PATCH repos/o/r/git/refs/heads/graphql -f sha=abc -F force=true"),
     ("api DELETE of a label named graphql", "gh api -X DELETE repos/o/r/labels/graphql"),
     # A command name built from an expansion.
-    ("rm named by a variable", "$RM -rf /x"),
-    ("rm named by an assigned variable", "X=rm; $X -rf /home/yano/x"),
-    ("rm named by a variable asks where rm is blocked", "$RM -rf $D"),
-    ("git named by a variable", "$GIT branch -D x"),
-    ("git named by an assigned variable", "G=git; $G branch -D x"),
-    ("git subcommand from a variable with -D", "git $SUB -D x"),
-    ("git subcommand that word splitting may build", "git $SUB x"),
     ("label clone overwrites this repo's labels", "gh label clone other/repo --force"),
 ]
 
@@ -132,8 +104,6 @@ BLOCKED = [
     ("rm -r of a substitution", "T=$(mktemp -d); rm -rf $T"),
     ("rm -r of a glob", f"rm -r {SCRATCH}/s/*"),
     ("rm -r of braces", f"rm -r {SCRATCH}/s/{{a,b}}"),
-    ("rm flags from a variable", "rm $FLAGS /home/user/x"),
-    ("rm whose first word may be -r", 'rm "$A" /home/user/x'),
     ("rm -r relative after cd", "cd /home/user && rm -r x"),
     ("rm -r relative after a cd that may fail before ;", f"cd {SCRATCH}/s/x; rm -rf y"),
     ("rm -r with .. after cd", f"cd {SCRATCH}/s && rm -rf ../../../home/x"),
@@ -144,15 +114,6 @@ BLOCKED = [
     ("rm -r of a word with {} after pushd", "pushd /home/user && rm -r a{}b"),
     ("rm -r run by find -exec after cd", f"cd {SCRATCH}/s && find . -exec rm -rf {{}} +"),
     ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
-    ("rm -r through a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
-    ("rm -r under a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/sub"),
-    ("rm -r of a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L"),
-    ("rm -r after ln -sfn and ;", f"ln -sfn /home/user {SCRATCH}/s/L; rm -rf {SCRATCH}/s/L/x"),
-    ("rm -r through a link cp -s makes", f"cp -s /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
-    ("rm -r through a link cp -as makes", f"cp -as /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
-    ("rm -r through a link cp --symbolic-link makes", f"cp --symbolic-link /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
-    ("rm -r through a link cp --sy makes", f"cp --sy /home/user/x {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/"),
-    ("rm -r before ln in a loop", f"for i in 1 2; do rm -rf {SCRATCH}/s/L/x; ln -sfn /home/user {SCRATCH}/s/L; done"),
 ]
 
 # Reads, and the writes left to the other hooks. (why, command)
@@ -265,34 +226,18 @@ DELETIONS = [
 DELETIONS_UNREAD = [
     ("find -delete from a variable", 'find "$D" -delete'),
     ("find -delete from a glob", f"find {SCRATCH}/s/* -delete"),
-    ("find -delete from a list", f"find -files0-from {SCRATCH}/s/list -delete"),
-    ("find -delete following links", f"find -L {SCRATCH}/s -delete"),
-    ("find -delete with -follow", f"find {SCRATCH}/s -follow -delete"),
     ("find -delete run by find -exec", f"find {SCRATCH}/s -exec find {{}} -delete \\;"),
-    ("find -delete with -L grouped with another flag", "find -EL . -delete"),
-    ("find -delete with an unquoted glob that may add paths", f"find {SCRATCH}/s/d ! -name *.log -delete"),
-    ("find -delete with braces in a name", f"find {SCRATCH}/s/d ! -name {{a.log,b.log}} -delete"),
-    ("find -delete with braces that add a path", f"find {SCRATCH}/s/d ! -name {{a,/home/user}} -delete"),
-    ("find -delete with paths from xargs", "cat list | xargs -I% find % -delete"),
     ("truncate of a variable", 'truncate -s 0 "$F"'),
-    ("truncate whose size may split into files", f"truncate -s $N {SCRATCH}/s/f"),
     ("truncate with files from xargs", "cat list | xargs truncate -s 0"),
     ("shred with files from xargs", "cat list | xargs shred"),
-    ("truncate with files from xargs after a named one", f"cat list | xargs truncate -s 0 {SCRATCH}/s/ok"),
-    ("shred of what xargs -I fills in", "cat list | xargs -I% shred -u %"),
-    ("shred in sh -c run by xargs", "cat list | xargs -I% sh -c 'shred %'"),
     # xargs behind a wrapper the hook doesn't know, or named by a variable path.
     ("shred by xargs under flock", f"cat list | flock {SCRATCH}/s/k xargs shred -u"),
     ("shred by xargs under taskset", "cat list | taskset 1 xargs shred"),
     ("shred by busybox xargs", "cat list | busybox xargs shred -u"),
-    ("shred by xargs under $HOME", "cat list | $HOME/bin/xargs shred -u"),
-    ("truncate by a quoted variable path to xargs", 'cat list | "$B/xargs" truncate -s 0'),
-    ("truncate by wrapped xargs after a named one", f"cat list | taskset 1 xargs truncate -s 0 {SCRATCH}/s/ok"),
     ("shred run by find -exec", f"find {SCRATCH}/s -exec shred -u {{}} +"),
     ("find -delete relative after cd", f"cd {SCRATCH}/s && find . -delete"),
     ("find -delete without a path after cd", f"cd {SCRATCH}/s && find -delete"),
     ("truncate relative after cd", f"cd {SCRATCH}/s && truncate -s 0 f"),
-    ("shred through a link ln makes first", f"ln -s /home/user/x {SCRATCH}/s/L && shred {SCRATCH}/s/L"),
 ]
 
 
@@ -373,7 +318,3 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.verdict(command), "ask")
 
-    def test_rm_with_a_link_made_in_the_same_command_tells_to_split_them(self):
-        r = run_hook_process(HOOK, bash(f"ln -s /home {SCRATCH}/s/L && rm -rf {SCRATCH}/s/L/x", self._tmp.name), self._tmp.name)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("別の Bash 呼び出し", r.stderr)

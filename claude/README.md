@@ -54,6 +54,7 @@ flowchart LR
 - エージェントの `tools` に Grep と Glob を書かない。今使っている Claude Code のビルドに無いため
 - gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため。意図した例外(証拠つきのドラフト PR の作成、Artifact の公開など)は、`ask-pr-evidence.py`・`block-pr-write-actions.py`・`ask-mcp-writes.py` の docstring にある
 - ブランチの切り替えと worktree の作成には、確認の hook を付けない。git の操作で戻せるため
+- hook は珍しい形(変数で組んだコマンド名、展開で増える引数、省略形、知らないラッパー、パイプで渡すスクリプトなど)を読まない。読む方式では、止めや確認の多くが読み取りや本文中の言及から出て作業が止まったため
 - 作業フォルダが一時ディレクトリの呼び出しでは、作業メモを読み書きしない(`temp_dirs.py`)。試行が本物の記録置き場に書くと、後の試行と `session-pickup` がそのメモを読んで結果が汚れたため
 - スクリプトの中から呼ばれた破棄(`git reset --hard`・`git clean`・ファイルの削除)は、止めずに戻せるようにする。`block-discard-changes.py` はコマンドの文字列しか見ないので、`backup-uncommitted.py` が Bash の直前に未コミットの変更をリポジトリの外へ退避し、`restore_uncommitted.py` で取り出す。スクリプトの中身まで検査する方式を試すと、例文に書かれた git コマンドを誤って止め、組み立てた引数や `shutil.rmtree` は通したため
 - テストは hook やスクリプトの隣に置かず、`tests/` に集める。1つのコマンドですべて流すため

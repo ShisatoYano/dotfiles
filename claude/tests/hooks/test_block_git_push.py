@@ -64,9 +64,6 @@ HIDDEN = [
     ("in a heredoc a shell reads", "bash <<EOF\ngit push -f origin feat\nEOF"),
     ("in a here-string a shell reads", "bash <<< 'git push -f origin feat'"),
     ("in a substitution inside an unquoted heredoc", "cat <<EOF\n$(git push -f origin feat)\nEOF"),
-    ("in a heredoc cat pipes to a shell", "cat <<'EOF' | bash\ngit push -f origin feat\nEOF"),
-    ("in a heredoc cat pipes to sh -s", "cat <<'EOF' | sh -s\ngit push -f origin feat\nEOF"),
-    ("in echo's output piped to a shell", "echo 'git push -f origin feat' | sh"),
     # A heredoc body's quotes inside $( ) must not swallow what follows; a heredoc is read
     # unless its receiver only reads stdin as data.
     ("after a substitution whose heredoc has an apostrophe", 'git commit -m "$(cat <<\'EOF\'\nfix: don\'t break it\nEOF\n)" && git push --force origin feat'),
@@ -74,13 +71,6 @@ HIDDEN = [
     ("after a substitution whose heredoc has a lone double quote", 'git commit -m "$(cat <<\'EOF\'\nsay "hi\nEOF\n)" && git push --force origin feat'),
     ("after a substitution whose heredoc has a lone (", 'git commit -m "$(cat <<\'EOF\'\nfix (wip\nEOF\n)" && git push --force origin feat'),
     ("after a substitution whose comment has an apostrophe", 'git commit -m "$(ls # it\'s\n)" && git push --force origin feat'),
-    ("in a heredoc piped to bash -", "cat <<'EOF' | bash -\ngit push --force origin feat\nEOF"),
-    ("in a heredoc piped to bash with --rcfile's value", "cat <<'EOF' | bash --rcfile /dev/null\ngit push --force origin feat\nEOF"),
-    ("in a heredoc a shell reads through < <(...)", "bash < <(cat <<'EOF'\ngit push --force origin feat\nEOF\n)"),
-    ("in a heredoc sudo -s reads", "sudo -s <<'EOF'\ngit push --force origin feat\nEOF"),
-    ("in a heredoc a shell in docker reads", "docker exec -i c sh <<'EOF'\ngit push --force origin feat\nEOF"),
-    ("in a heredoc fish reads", "fish <<'EOF'\ngit push --force origin feat\nEOF"),
-    ("in a heredoc busybox sh reads", "busybox sh <<'EOF'\ngit push --force origin feat\nEOF"),
 ]
 
 # Pushes to other branches get no verdict. (why, command)

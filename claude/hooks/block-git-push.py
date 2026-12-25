@@ -23,14 +23,12 @@ others, triggers CI), and a push to the default branch or a force push can't
 be cleanly taken back. Detection needs to be robust against quoted/heredoc
 text that merely *contains* the words "git push" (e.g. inside a commit
 message body) — a real false positive was hit with a plain regex approach —
-so this reads the commands bash would run (shell_commands.runnable_commands:
-subshells, braces, if/while, &, prefixes such as env or timeout, sh -c and
-$(...) included) and inspects each command's words directly.
+so this reads the commands bash would run (shell_commands.runnable_commands)
+and inspects each command's words directly.
 
 Exit 2 blocks the tool call and feeds stderr back to the model; printing
 permissionDecision "ask" on stdout prompts the user even in auto mode (Claude
-Code PreToolUse hook contract). Running past shell_commands.MAX_DEPTH or
-TIME_LIMIT blocks too, and so does an unexpected error when the command
+Code PreToolUse hook contract). An unexpected error blocks when the command
 contains "git" (others pass, so a bug in this script can't break every Bash
 call).
 """
@@ -66,40 +64,10 @@ PROTECTED_BRANCHES = {"main", "master"}
 # Not a git config key: Claude could set that itself in any repo without a visible diff.
 DEFAULT_BRANCH_ASK_REPOS = {os.path.realpath(os.path.expanduser("~/dotfiles"))}
 
-# git global options that consume the following token as their argument
-OPTS_WITH_ARG = {
-    "-C",
-    "-c",
-    "--git-dir",
-    "--work-tree",
-    "--namespace",
-    "--exec-path",
-    "--super-prefix",
-    "--config-env",
-}
-
 # git push options that consume the following token as their argument
 PUSH_OPTS_WITH_ARG = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 
 BLOCKING_LONG_FLAGS = {"--delete", "--prune", "--all", "--branches", "--mirror"}
-
-def parse_git_push(tokens: list[str], cwd: str) -> tuple[str, list[str]] | None:
-    """Return (effective cwd, push args) if tokens invoke `git push`."""
-    if not tokens or tokens[0] != "git":
-        return None
-    i = 1
-    while i < len(tokens):
-        tok = tokens[i]
-        if not tok.startswith("-"):
-            return (cwd, tokens[i + 1 :]) if tok == "push" else None
-        if tok == "-C" and i + 1 < len(tokens):
-            cwd = os.path.join(cwd, os.path.expanduser(tokens[i + 1]))
-        if "=" not in tok and tok in OPTS_WITH_ARG:
-            i += 2
-        else:
-            i += 1
-    return None
-
 
 def git_out(cwd: str, *args: str) -> str:
     try:
@@ -211,10 +179,10 @@ def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
         if tokens[0] in ("cd", "pushd", "popd"):
             cwd_changed = True
             continue
-        parsed = parse_git_push(tokens, cwd)
-        if not parsed:
+        call = shell_commands.git_call(tokens, cwd)
+        if not call or call[0] != "push":
             continue
-        decision, reason = push_verdict(parsed[1], None if cwd_changed else parsed[0])
+        decision, reason = push_verdict(call[1], None if cwd_changed else call[2])
         reason = f"{reason}: {segment}"
         if decision == "block":
             return decision, reason
@@ -235,7 +203,6 @@ def main() -> int:
             return 0
         # Imported here so that a missing or broken module fails closed below, not open.
         import shell_commands
-        shell_commands.start_clock()
         cwd = data.get("cwd") or os.getcwd()
         verdict = find_git_push(command, cwd)
         if not verdict:
@@ -257,9 +224,8 @@ def main() -> int:
         )
         return 0
     except Exception as e:
-        # A bug must not stop every Bash call, only ones that may run git; past the
-        # depth or time limit, unread text may run git under any spelling.
-        if "git" not in command and type(e).__name__ not in ("TooDeep", "OutOfTime"):
+        # A bug must not stop every Bash call, only ones that may run git.
+        if "git" not in command:
             return 0
         print(UNPARSED_GUIDANCE.format(error=type(e).__name__), file=sys.stderr)
         return 2

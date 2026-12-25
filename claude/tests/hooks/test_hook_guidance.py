@@ -20,10 +20,7 @@ DISCARD_HOOK = hook_path("block-discard-changes.py", "BLOCK_DISCARD_CHANGES_HOOK
 
 # (why, hook, blocked command, text the message must contain)
 CASES = [
-    ("pass text that names a PR command through a file", PR_HOOK, "git commit -m 'gh pr merge 1'", "git commit -F <file>"),
-    ("put the search tool first when gh is a search word", PR_HOOK, "git commit -m 'gh pr merge 1'", "git grep/log/show/diff"),
     ("write the merge pin as a literal sha", PR_HOOK, "gh pr merge 1 --squash --match-head-commit $SHA", "16進の値をそのまま"),
-    ("keep variables after the gh pr action", PR_HOOK, "gh pr --repo $R view 1", "アクションの後ろに置いて"),
     ("push with git -C instead of cd", PUSH_HOOK, "cd repo && git push", "git -C <path> push"),
     ("make a new folder instead of removing one", RM_HOOK, 'rm -rf "$D"', "mktemp -d"),
     ("rewrite rm with an absolute path", RM_HOOK, 'rm -rf "$D"', "絶対パスで書き直して"),

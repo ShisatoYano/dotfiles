@@ -18,19 +18,10 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
 UI) is not seen. --web and --fill add no evidence, so without a body that
 passes they ask, as does a body built from $(...).
-A quoted heredoc given to python, python3 or node is read as data only when
-the command has no pipe, no output redirection other than stderr's (2>...), no
-$(...), `...`, ${...}, <(...) or >(...) and no coproc anywhere outside quoted
-heredoc bodies (an unquoted heredoc's body counts); otherwise it is read as shell text, which may ask although no PR is
-created (python3 - <<'EOF' | tee log). Read as data, a `gh pr create` that the
-script itself hands to a shell is not seen.
-
-A PR is a draft when gh reads --draft/-d as true, the way pflag does: the
-last one wins, --draft=<bool> and -d=<bool> set the value, -d may lead a group
-of short flags (-df), and a flag that takes a value takes the next word even
-when it starts with "-" (--title -d is not a draft). A creation that is not a
-draft asks even with evidence, since a ready PR can request reviews (CODEOWNERS)
-at once.
+A creation that is not a draft (--draft or -d, --draft=false) asks even with
+evidence, since a ready PR can request reviews (CODEOWNERS) at once. A
+heredoc is read as commands only when a shell gets it, so one given to python
+or cat is data.
 
 A body that claims a behavior is unchanged (as before, same as main,
 unchanged, 従来どおり, main と同じ, ... as COMPARISON lists them) asks unless it
@@ -77,14 +68,8 @@ COMPARISON_GUIDANCE = (
     "本文に `<!-- compared: <比べたもの> -->` を書いてください(手順は `pull-request` スキルの「作成」)。"
 )
 
-# gh pr create's flags that take a value; every other flag is a boolean.
-VALUE_SHORT = set("aBbFHlmprRTt")
-VALUE_LONG = {"assignee", "base", "body", "body-file", "head", "label", "milestone",
-              "project", "recover", "repo", "reviewer", "template", "title"}
 # strconv.ParseBool, which pflag uses for a boolean's value.
 TRUE = {"1", "t", "T", "true", "TRUE", "True"}
-# Their quoted heredoc is a script in their own language, where a backquote is not a substitution.
-SCRIPT_READERS = frozenset({"python", "python3", "node"})
 
 
 def ask(reason: str) -> None:
@@ -137,62 +122,46 @@ def has_evidence(command: str, tokens: list[str], cwd: str) -> bool:
 
 def is_draft(tokens: list[str]) -> bool:
     draft = False
-    words = iter(tokens[1:])
-    for tok in words:
-        if tok == "--":
-            break
-        if tok.startswith("--"):
-            name, eq, value = tok[2:].partition("=")
-            if name == "draft":
-                draft = value in TRUE if eq else True
-            elif name in VALUE_LONG and not eq:
-                next(words, None)
-        elif tok.startswith("-") and tok != "-":
-            rest = tok[1:]
-            while rest:
-                if rest[0] == "d":
-                    if rest[1:2] == "=":
-                        draft = rest[2:] in TRUE
-                        break
-                    draft, rest = True, rest[1:]
-                elif rest[0] in VALUE_SHORT:
-                    if len(rest) == 1:
-                        next(words, None)
-                    break
-                else:
-                    rest = rest[1:]
+    for tok in tokens[: tokens.index("--") if "--" in tokens else None]:
+        name, eq, value = tok.partition("=")
+        if name in ("--draft", "-d"):
+            draft = value in TRUE if eq else True
     return draft
 
 
-def commands_in(command: str) -> list[list[str]]:
-    return shell_commands.runnable_commands(command, data_receivers=SCRIPT_READERS)
+def is_pr_create(tokens: list[str]) -> bool:
+    if tokens[:1] != ["gh"] or "--help" in tokens or "-h" in tokens:
+        return False
+    words = tokens[1:]
+    found = [words[i] for i in shell_commands.gh_positionals(words)[:2]]
+    return found in (["pr", "create"], ["pr", "new"])
 
 
 def creates_ready(command: str) -> str | None:
     """The first `gh pr create` bash may run from command that is not a draft."""
-    for tokens in commands_in(command):
-        if shell_commands.is_pr_create(tokens) and not is_draft(tokens):
+    for tokens in shell_commands.runnable_commands(command):
+        if is_pr_create(tokens) and not is_draft(tokens):
             return " ".join(tokens)
     return None
 
 
 def creates_without_evidence(command: str, cwd: str) -> str | None:
     """The first `gh pr create` bash may run from command whose body has no evidence."""
-    for tokens in commands_in(command):
+    for tokens in shell_commands.runnable_commands(command):
         # Follow plain `cd <dir>` so a relative body file resolves like the shell would.
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
-        elif shell_commands.is_pr_create(tokens) and not has_evidence(command, tokens, cwd):
+        elif is_pr_create(tokens) and not has_evidence(command, tokens, cwd):
             return " ".join(tokens)
     return None
 
 
 def compares_without_table(command: str, cwd: str) -> str | None:
     """The first comparison claim in a `gh pr create` body that has no `compared` marker."""
-    for tokens in commands_in(command):
+    for tokens in shell_commands.runnable_commands(command):
         if len(tokens) == 2 and tokens[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
-        elif shell_commands.is_pr_create(tokens):
+        elif is_pr_create(tokens):
             text = "\n".join(body_texts(command, tokens, cwd))
             claim = COMPARISON.search(text)
             if claim and not COMPARED.search(text):
@@ -212,7 +181,6 @@ def main() -> int:
             return 0
         # Imported here so that a missing or broken module asks below instead of passing.
         import shell_commands
-        shell_commands.start_clock()
         cwd = data.get("cwd") or os.getcwd()
         reason = creates_without_evidence(command, cwd)
         ready = None if reason else creates_ready(command)
