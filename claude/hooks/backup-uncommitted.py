@@ -78,7 +78,7 @@ GITLINK = "160000"
 UNTRACKED_INDEX = "untracked.index"
 UNTRACKED_PENDING = "未追跡ファイル(追跡中の変更を保存した後、処理が途中で終わった)"
 SEPARATORS = re.compile(r"[\s;&|()<>'\"`]+")
-# Assignments are read from the text, quoted scripts and heredocs included: runnable_words leaves them out.
+# Assignments are read from the text, quoted scripts and heredocs included: parse leaves them out.
 ASSIGNMENT = re.compile(r"""(?<![\w$./-])([A-Za-z_]\w*)=((?:"[^"]*"|'[^']*'|\\.|[^\s;&|()<>"'`\\])+)""")
 VARIABLE = re.compile(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})")
 # Bounds on expansion: a longer text is no path, and P=$P$P in a row would grow without end.
@@ -154,8 +154,7 @@ def with_parts(texts: Iterable[str]) -> list[str]:
 def named_texts(cwd: str, command: str) -> Iterator[tuple[bool, list[str]]]:
     """What each of the command's words, and then the values it assigns, may stand for, and whether it is a cd's."""
     try:
-        shell_commands.start_clock()
-        commands = [[w.value for w in argv] for argv in shell_commands.runnable_words(command)]
+        commands = [[w.value for w in argv] for argv in shell_commands.parse(command)[0]]
     except Exception:
         commands = [SEPARATORS.split(command)]  # unreadable as shell, but the paths in it still count
     values, assigned = assigned_values(cwd, command)
@@ -166,6 +165,8 @@ def named_texts(cwd: str, command: str) -> Iterator[tuple[bool, list[str]]]:
             yield words[0] in ("cd", "pushd"), texts if texts == [word] else [word, *with_parts(texts)]
     for value in assigned:
         yield False, with_parts([value, *expanded(value, values)])
+    # The paths written in the text too: a script in a heredoc may change files there.
+    yield False, SEPARATORS.split(command)
 
 
 def named_paths(cwd: str, command: str) -> tuple[list[str], bool]:

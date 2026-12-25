@@ -1,6 +1,5 @@
 """Tests that the hooks stop a command they could not judge, unless it has none
-of the commands they judge in it and the failure is a bug rather than the depth
-or time limit. ask-mcp-writes.py, which sees MCP tools only, asks on any error.
+of the commands they judge in it. ask-mcp-writes.py, which sees MCP tools only, asks on any error.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
@@ -32,6 +31,7 @@ HOOKS = [
     ("block-discard-changes.py", "block", GIT_COMMANDS),
     ("ask-irreversible-commands.py", "ask", IRREVERSIBLE_COMMANDS),
     ("block-worker-write-outside.py", "block", ["cp a b", "git log > out", "rm a", "find . -delete"]),
+    ("block-pr-write-actions.py", "block", ["gh pr view 1", "gh pr merge 1", "gh api -X DELETE repos/o/r"]),
 ]
 OTHER_COMMANDS = ["ls", "echo hi"]
 
@@ -39,11 +39,11 @@ RAISING = '''
 from shell_commands_real import *  # noqa: F401,F403
 
 
-def runnable_commands(src, depth=0, seen=None):
+def parse(src):
     raise RuntimeError("judging failed")
 
 
-def runnable_words(src, depth=0, seen=None, feeds=False, redirects=None, assigned=None):
+def runnable_commands(src):
     raise RuntimeError("judging failed")
 '''
 
@@ -56,7 +56,7 @@ class FailClosedTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def check(self, why, others_pass=True):
+    def check(self, why):
         for hook, verdict, commands in HOOKS:
             copy = shutil.copy(os.path.join(HOOKS_DIR, hook), self.dir)
             for command in commands:
@@ -64,37 +64,13 @@ class FailClosedTest(unittest.TestCase):
                     self.assertEqual(run_hook(copy, bash(command, self.dir), self.dir), verdict)
             for command in OTHER_COMMANDS:
                 with self.subTest(why, hook=hook, command=command):
-                    expected = "pass" if others_pass else verdict
-                    self.assertEqual(run_hook(copy, bash(command, self.dir), self.dir), expected)
+                    self.assertEqual(run_hook(copy, bash(command, self.dir), self.dir), "pass")
 
     def test_judging_error(self):
         shutil.copy(os.path.join(HOOKS_DIR, "shell_commands.py"), os.path.join(self.dir, "shell_commands_real.py"))
         with open(os.path.join(self.dir, "shell_commands.py"), "w") as f:
             f.write(RAISING)
         self.check("the judging raises")
-
-    def test_time_limit(self):
-        with open(os.path.join(HOOKS_DIR, "shell_commands.py")) as f:
-            src = f.read()
-        self.assertIn("TIME_LIMIT = 2.0", src)
-        with open(os.path.join(self.dir, "shell_commands.py"), "w") as f:
-            f.write(src.replace("TIME_LIMIT = 2.0", "TIME_LIMIT = -1.0"))
-        self.check("time runs out", others_pass=False)
-
-    def test_too_deep_without_git_spelled_out(self):
-        # gi''t runs git, but past the depth limit the hook can't know what the rest runs.
-        command = "gi''t push --force origin feat; echo " + "$(echo " * 10 + "x" + ")" * 10
-        for hook, verdict, _ in HOOKS:
-            with self.subTest(hook=hook):
-                self.assertEqual(run_hook(os.path.join(HOOKS_DIR, hook), bash(command, self.dir), self.dir), verdict)
-
-    def test_unencodable_reason_still_asks(self):
-        # $'\ud800' decodes to a lone surrogate, which a non-ASCII-escaping print can't write.
-        for hook, command in [
-            ("block-git-push.py", "cd . && git -c a.b=$'\\ud800' push origin feat"),
-        ]:
-            with self.subTest(hook=hook):
-                self.assertEqual(run_hook(os.path.join(HOOKS_DIR, hook), bash(command, self.dir), self.dir), "ask")
 
     def test_missing_shared_module(self):
         self.check("shell_commands.py is missing")

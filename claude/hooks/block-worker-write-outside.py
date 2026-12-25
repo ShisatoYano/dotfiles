@@ -17,7 +17,7 @@ stopped their rm outside the places they were given.
 Judged: the file_path of Write and Edit, and in a Bash or Monitor command the
 targets of output redirections, tee's files and the destination of cp and mv
 (the last operand, or -t's directory), where the command is read as bash would
-run it (shell_commands.runnable_words). Symlinks and .. are resolved first
+run it (shell_commands.parse). Symlinks and .. are resolved first
 (realpath), so ~/.claude/... may lie in the dotfiles working tree. Allowed: a
 path under the scratchpad root, a path with a folder holding .git above it
 (.git's own contents included: a commit message file goes there), and the
@@ -28,36 +28,34 @@ directory named scratchpad as the target (cp or mv into it), even inside a
 working tree. Its subdirectories and .git are allowed.
 
 Deletions judged: the targets of rm and rmdir, the starting points of a find
-with -delete or -rm, and the files of truncate and shred, after brace
-expansion, the variables the command assigns one literal value (and $HOME) and
-word splitting. Blocked: a target outside every working tree and the scratchpad
-root, another session's scratchpad (by the hook input's scratchpad_dir), a
-scratchpad folder or one holding such folders (named or matched by a glob), and
-directly in one, a glob, a file or a link, and a name that does not exist if
-braces spelled it out or truncate or shred is given it. Directories directly in
-it and what lies under them pass, so braces naming only existing directories
-there do too. Under the session's own scratchpad (when known), a folder merely
-named scratchpad is not taken for one.
+with -delete or -rm, and the files of truncate and shred, with $HOME and the
+variables the command gives one literal value filled in. Blocked: a target outside every working tree and the scratchpad root,
+another session's scratchpad (by the hook input's scratchpad_dir), a
+scratchpad folder, a glob that matches one or a folder holding such folders,
+and directly in one, a glob, a file or a link, and a name that does not exist if truncate or shred is given
+it. Directories directly in it and what lies under them pass. Under the
+session's own scratchpad (when known), a folder merely named scratchpad is not
+taken for one.
 
-Known limits, which pass: a written path bash expands ($VAR, globs, braces), a
-relative path in a command that changes directory, mv's source (only where mv
-writes is judged), writes by other commands (sed -i, dd, python -c, a script,
-including one given as a string such as trap's), a heredoc no shell reads, and
-any write or deletion inside a working tree, asked for or not. For deletions
-also: a variable not read as above (a loop's, $PWD, $(...)), a changed IFS,
+Known limits, which pass: a path bash expands (any other variable, a
+substitution; braces in a written path are taken as text when deleting, and a
+glob is matched only to find scratchpad folders, so one naming what lies in
+them (<session>/*/*) passes), a relative path in a command that changes
+directory, mv's source (only where mv writes is judged), writes by other
+commands (sed -i, dd, python -c, a script), a heredoc no shell reads, and any
+write or deletion inside a working tree, asked for or not. For deletions also:
 what find -exec or xargs fills in, unlink and other commands that delete,
 another worker's temporary directory in the session's scratchpad, and, when the
 input has no scratchpad_dir (claude -p), another session's scratchpad below its
-direct level. A sequence ({1..3}) is judged as written, not expanded. Known
-false blocks: a ">" comparison in $(( )) or [[ ]] reads as a redirection, so it
-stops outside a working tree; and, as directories are seen before the command
-runs, cp or mv to a directory directly in a scratchpad that the command makes
-(mkdir first, or cp -r to a new name) stops.
+direct level. Known false blocks: a ">" comparison in [[ ]] or (( )), as in
+for ((i=9;i>n;i--)), reads as a redirection, so it stops when the cwd is outside
+a working tree or directly in a scratchpad; and, as directories are seen before
+the command runs, cp or mv to a directory directly in a scratchpad that the
+command makes (mkdir first, or cp -r to a new name) stops.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
-PreToolUse hook contract). Running
-past shell_commands.MAX_DEPTH or TIME_LIMIT blocks, and so does an unexpected
-error when the command may write or delete (>, tee, cp, mv, rm, rmdir,
+PreToolUse hook contract). An unexpected
+error blocks when the command may write or delete (>, tee, cp, mv, rm, rmdir,
 truncate, shred or -delete).
 """
 import glob
@@ -97,11 +95,11 @@ UNPARSED_GUIDANCE = (
 DEVICES = {"/dev/null", "/dev/zero", "/dev/full", "/dev/tty", "/dev/stdin", "/dev/stdout", "/dev/stderr"}
 DEVICE_PREFIXES = ("/dev/fd/", "/proc/self/fd/")
 MAY_WRITE = re.compile(r">|\b(?:tee|cp|mv|rm|rmdir|truncate|shred)\b|-delete\b")
-VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
-DECLARES = {"export", "local", "declare", "typeset", "readonly"}
+VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+ASSIGNED = re.compile(r"""(?<![\w$./-])([A-Za-z_]\w*)=("[^"`]*"|'[^']*'|[^\s;&|()<>"'`]*)""")
+LOOP_VARIABLE = re.compile(r"\b(?:for|select|read(?:\s+-\w+)*)\s+([A-Za-z_]\w*)")
 # A redirection target that bash turns into something else; >&2 and >&- name a file descriptor.
 NOT_A_PATH = re.compile(r"[$`*?\[{]|^[<>]\(|^(?:\d+|-)?$")
-GLOB = re.compile(r"[*?\[]")
 CP_LONG_WITH_ARG = {"--suffix", "--target-directory"}
 
 
@@ -150,16 +148,9 @@ def resolved(path: str, writes: bool) -> str:
     return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
 
 
-def in_scratchpad_itself(path: str, pad: str | None) -> bool:
-    parent = os.path.dirname(path)
-    # Under the session's own scratchpad, a folder merely named scratchpad is an ordinary one.
-    if pad and path.startswith(pad + "/"):
-        return parent == pad
-    return os.path.basename(parent) == "scratchpad"
-
-
-def refused(real: str, pad: str | None, writes: bool, listed: bool) -> str | None:
-    """real if it may not be deleted, taking a glob in it as text."""
+def refused(real: str, pad: str | None, writes: bool) -> str | None:
+    """real if it may not be deleted; a glob in it is matched only to find
+    scratchpad folders."""
     root = scratch_root()
     if real != root and not real.startswith(root + "/"):
         return None if in_working_tree(real) else real
@@ -178,16 +169,18 @@ def refused(real: str, pad: str | None, writes: bool, listed: bool) -> str | Non
             return real
         if os.path.isdir(real) and not os.path.islink(real):
             return None
-        return real if writes or listed or os.path.lexists(real) else None
-    if "scratchpad" not in folders and any(glob.glob(real + "/*" * depth + "/scratchpad") for depth in range(3)):
+        return real if writes or os.path.lexists(real) else None
+    if "scratchpad" not in folders and (
+        any(os.path.basename(match) == "scratchpad" for match in glob.glob(real))  # real is a glob naming them
+        or any(glob.glob(real + "/*" * depth + "/scratchpad") for depth in range(3))
+    ):
         return real
     return None
 
 
-def undeletable(target: str, base: str | None, pad: str | None, writes: bool, listed: bool = False) -> str | None:
-    """The resolved path target names, or a glob in it matches, if it may not be
-    deleted; pad is the session's scratchpad (None when unknown), writes is for
-    truncate and shred, listed for a target that braces spelled out."""
+def undeletable(target: str, base: str | None, pad: str | None, writes: bool) -> str | None:
+    """The resolved path target names if it may not be deleted; pad is the
+    session's scratchpad (None when unknown), writes is for truncate and shred."""
     path = os.path.expanduser(target)
     if not path or path.startswith("~"):
         return None
@@ -198,98 +191,18 @@ def undeletable(target: str, base: str | None, pad: str | None, writes: bool, li
     plain = os.path.normpath(path)
     if plain in DEVICES or plain.startswith(DEVICE_PREFIXES):
         return None
-    real = resolved(path, writes)
-    found = refused(real, pad, writes, listed)
-    if found or not real.startswith(scratch_root() + "/") or not GLOB.search(real):
-        return found
-    for match in glob.iglob(real):
-        shell_commands.Clock.check_time()
-        match = resolved(match, writes)
-        # A glob that names what lies directly in a scratchpad, directories too.
-        if GLOB.search(os.path.basename(real)) and in_scratchpad_itself(match, pad):
-            return match
-        found = refused(match, pad, writes, listed)
-        if found:
-            return found
-    return None
-
-
-def expanded(text: str, expands: bool, values: dict) -> str | None:
-    """text with the known variables filled in, or None if an expansion is left."""
-    if not expands:
-        return text
-
-    def value(m: re.Match) -> str:
-        known = values.get(m.group(1) or m.group(2))
-        return m.group(0) if known is None else known
-
-    text = VARIABLE.sub(value, text)
-    return None if "$" in text or "`" in text else text
-
-
-def known_variables(assigned: list, commands: list) -> dict:
-    """Variables the command gives one literal value, and $HOME; None for the unreadable."""
-    words, unread = list(assigned), []
-    for argv in commands:
-        name = shell_commands.plain_name(argv[0])
-        if name in DECLARES:
-            words += [w for w in argv[1:] if shell_commands.ASSIGNMENT.match(w.value)]
-        elif name in ("for", "select"):
-            unread += [w.value for w in argv[1:2]]
-        elif name == "read":
-            unread += [w.value for w in argv[1:]]
-    given: dict = {}
-    for word in words:
-        name, _, text = word.value.partition("=")
-        if name.endswith("+") or "[" in name:
-            unread.append(name.rstrip("+").split("[")[0])
-        else:
-            given.setdefault(name, []).append((text, word.expands))
-    values = {"HOME": os.environ.get("HOME")}
-    for name, texts in given.items():
-        found = {expanded(text, expands, values) for text, expands in texts}
-        value = found.pop() if len(found) == 1 else None
-        values[name] = value or None
-    values.update(dict.fromkeys(unread))
-    return values
-
-
-def deleted_paths(word, values: dict) -> list[tuple[str, bool]]:
-    """(path, spelled out by braces) for what bash makes of word, globs left as
-    text; one with an expansion that can't be read is left out."""
-    words = shell_commands.brace_expansions(word.pieces())
-    paths = []
-    for pieces in words:
-        fields = [""]
-        for text, unquoted, expands in pieces:
-            if not expands:
-                fields[-1] += text
-                continue
-            m = VARIABLE.fullmatch(text)
-            value = m and values.get(m.group(1) or m.group(2))
-            if value is None:
-                break
-            first, *rest = re.split(r"[ \t\n]+", value) if unquoted else [value]
-            fields[-1] += first
-            fields += rest
-        else:
-            paths += [(path, len(words) > 1) for path in fields]
-    return paths
+    return refused(resolved(path, writes), pad, writes)
 
 
 def deletion_words(name: str, args: list) -> list:
     """The words naming what the command deletes or writes over."""
     if name in ("rm", "rmdir"):
-        return shell_commands.rm_words(args)[2]
-    if name in shell_commands.FILE_OPTIONS_WITH_VALUE:
-        return shell_commands.file_operands(name, args) or []
+        return shell_commands.rm_words(args)[1]
+    if name in shell_commands.FILE_COMMANDS:
+        return shell_commands.file_operands(args) or []
     if name != "find":
         return []
     deletes, paths = shell_commands.find_deletion(args)
-    if deletes and not paths:
-        dot = shell_commands.Word()
-        dot.chars.append(".")
-        paths = [dot]
     return paths if deletes else []
 
 
@@ -339,36 +252,38 @@ def copy_destinations(args: list) -> list[tuple]:
     return [(operands[-1], operands[-1].value)] if len(operands) > 1 else []
 
 
-def changes_dir(tokens: list[str]) -> bool:
-    name = tokens[0]
-    if name == "builtin":
-        name, tokens = (tokens[1] if tokens[1:] else ""), tokens[1:]
-    if name in ("cd", "pushd", "popd"):
-        return True
-    flags = {"env": ("--chdir", "-C"), "sudo": ("--chdir", "-D")}.get(name)
-    if flags:
-        return any(t.startswith(flags) for t in tokens[1:])
-    return name == "find" and any(t in ("-execdir", "-okdir") for t in tokens[1:])
+def filled(text: str, values: dict) -> str:
+    return VARIABLE.sub(lambda m: values.get(m[1] or m[2]) or m[0], text)
+
+
+def assigned_variables(command: str) -> dict:
+    """$HOME and the variables the command gives one literal value."""
+    values, given = {"HOME": os.environ.get("HOME")}, {}
+    for name, raw in ASSIGNED.findall(command):
+        if name == "HOME":
+            continue  # set for one command, it would not be what later words get
+        value = filled(raw.strip("\"'"), values)
+        values[name] = value if given.setdefault(name, value) == value else None
+    values.update(dict.fromkeys(LOOP_VARIABLE.findall(command)))
+    return values
 
 
 def bash_targets(command: str, cwd: str) -> tuple[list, list]:
     """(target, base) for each literal path command writes, and (target, base,
-    writes, listed) for each it deletes (see undeletable)."""
-    redirects: list[str] = []
-    assigned: list = []
-    commands = shell_commands.runnable_words(command, redirects=redirects, assigned=assigned)
-    values = known_variables(assigned, commands)
+    writes) for each it deletes (see undeletable)."""
+    commands, redirects = shell_commands.parse(command)
+    values = assigned_variables(command)
     base: str | None = cwd
     targets, deletions = [], []
     for words in commands:
         name = shell_commands.plain_name(words[0])
-        if changes_dir([name] + [w.value for w in words[1:]]):
+        if name in ("cd", "pushd", "popd"):
             base = None
         for word in deletion_words(name, words[1:]):
+            path = filled(word.value, values) if word.expands else word.value
             # find -exec and xargs -I{} fill {} in.
-            if "{}" not in word.value:
-                writes = name in shell_commands.FILE_OPTIONS_WITH_VALUE
-                deletions += [(path, base, writes, listed) for path, listed in deleted_paths(word, values)]
+            if "{}" not in path and "$" not in path and "`" not in path:
+                deletions.append((path, base, name in shell_commands.FILE_COMMANDS))
         if name == "tee":
             targets += [w.value for w in tee_files(words[1:]) if not w.unsafe and w.value != "-"]
         elif name in ("cp", "mv"):
@@ -393,7 +308,6 @@ def main() -> int:
                 return 0
             # Imported here so that a missing or broken module fails closed below, not open.
             import shell_commands
-            shell_commands.start_clock()
             targets, deletions = bash_targets(command, cwd)
         else:
             return 0
@@ -409,8 +323,8 @@ def main() -> int:
             # Absent in claude -p: then other sessions' scratchpads aren't told apart.
             pad = data.get("scratchpad_dir")
             pad = os.path.realpath(pad) if pad else None
-            for target, base, writes, listed in deletions:
-                path = undeletable(target, base, pad, writes, listed)
+            for target, base, writes in deletions:
+                path = undeletable(target, base, pad, writes)
                 if path:
                     directly_in_pad = path.startswith(scratch_root() + "/") and (
                         pad in (path, os.path.dirname(path)) if pad
@@ -420,9 +334,8 @@ def main() -> int:
                     return 2
         return 0
     except Exception as e:
-        # A bug must not stop every call, only commands that may write or delete; past
-        # the depth or time limit, unread text may do so under any spelling.
-        if not command or (not MAY_WRITE.search(command) and type(e).__name__ not in ("TooDeep", "OutOfTime")):
+        # A bug must not stop every call, only commands that may write or delete.
+        if not command or not MAY_WRITE.search(command):
             return 0
         print(UNPARSED_GUIDANCE.format(error=type(e).__name__), file=sys.stderr)
         return 2

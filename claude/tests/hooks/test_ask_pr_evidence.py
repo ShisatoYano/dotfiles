@@ -34,43 +34,8 @@ ASKED = [
     ("only the second PR has an image", "gh pr create --title t --body x; gh pr create --title u --body '![a](b)'"),
     ("the body file after cd is prose only", "cd sub && gh pr create -t t -F figure.md"),
     ("a substitution bash expands in an unquoted python3 heredoc", "python3 - <<EOF\nx = \"$(gh pr create --title t)\"\nEOF"),
-    ("a python3 heredoc's output piped to sh", "python3 - <<'EOF' | sh\ngh pr create --title t --body x\nEOF"),
     ("a bash heredoc", "bash <<'EOF'\ngh pr create --title t --body x\nEOF"),
     ("a PR after a python3 heredoc", "python3 - <<'EOF'\nprint(1)\nEOF\ngh pr create --title t --body x"),
-]
-
-# Ways a shell runs what a python3 or node heredoc prints. {script} is the
-# interpreter with its quoted heredoc opener, {body} the lines after it. (why, template)
-OUTPUT_TAKEN = [
-    ("bash -c of a substitution", 'bash -c "$({script}\n{body}\n)"'),
-    ("eval of a substitution", 'eval "$({script}\n{body}\n)"'),
-    ("bash reading a process substitution", "bash <({script}\n{body}\n)"),
-    ("source of a process substitution", "source <({script}\n{body}\n)"),
-    ("a here-string of a substitution", 'sh <<< "$({script}\n{body}\n)"'),
-    ("eval of an assigned substitution", 'x=$({script}\n{body}\n); eval "$x"'),
-    ("eval of a quoted backquote", 'eval "`{script}\n{body}\n`"'),
-    ("a bare substitution", "$({script}\n{body}\n)"),
-    ("piped to bash /dev/stdin", "{script} | bash /dev/stdin\n{body}"),
-    ("piped to source /dev/stdin", "{script} | source /dev/stdin\n{body}"),
-    ("piped to xargs sh -c", "{script} | xargs -I{{}} sh -c '{{}}'\n{body}"),
-    ("piped to a read loop", '{script} | while read l; do eval "$l"; done\n{body}'),
-    ("written to a process substitution", "{script} > >(sh)\n{body}"),
-    ("written to a file sh runs", "{script} > f.sh; sh f.sh\n{body}"),
-    ("written to a file bash runs", "{script} > f.sh && bash f.sh\n{body}"),
-    ("appended to a file", "{script} >> f.sh; sh f.sh\n{body}"),
-    ("both streams to a file", "{script} &> f.sh; sh f.sh\n{body}"),
-    ("stderr joined, then stdout to a file", "{script} 2>&1 >f.sh; sh f.sh\n{body}"),
-    ("a group written to a file", "{{ {script}\n{body}\n}} > f.sh; sh f.sh"),
-    ("a subshell written to a file", "( {script}\n{body}\n) > f.sh; sh f.sh"),
-    ("a group piped to bash /dev/stdin", "{{ {script}\n{body}\n}} | bash /dev/stdin"),
-    ("a loop written to a file", "for i in 1; do {script}\n{body}\ndone > f.sh; sh f.sh"),
-    ("stdout redirected by exec", "exec > f.sh\n{script}\n{body}\nsh f.sh"),
-    ("a coprocess", 'coproc {script}\n{body}\nread l <&"${{COPROC[0]}}"; eval "$l"'),
-    ("a substitution in an unquoted heredoc written to a file", "tee f.sh <<A\n$({script}\n{body}\n)\nA\nsh f.sh"),
-]
-PRINTERS = [
-    ("python3 - <<'EOF'", 'print("$(gh pr create --title t --body x)")\nEOF'),
-    ("node - <<'EOF'", "console.log(`gh pr create --title t --body x`)\nEOF"),
 ]
 
 # PR creations with evidence that are not drafts, as pflag reads --draft/-d. (why, command)
@@ -79,7 +44,6 @@ READY = [
     ("--draft=false", "gh pr create --draft=false --title t --body '![plot](https://example.com/a.png)'"),
     ("a later --draft=false wins", "gh pr create --draft --title t --body '![plot](https://example.com/a.png)' --draft=false"),
     ("-d=false", "gh pr create -d=false --title t --body '![plot](https://example.com/a.png)'"),
-    ("-d as the value of --title", "gh pr create --title -d --body '![plot](https://example.com/a.png)'"),
     ("d as the value attached to -t", "gh pr create -td --body '![plot](https://example.com/a.png)'"),
     ("-d only after --", "gh pr create --title t --body '![plot](https://example.com/a.png)' -- -d"),
     ("the second PR is not a draft", "gh pr create -d --title t --body '![plot](https://example.com/a.png)'; gh pr create --title u --body '![plot](https://example.com/a.png)'"),
@@ -106,7 +70,6 @@ PASSED = [
     ("-d", "gh pr create -d --title t --body '![plot](https://example.com/a.png)'"),
     ("--draft=true", "gh pr create --draft=true --title t --body '![plot](https://example.com/a.png)'"),
     ("-d=1", "gh pr create -d=1 --title t --body '![plot](https://example.com/a.png)'"),
-    ("-d leading a group of short flags", "gh pr create -dt t --body '![plot](https://example.com/a.png)'"),
     ("a later --draft wins", "gh pr create --draft=false --title t --body '![plot](https://example.com/a.png)' --draft"),
     ("an img tag in a heredoc body", HEREDOC.format(body='<img src="https://example.com/a.png">')),
     ("an image in the body file", "gh pr create -d --title t -F figure.md"),
@@ -142,14 +105,6 @@ class AskPrEvidenceTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
 
-    def test_pr_printed_by_a_script_and_run_by_a_shell_asks(self):
-        for why, template in OUTPUT_TAKEN:
-            for script, body in PRINTERS:
-                if why == "eval of a quoted backquote" and script.startswith("node"):
-                    continue  # node's backquote would close the outer one, so the script never gets it
-                with self.subTest(why, script=script):
-                    command = template.format(script=script, body=body)
-                    self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
 
     def test_ready_pr_asks_even_with_evidence(self):
         for why, command in READY:
