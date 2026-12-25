@@ -40,11 +40,6 @@ output of ~/dotfiles/claude/scripts/compare_hooks.py. Bodies are read as
 above; this check comes after the two above, so it asks only for a draft
 with evidence.
 
-A lone, literal draft `gh pr create` with evidence, with no word starting with
--R, --repo, -w or --web (one inside a group of short flags, -dw, is not seen),
-from a session branch (--head, else the current one) is allowed without a
-prompt.
-
 Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
 contract), so the prompt appears even in auto mode. An unexpected error asks
 when the command mentions `pr create` or `pr new`, and passes otherwise, so a bug in this
@@ -74,15 +69,13 @@ UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため�
 
 READY_GUIDANCE = (
     "ドラフトでないPRの作成は、作った時点でレビュー依頼(CODEOWNERSなど)が届きうるため、ユーザーの承認が必要です。 (matched: {reason})\n"
-    "このセッションで作ったブランチから証拠付きで作るなら、`--draft` を付けると確認なしで作成でき、レビューを頼む時点で `gh pr ready` の承認を求めます。"
+    "`--draft` を付けて作成してください。レビューを頼む時点で `gh pr ready` の承認を求めます。"
 )
 
 COMPARISON_GUIDANCE = (
     "PR本文に既存の挙動との比較の主張がありますが、比べたものの宣言が見つかりません。 (matched: {reason})\n"
     "本文に `<!-- compared: <比べたもの> -->` を書いてください(手順は `pull-request` スキルの「作成」)。"
 )
-
-ALLOW_REASON = "このセッションで作ったブランチからの、証拠付きのドラフトPR作成のため、確認なしで実行します(ターンの終わりに報告されます)。"
 
 # gh pr create's flags that take a value; every other flag is a boolean.
 VALUE_SHORT = set("aBbFHlmprRTt")
@@ -207,26 +200,6 @@ def compares_without_table(command: str, cwd: str) -> str | None:
     return None
 
 
-def safe_pr_create(command: str, cwd: str, session: str | None) -> bool:
-    import git_ops_state as state
-
-    commands = state.plain_segments(command)
-    root = state.repo_root(cwd)
-    if not commands or not root:
-        return False
-    mine = state.session_branches(session, root)
-    current = state.git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
-    for tokens in commands:
-        if tokens[0] != "gh" or not shell_commands.is_pr_create(tokens) or not has_evidence(command, tokens, cwd):
-            return False
-        if any(t.startswith(("-R", "--repo", "-w", "--web")) for t in tokens):
-            return False
-        heads = flag_values(tokens, "-H", "--head") or [current]
-        if any(not h or h not in mine for h in heads):
-            return False
-    return True
-
-
 def main() -> int:
     global shell_commands
     command = ""
@@ -250,8 +223,6 @@ def main() -> int:
             ask(READY_GUIDANCE.format(reason=ready))
         elif claim:
             ask(COMPARISON_GUIDANCE.format(reason=claim))
-        elif safe_pr_create(command, cwd, data.get("session_id")):
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": ALLOW_REASON}}))
     except Exception as e:
         if re.search(r"\bpr\b.*\b(?:create|new)\b", command, re.S):
             ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))

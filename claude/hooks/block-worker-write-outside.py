@@ -55,7 +55,7 @@ runs, cp or mv to a directory directly in a scratchpad that the command makes
 (mkdir first, or cp -r to a new name) stops.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
-PreToolUse hook contract). As in block-worker-git-init-outside.py, running
+PreToolUse hook contract). Running
 past shell_commands.MAX_DEPTH or TIME_LIMIT blocks, and so does an unexpected
 error when the command may write or delete (>, tee, cp, mv, rm, rmdir,
 truncate, shred or -delete).

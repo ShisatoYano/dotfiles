@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that gates `git push`: pushes that can
-damage shared history are hard-blocked, every other push asks the user.
+damage shared history are hard-blocked. Any other push gets no verdict, except
+the two below that ask.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
@@ -10,7 +11,8 @@ deletion (--delete/:dst/--prune), --all/--branches/--mirror, and pushes whose
 destination can't be determined (no refspec while HEAD is detached, or after
 a `cd` in the same command, where the hook's cwd is no longer the repo).
 In repos listed in DEFAULT_BRANCH_ASK_REPOS, a default-branch push asks
-instead (force push etc. stay blocked).
+instead (force push etc. stay blocked). A push after a `cd` to a branch other
+than main/master asks, as it may be that repo's default branch.
 
 Root cause this guards against: `git push` is outward-facing (visible to
 others, triggers CI), and a push to the default branch or a force push can't
@@ -20,12 +22,6 @@ message body) — a real false positive was hit with a plain regex approach —
 so this reads the commands bash would run (shell_commands.runnable_commands:
 subshells, braces, if/while, &, prefixes such as env or timeout, sh -c and
 $(...) included) and inspects each command's words directly.
-
-A push that would ask is allowed without a prompt when the call is nothing
-else (git_ops_state.only_git), names its remote and branches (push.default
-can't redirect it), pushes only session branches to the same name with
--u/-q at most, and every commit not yet on the remote carries Claude's
-Co-Authored-By, so the user's own commits never go out unasked.
 
 Exit 2 blocks the tool call and feeds stderr back to the model; printing
 permissionDecision "ask" on stdout prompts the user even in auto mode (Claude
@@ -50,12 +46,8 @@ BLOCK_GUIDANCE = (
 
 ASK_GUIDANCE = (
     "git push にはユーザーの承認が必要です。 (matched: {reason})\n"
-    "このセッションで作ったブランチを `git push -u origin <branch>` で単独でpushし、送るコミットがすべてClaudeのCo-Authored-By付きなら、確認なしで進みます。"
+    "cd を含むコマンドで聞かれた場合は、cd とつながず `git -C <path> push ...` で実行し直すと、宛先を確かめて判定します。"
 )
-
-ALLOW_REASON = "このセッションで作ったブランチへの、Claudeのコミットだけのpushのため、確認なしで実行します(ターンの終わりに報告されます)。"
-
-ALLOWED_PUSH_FLAGS = {"-u", "--set-upstream", "-q", "--quiet"}
 
 UNPARSED_GUIDANCE = (
     "Hookがこのコマンドを解析できなかったため、git を実行しうるコマンドとして止めました。 (error: {error})\n"
@@ -127,7 +119,7 @@ def strip_heads(ref: str) -> str:
 
 
 def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
-    """Return ("block" | "ask", reason) for the given `git push` args."""
+    """Return ("block" | "ask" | "pass", reason) for the given `git push` args."""
     positional = []
     i = 0
     while i < len(args):
@@ -194,42 +186,9 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
         if toplevel and os.path.realpath(toplevel) in DEFAULT_BRANCH_ASK_REPOS:
             return "ask", label
         return "block", label
-    return "ask", f"push to {', '.join(sorted(dests))}"
-
-
-def only_claude_commits(root: str, branch: str, remote: str) -> bool:
-    out = state.git(
-        root, "log", "--format=%H%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x1e)%x1d",
-        f"refs/heads/{branch}", "--not", f"--remotes={remote}",
-    )
-    if out is None:  # git failed or timed out: unknown commits must not go out unasked
-        return False
-    records = [r.strip() for r in out.split("\x1d") if r.strip()]
-    return all(state.CLAUDE_TRAILER in r.partition("\x1f")[2] for r in records)
-
-
-def safe_push(args: list[str], where: str, session: str | None) -> bool:
-    positional = []
-    for a in args:
-        if a.startswith("-"):
-            if a not in ALLOWED_PUSH_FLAGS:
-                return False
-        else:
-            positional.append(a)
-    root = state.repo_root(where)
-    if not root or len(positional) < 2:
-        return False
-    current = git_out(root, "symbolic-ref", "--short", "-q", "HEAD")
-    remote = positional[0]
-    if remote not in git_out(root, "remote").split():
-        return False
-    mine = state.session_branches(session, root)
-    for spec in positional[1:]:
-        src, _, dst = spec.partition(":")
-        src, dst = (strip_heads(current if x == "HEAD" else x) for x in (src, dst or src))
-        if not src or src != dst or src not in mine or not only_claude_commits(root, src, remote):
-            return False
-    return True
+    if cwd is None:
+        return "ask", f"push to {', '.join(sorted(dests))} after cd"
+    return "pass", ""
 
 
 def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
@@ -248,12 +207,13 @@ def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
         reason = f"{reason}: {segment}"
         if decision == "block":
             return decision, reason
-        result = (decision, reason)
+        if decision == "ask":
+            result = (decision, reason)
     return result
 
 
 def main() -> int:
-    global shell_commands, state
+    global shell_commands
     command = ""
     try:
         data = json.load(sys.stdin)
@@ -273,13 +233,6 @@ def main() -> int:
         if decision == "block":
             print(BLOCK_GUIDANCE.format(reason=reason), file=sys.stderr)
             return 2
-        import git_ops_state as state
-        session = data.get("session_id")
-        if state.only_git(
-            command, cwd, lambda sub, args, where: state.is_fetch(sub, args, where) or (sub == "push" and safe_push(args, where, session))
-        ):
-            state.allow(ALLOW_REASON)
-            return 0
         print(
             json.dumps(
                 {

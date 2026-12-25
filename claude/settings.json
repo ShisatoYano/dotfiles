@@ -52,10 +52,6 @@
           },
           {
             "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/git-ops-journal.py pre"
-          },
-          {
-            "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/backup-uncommitted.py",
             "timeout": 20
           }
@@ -142,10 +138,6 @@
           },
           {
             "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/report-git-ops.py"
-          },
-          {
-            "type": "command",
             "command": "python3 ~/dotfiles/claude/hooks/require-japanese-reply.py"
           }
         ]
@@ -180,15 +172,6 @@
             "command": "bash ~/dotfiles/claude/hooks/wezterm-tab-state.sh resume"
           }
         ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/git-ops-journal.py post"
-          }
-        ]
       }
     ],
     "PostToolUseFailure": [
@@ -198,15 +181,6 @@
           {
             "type": "command",
             "command": "bash ~/dotfiles/claude/hooks/wezterm-tab-state.sh resume"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 ~/dotfiles/claude/hooks/git-ops-journal.py post"
           }
         ]
       }
