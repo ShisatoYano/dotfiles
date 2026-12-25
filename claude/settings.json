@@ -67,6 +67,15 @@
         ]
       },
       {
+        "matcher": "mcp__claude-artifacts__publish_(files|version)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/dotfiles/claude/hooks/block-artifact-without-background.py"
+          }
+        ]
+      },
+      {
         "matcher": "AskUserQuestion",
         "hooks": [
           {
