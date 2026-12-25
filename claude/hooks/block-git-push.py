@@ -11,7 +11,10 @@ deletion (--delete/:dst/--prune), --all/--branches/--mirror, and pushes whose
 destination can't be determined (no refspec while HEAD is detached, or after
 a `cd` in the same command, where the hook's cwd is no longer the repo).
 In repos listed in DEFAULT_BRANCH_ASK_REPOS, a default-branch push asks
-instead (force push etc. stay blocked). A push to a branch other than
+instead (force push etc. stay blocked). A push to a shared branch (develop,
+release, release/*; also the current branch or its upstream when no refspec or
+HEAD is given) asks, as does a destination that holds an expansion ($B, $(...),
+HEAD:$B), which may be any branch. A push to a branch other than
 main/master asks when the remote's default branch can't be checked, as it may
 be that branch: after a `cd`, or when there is no refs/remotes/<remote>/HEAD
 (a URL or path given as the remote has none). Without a remote on the command
@@ -34,6 +37,7 @@ call).
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -48,6 +52,7 @@ BLOCK_GUIDANCE = (
 
 ASK_GUIDANCE = (
     "git push にはユーザーの承認が必要です。 (matched: {reason})\n"
+    "共有ブランチ(develop・release)への push と、宛先を変数や $(...) で書いた push は承認が要ります。作業ブランチへの push は、ブランチ名を直接書くと確認が出ません。\n"
     "cd を含むコマンドで聞かれた場合は、cd とつながず `git -C <path> push ...` で実行し直すと、宛先を確かめて判定します。\n"
     "リモートの既定ブランチが分からない場合は、宛先が既定ブランチでないことを確かめてから承認してください。"
 )
@@ -59,6 +64,9 @@ UNPARSED_GUIDANCE = (
 )
 
 PROTECTED_BRANCHES = {"main", "master"}
+SHARED_BRANCHES = re.compile(r"develop|release(/.*)?")
+# A refspec whose destination, after its last ":", is written out.
+LITERAL_DESTINATION = re.compile(r".*:[\w./-]+")
 
 # Repos (by toplevel path) where a default-branch push asks instead of blocking.
 # Not a git config key: Claude could set that itself in any repo without a visible diff.
@@ -89,8 +97,9 @@ def strip_heads(ref: str) -> str:
     return ref[len("refs/heads/") :] if ref.startswith("refs/heads/") else ref
 
 
-def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
-    """Return ("block" | "ask" | "pass", reason) for the given `git push` args."""
+def push_verdict(args: list[str], cwd: str | None, expanded: set[str]) -> tuple[str, str]:
+    """Return ("block" | "ask" | "pass", reason) for the given `git push` args.
+    expanded: the args bash may turn into something other than their text."""
     positional = []
     repo_option = ""
     i = 0
@@ -163,6 +172,11 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
         if toplevel and os.path.realpath(toplevel) in DEFAULT_BRANCH_ASK_REPOS:
             return "ask", label
         return "block", label
+    if any(r in expanded and not LITERAL_DESTINATION.fullmatch(r) for r in refspecs):
+        return "ask", f"push destination holds an expansion ({' '.join(refspecs)})"
+    shared = sorted(d for d in dests if SHARED_BRANCHES.fullmatch(d))
+    if shared:
+        return "ask", f"push to shared branch ({', '.join(shared)})"
     if cwd is None:
         return "ask", f"push to {', '.join(sorted(dests))} after cd"
     if not default:
@@ -174,7 +188,8 @@ def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
     """Return the strictest verdict over all `git push` commands bash may run, if any."""
     result = None
     cwd_changed = False
-    for tokens in shell_commands.runnable_commands(command):
+    for argv in shell_commands.parse(command)[0]:
+        tokens = [shell_commands.plain_name(argv[0])] + [w.value for w in argv[1:]]
         segment = " ".join(tokens)
         if tokens[0] in ("cd", "pushd", "popd"):
             cwd_changed = True
@@ -182,7 +197,8 @@ def find_git_push(command: str, cwd: str) -> tuple[str, str] | None:
         call = shell_commands.git_call(tokens, cwd)
         if not call or call[0] != "push":
             continue
-        decision, reason = push_verdict(call[1], None if cwd_changed else call[2])
+        expanded = {w.value for w in argv if w.unsafe}
+        decision, reason = push_verdict(call[1], None if cwd_changed else call[2], expanded)
         reason = f"{reason}: {segment}"
         if decision == "block":
             return decision, reason
