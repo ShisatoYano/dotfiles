@@ -22,7 +22,10 @@ known: blocked are an empty path (`cd ""`, `-C ""`), a word bash expands
 same command (or env -C, sudo -D, find -execdir), git run by xargs,
 parallel or find (they add words), GIT_DIR or GIT_WORK_TREE anywhere in the
 command, a command name bash expands that gets init or clone, and a git
-alias that runs init or clone. A ~ is read both ways (expanded and as a
+alias that runs init or clone. One exception: after a cd, a relative -C is
+let through for the commands in BUILTINS: none is init or clone, and no alias
+shadows them (any other name may be an alias of the repository cd leads to,
+which can't be read). A ~ is read both ways (expanded and as a
 folder named ~), since quoting decides which bash does.
 
 Commands are read as bash would run them (shell_commands.runnable_words:
@@ -85,6 +88,10 @@ class Unknown(Exception):
     """Where git would write can't be told from the command."""
 
 
+class RelativeAfterCd(Unknown):
+    """A relative path after a cd, which for -C matters only outside BUILTINS."""
+
+
 def scratch_root() -> str:
     return os.path.realpath(f"/tmp/claude-{os.getuid()}")
 
@@ -100,7 +107,7 @@ def candidates(word, base: str | None, value: str | None = None) -> list[str]:
     paths = []
     for name in names:
         if not os.path.isabs(name) and base is None:
-            raise Unknown(f"relative path after cd: {text}")
+            raise RelativeAfterCd(f"relative path after cd: {text}")
         paths.append(os.path.join(base or "/", name))
     return paths
 
@@ -133,7 +140,7 @@ def clone_name(source: str, bare: bool) -> str:
 
 def git_locations(words: list, cwd: str | None) -> list[str] | None:
     """Every path a git init or clone in words writes, or None for other git commands."""
-    i, base, configs, places = 1, cwd, [], []
+    i, base, configs, places, lost = 1, cwd, [], [], None
     while i < len(words):
         tok = words[i].value
         if not tok.startswith("-") or words[i].unsafe:
@@ -143,19 +150,25 @@ def git_locations(words: list, cwd: str | None) -> list[str] | None:
             if not eq:
                 i += 1
                 if i >= len(words):
-                    return None
+                    break
             word = words[i]
             value = val if eq else word.value
             if opt == "-C":
-                paths = candidates(word, base, value)
-                if len(paths) > 1:
-                    raise Unknown(f"-C {value}")
-                base = paths[0]
+                try:
+                    paths = candidates(word, base, value)
+                    if len(paths) > 1:
+                        raise Unknown(f"-C {value}")
+                    base = paths[0]
+                except RelativeAfterCd as e:
+                    lost, base = e, None
             elif opt in ("--git-dir", "--work-tree"):
                 places.append((word, value))
             elif opt == "-c":
                 configs.append(value)
         i += 1
+    # Where git runs is unknown: only git's own commands other than init and clone may go on.
+    if lost and (i >= len(words) or words[i].value not in BUILTINS):
+        raise lost
     if i >= len(words):
         return None
     sub = words[i]

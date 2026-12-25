@@ -54,6 +54,14 @@ BLOCKED = [
     (".. out of the scratchpad", f"git init {IN}/../../../../../home/r", IN),
     ("a path that only starts with the root's name", f"git init {ROOT}x/r", IN),
     ("the root itself", "git init", ROOT),
+    ("-C after cd, relative, then init", "cd ~ && git -C . init", IN),
+    ("-C after cd, relative, then init of an absolute path", f"cd ~ && git -C . init {IN}/r", IN),
+    ("-C after cd, relative, then clone", f"cd ~ && git -C . clone {URL}", IN),
+    ("-C after cd, relative, then a command not known to be git's own", "cd ~ && git -C . gc", IN),
+    ("-C after cd, relative, then no command, which xargs may add", "cd ~ && echo init | xargs git -C .", IN),
+    ("-C after cd, relative, then -C with no value, which xargs may add", "cd ~ && xargs git -C . -C", IN),
+    ("-C after cd to a variable", 'cd ~ && git -C "$D" log', IN),
+    ("-C after cd to an empty path", 'cd ~ && git -C "" log', IN),
     ("more folders than init takes", f"git init --unknown-option /tmp/x {IN}/r", IN),
 ]
 
@@ -105,6 +113,9 @@ PASSED = [
     ("an absolute path after cd", f"cd ~ && git init {IN}/r", IN),
     ("other git commands", "git status", "HOME"),
     ("git log after cd", "cd ~ && git log", IN),
+    ("git log after cd with a relative -C", "cd claude && git -C .. log", IN),
+    ("git status after cd with a relative -C", "cd claude && git -C .. status", IN),
+    ("git diff after cd with a relative -C", "cd claude && git -C .. diff", IN),
     ("commands without git", "ls ~ && echo hi", "HOME"),
     ("git init inside a commit message", "git commit -m 'git init ~/r'", "HOME"),
     ("git init as grep's pattern", "grep -rn 'git init ~/r' notes.txt", "HOME"),
@@ -167,6 +178,8 @@ class BlockWorkerGitInitOutsideTest(unittest.TestCase):
             self.assertEqual(self.verdict(f"git -C {base} mk /tmp/x", "HOME"), "block")
             git(base, "config", "alias.st", "status")
             self.assertEqual(self.verdict("git st", base), "pass")
+            # After cd the hook can't read the alias of the repository -C leads to.
+            self.assertEqual(self.verdict(f"cd {base} && git -C . mk /tmp/x", "HOME"), "block")
 
     def test_a_broken_parser_blocks_git_and_passes_the_rest(self):
         # shell_commands.py missing next to the hook: commands with git stop, others pass.
