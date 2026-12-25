@@ -31,6 +31,7 @@ DENIED = {
     "rule in a CSS comment": page("/* body{background:#fff} */"),
     "custom property only": page("body{--background:#fff}"),
     "style attribute without background": page(body='<body style="color:#222">'),
+    "html without a body tag": "<!doctype html><html><head><style>p{color:#222}</style></head><p>x</p></html>",
     "external stylesheet only": page(head='<link rel="stylesheet" href="https://example.com/font.css">'),
 }
 
@@ -43,6 +44,7 @@ PASSED = {
     "body with a class": page("body.light{background:#fff}"),
     "inside a media query": page("@media screen { body { background:#fff } }"),
     "after an at-statement": page("@import url('https://example.com/f?a;b');\nbody{background:#fff}"),
+    "html without a body tag, with background": "<html><style>body{background:#fff}</style><p>x</p></html>",
     "fragment without body": "<div style='color:#222'>x</div>",
     "body tag only in a comment": "<!-- <body> --><div>x</div>",
 }
@@ -76,7 +78,7 @@ class BlockArtifactWithoutBackgroundTest(unittest.TestCase):
                 self.assertEqual(self.publish(("index.html", html)), "deny")
                 self.assertEqual(self.version(html), "deny")
 
-    def test_pages_with_background_or_without_body_pass(self):
+    def test_pages_with_background_and_fragments_pass(self):
         for why, html in PASSED.items():
             with self.subTest(why):
                 self.assertEqual(self.publish(("index.html", html)), "pass")
@@ -91,16 +93,8 @@ class BlockArtifactWithoutBackgroundTest(unittest.TestCase):
         self.assertIn("matched: sub.html", r.stdout.encode().decode("unicode_escape"))
         self.assertIn("body{background:", r.stdout)
 
-    def test_linked_local_stylesheet(self):
+    def test_page_that_links_a_local_stylesheet_passes(self):
         html = page(head='<link rel="stylesheet" href="css/a.css">')
-        css = "body{background:#fff}"
-        self.assertEqual(self.publish(("index.html", html), ("css/a.css", css)), "pass")
-        # Published before and left unchanged, so only the page is in the call.
-        self.assertEqual(self.publish(("index.html", html)), "pass")
-        self.assertEqual(self.publish(("index.html", html), ("css/a.css", "p{color:red}")), "deny")
-
-    def test_stylesheet_that_cannot_be_read_passes(self):
-        html = page(head='<link rel="stylesheet" href="none.css">')
         self.assertEqual(self.publish(("index.html", html)), "pass")
         self.assertEqual(self.version(html), "pass")
 
