@@ -26,7 +26,7 @@ others, triggers CI), and a push to the default branch or a force push can't
 be cleanly taken back. Detection needs to be robust against quoted/heredoc
 text that merely *contains* the words "git push" (e.g. inside a commit
 message body) — a real false positive was hit with a plain regex approach —
-so this reads the commands bash would run (shell_commands.runnable_commands)
+so this reads the commands bash would run (shell_commands.parse)
 and inspects each command's words directly.
 
 Exit 2 blocks the tool call and feeds stderr back to the model; printing
@@ -65,7 +65,6 @@ UNPARSED_GUIDANCE = (
 
 PROTECTED_BRANCHES = {"main", "master"}
 SHARED_BRANCHES = re.compile(r"develop|release(/.*)?")
-# A refspec whose destination, after its last ":", is written out.
 LITERAL_DESTINATION = re.compile(r".*:[\w./-]+")
 
 # Repos (by toplevel path) where a default-branch push asks instead of blocking.

@@ -235,7 +235,7 @@ def main() -> int:
         return 2
     if level == ASK:
         message = (MERGE_ASK if reason == "merge" else WRITE_ASK).format(reason=command)
-        if reason not in ("", "merge"):  # what a POST sends
+        if reason not in ("", "merge"):
             message += "\n" + reason
         print(
             json.dumps(
