@@ -347,6 +347,11 @@ API_FLAGS = {"-X": "method", "--method": "method", "-f": "field", "--raw-field":
              "-q": "", "--jq": "", "-t": "", "--template": "", "-p": "", "--preview": "",
              "--cache": "", "--hostname": "", "-R": "", "--repo": ""}
 MUTATION = re.compile(r"\bmutation\b")
+# The POSTs to a pull request that block-pr-write-actions.py asks about, showing what they send.
+PR_POST_PATH = re.compile(
+    r"repos/[^/]+/[^/]+/"
+    r"(?:pulls/\d+/reviews|pulls/\d+/comments/\d+/replies|issues/\d+/comments)"
+)
 
 
 def git_call(tokens: list[str], cwd: str) -> tuple[str, list[str], str] | None:
@@ -377,10 +382,10 @@ def gh_positionals(words: list[str]) -> list[int]:
     return found
 
 
-def gh_api(args: list[Word]) -> tuple[str, str, Word | None]:
-    """(path, method, endpoint) of `gh api args`. A graphql request is "GET" when
-    it is a query written out, and "MUTATION" otherwise."""
-    endpoint, method, fields, has_input, i = None, "", [], False, 0
+def gh_api_words(args: list[Word]) -> tuple[Word | None, str, list, list]:
+    """(endpoint, -X's method or "", fields, --input values) of `gh api args`. A field is
+    (whether -F/--field, value, word holding it), an input (value, word holding it)."""
+    endpoint, method, fields, inputs, i = None, "", [], [], 0
     while i < len(args):
         word, arg = args[i], args[i].value
         i += 1
@@ -401,20 +406,33 @@ def gh_api(args: list[Word]) -> tuple[str, str, Word | None]:
         if kind == "method":
             method = value.upper()
         elif kind == "field":
-            fields.append((value, word))
+            fields.append((flag in ("-F", "--field"), value, word))
         elif kind == "input":
-            has_input = True
+            inputs.append((value, word))
+    return endpoint, method, fields, inputs
+
+
+def gh_api(args: list[Word]) -> tuple[str, str, Word | None]:
+    """(path, method, endpoint) of `gh api args`. A graphql request is "GET" when
+    it is a query written out, and "MUTATION" otherwise."""
+    endpoint, method, fields, inputs = gh_api_words(args)
     if endpoint is None:
         return "", "GET", None
     path = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/]*", "", endpoint.value)
     path = re.split(r"[?#]", path, maxsplit=1)[0].strip("/")
     if path in ("graphql", "api/graphql"):
-        unread = has_input or any(
+        unread = bool(inputs) or any(
             text.startswith("query=") and (word.expands or text[6:].startswith("@") or MUTATION.search(text))
-            for text, word in fields
+            for _, text, word in fields
         )
         return path, "MUTATION" if unread else "GET", endpoint
-    return path, method or ("POST" if fields or has_input else "GET"), endpoint
+    return path, method or ("POST" if fields or inputs else "GET"), endpoint
+
+
+def is_pr_post(path: str, method: str) -> bool:
+    """Whether gh_api's path and method submit a review, reply to a review comment
+    or comment in a pull request's conversation."""
+    return method == "POST" and bool(PR_POST_PATH.fullmatch(path))
 
 
 # --- What rm, find, truncate and shred delete ---------------------------------

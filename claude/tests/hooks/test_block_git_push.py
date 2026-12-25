@@ -94,6 +94,28 @@ ASKED = [
     ("before a push that gets no verdict", "cd . && git push origin develop; git push origin feat"),
 ]
 
+# Pushes to a shared branch, or to a destination an expansion decides. (why, command)
+SHARED_OR_EXPANDED = [
+    ("push to release", "git push origin release"),
+    ("push to a release/ branch", "git push origin feat:release/1.0"),
+    ("push to develop by its full ref", "git push fork HEAD:refs/heads/develop"),
+    ("variable as the destination", 'git push origin "$BRANCH"'),
+    ("substitution as the destination", 'git push -u origin "$(git branch --show-current)"'),
+    ("variable after the colon", "git push origin HEAD:$B"),
+    ("variable with a default", "git push origin ${B:-feat}"),
+    ("variable set in the same command", 'B=main; git push origin "$B"'),
+    ("braces in the destination", "git push origin {feat,release}"),
+    ("after env", 'env X=1 git push origin "$B"'),
+    ("in sh -c's string", "bash -c 'git push origin $B'"),
+]
+
+# Only the source holds an expansion, so the destination is known.
+LITERAL_DESTINATIONS = [
+    ("variable as the source", 'git push origin "$SHA:feat"'),
+    ("substitution as the source", 'git push origin "$(git rev-parse HEAD):refs/heads/feat"'),
+    ("a branch that only starts like a shared one", "git push origin feat:release-notes"),
+]
+
 # Text that only mentions git push. (why, command)
 PASSED = [
     ("git push inside a commit message", "git commit -m 'git push -f origin main'"),
@@ -150,6 +172,32 @@ class BlockGitPushTest(unittest.TestCase):
         for why, command in ASKED:
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "ask")
+
+    def test_shared_and_expanded_destinations_ask(self):
+        repo = make_repo(os.path.join(self.home, "work", "shared"), ("feat", "develop", "release/1.0"))
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        git(repo, "remote", "add", "fork", repo + ".git")
+        git(repo, "fetch", "-q", "fork")
+        git(repo, "symbolic-ref", "refs/remotes/fork/HEAD", "refs/remotes/fork/main")
+        git(repo, "checkout", "-q", "feat")
+        for why, command in SHARED_OR_EXPANDED + [("develop", "git push origin develop")]:
+            with self.subTest(why):
+                self.assertEqual(self.verdict(command, repo), "ask")
+                if command.startswith("git push"):
+                    self.assertEqual(self.verdict(command.replace("git", f"git -C {repo}", 1), self.home), "ask")
+        for why, command in LITERAL_DESTINATIONS:
+            with self.subTest(why):
+                self.assertEqual(self.verdict(command, repo), "pass")
+        for branch in ("develop", "release/1.0"):
+            git(repo, "checkout", "-q", branch)
+            for command in ("git push", "git push origin", "git push -u origin HEAD"):
+                with self.subTest(branch=branch, command=command):
+                    self.assertEqual(self.verdict(command, repo), "ask")
+        git(repo, "checkout", "-q", "-b", "topic", "--track", "origin/develop")
+        with self.subTest("a shared upstream"):
+            self.assertEqual(self.verdict("git push", repo), "ask")
+        with self.subTest("main stays blocked next to an expansion"):
+            self.assertEqual(self.verdict('git push origin main "$B"', repo), "block")
 
     def test_mentions_pass(self):
         for why, command in PASSED:

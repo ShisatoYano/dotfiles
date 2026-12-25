@@ -13,7 +13,9 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
+from .hook_runner import run_hook_process
 
 CLAUDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
 HOOK = os.path.join(CLAUDE_DIR, "hooks", "block-pr-write-actions.py")
@@ -126,8 +128,57 @@ SKILL_PATHS = [
 ]
 
 
-def run_hook(command: str) -> tuple[str, str]:
-    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+# The files the allowed POSTs above send, and broken ones.
+FILES = {
+    "body.json": json.dumps({"event": "APPROVE", "body": "line1\nline2", "comments": [
+        {"path": "a.py", "line": 3, "body": "x"}, {"path": "b.py", "position": 7, "body": "y"}]}),
+    "b.md": "y" * 201,
+    "broken.json": "{",
+    "list.json": "[]",
+    "bad-comments.json": '{"comments": ["x"]}',
+}
+
+REVIEW = "gh api -X POST repos/o/r/pulls/1/reviews"
+REPLY = "gh api -X POST repos/o/r/pulls/1/comments/9/replies"
+COMMENT = "gh api -X POST repos/o/r/issues/1/comments"
+REVIEW_SHOWN = ["判定(event): APPROVE", "本文(11字): line1⏎line2", "インライン: 2件", "a.py:3", "b.py:position 7"]
+LONG_SHOWN = ["本文(201字): " + "y" * 200 + "…"]
+
+# What the ask for an allowed POST shows. (why, command, texts in the reason)
+SHOWN = [
+    ("--input JSON by a relative path", REVIEW + " --input body.json", REVIEW_SHOWN),
+    ("--input= attached", REVIEW + " --input=body.json", REVIEW_SHOWN),
+    ("env prefix", "env GH_HOST=github.com " + REVIEW + " --input body.json", REVIEW_SHOWN),
+    ("event and body as fields", REVIEW + " -f event=REQUEST_CHANGES -f body='fix this'",
+     ["判定(event): REQUEST_CHANGES", "本文(8字): fix this", "インライン: 0件"]),
+    ("a review without event or body", REVIEW + " -f commit_id=abc", ["判定(event): なし", "本文: なし"]),
+    ("reply body read from a file", REPLY + " -F body=@b.md", LONG_SHOWN),
+    ("comment body from --field=", COMMENT + " --field=body=@b.md", LONG_SHOWN),
+    ("-f does not read @file", COMMENT + " -f body=@b.md", ["本文(5字): @b.md"]),
+]
+
+# POSTs whose content can't be read. (why, command)
+UNREADABLE = [
+    ("no such file", REVIEW + " --input missing.json"),
+    ("broken JSON", REVIEW + " --input broken.json"),
+    ("JSON that is no object", REVIEW + " --input list.json"),
+    ("comments that are no objects", REVIEW + " --input bad-comments.json"),
+    ("path from a variable", REVIEW + ' --input "$F"'),
+    ("path under ~", COMMENT + " -F body=@~/b.md"),
+    ("body from a variable", COMMENT + ' -f body="$B"'),
+    ("standard input", REVIEW + " --input - < body.json"),
+    ("heredoc on standard input", COMMENT + " -F body=@- <<'EOF'\nx\nEOF"),
+    ("not a regular file", REVIEW + " --input /dev/null"),
+    ("--input with a field", REVIEW + " --input body.json -f event=APPROVE"),
+    ("inline comments as fields", REVIEW + " -f 'comments[][path]=a.py' -F 'comments[][line]=1'"),
+]
+
+
+def run_hook(command: str, cwd: str | None = None) -> tuple[str, str]:
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    if cwd:
+        payload["cwd"] = cwd
+    payload = json.dumps(payload)
     r = subprocess.run([sys.executable, HOOK], input=payload, capture_output=True, text=True, timeout=30)
     if r.returncode == 2:
         return "block", r.stdout
@@ -138,6 +189,54 @@ def run_hook(command: str) -> tuple[str, str]:
 
 
 class BlockPrWriteActionsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.dir = tmp.name
+        for name, text in FILES.items():
+            with open(os.path.join(cls.dir, name), "w", encoding="utf-8") as f:
+                f.write(text)
+
+    def test_the_ask_for_a_post_shows_what_it_sends(self):
+        for why, command, texts in SHOWN:
+            with self.subTest(why):
+                verdict, out = run_hook(command, self.dir)
+                self.assertEqual(verdict, "ask")
+                reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+                for text in texts:
+                    self.assertIn(text, reason)
+
+    def test_the_ask_for_a_post_replaces_only_the_description(self):
+        # updatedInput replaces the whole tool_input, so a field left out would be lost.
+        tool_input = {"command": COMMENT + " -F body=@b.md", "description": "d", "timeout": 1000,
+                      "run_in_background": True}
+        r = run_hook_process(HOOK, {"tool_name": "Bash", "tool_input": tool_input, "cwd": self.dir})
+        updated = json.loads(r.stdout)["hookSpecificOutput"]["updatedInput"]
+        self.assertTrue(updated["description"].startswith("送る内容:"))
+        self.assertEqual(updated, {**tool_input, "description": updated["description"]})
+
+    def test_merge_and_ready_asks_leave_the_input_alone(self):
+        for command in (PIN, "gh pr ready 1"):
+            with self.subTest(command):
+                verdict, out = run_hook(command)
+                self.assertEqual(verdict, "ask")
+                self.assertNotIn("updatedInput", json.loads(out)["hookSpecificOutput"])
+
+    def test_an_absolute_path_needs_no_cwd(self):
+        path = os.path.join(self.dir, "b.md")
+        self.assertEqual(run_hook(f"{COMMENT} -F body=@{path}")[0], "ask")
+        self.assertEqual(run_hook(COMMENT + " -F body=@b.md")[0], "block")
+
+    def test_a_post_that_cannot_be_read_is_blocked(self):
+        for why, command in UNREADABLE:
+            with self.subTest(why):
+                payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.dir}
+                r = subprocess.run([sys.executable, HOOK], input=json.dumps(payload),
+                                   capture_output=True, text=True, timeout=30)
+                self.assertEqual((r.returncode, r.stdout), (2, ""))
+                self.assertIn("-F body=@<ファイル>", r.stderr)
+
     def test_ways_around_are_blocked(self):
         for why, command in WAYS_AROUND:
             with self.subTest(why):
@@ -151,7 +250,7 @@ class BlockPrWriteActionsTest(unittest.TestCase):
     def test_skill_commands_keep_working(self):
         for why, expected, command in SKILL_PATHS:
             with self.subTest(why):
-                self.assertEqual(run_hook(command)[0], expected)
+                self.assertEqual(run_hook(command, self.dir)[0], expected)
 
 
     def test_daily_mentions_pass(self):
