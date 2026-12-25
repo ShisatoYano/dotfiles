@@ -31,8 +31,8 @@ Deletions judged: the targets of rm and rmdir, the starting points of a find
 with -delete or -rm, and the files of truncate and shred, with $HOME and the
 variables the command gives one literal value filled in. Blocked: a target outside every working tree and the scratchpad root,
 another session's scratchpad (by the hook input's scratchpad_dir), a
-scratchpad folder or one holding such folders, and directly in one, a glob, a
-file or a link, and a name that does not exist if truncate or shred is given
+scratchpad folder, a glob that matches one or a folder holding such folders,
+and directly in one, a glob, a file or a link, and a name that does not exist if truncate or shred is given
 it. Directories directly in it and what lies under them pass. Under the
 session's own scratchpad (when known), a folder merely named scratchpad is not
 taken for one.
@@ -168,7 +168,10 @@ def refused(real: str, pad: str | None, writes: bool) -> str | None:
         if os.path.isdir(real) and not os.path.islink(real):
             return None
         return real if writes or os.path.lexists(real) else None
-    if "scratchpad" not in folders and any(glob.glob(real + "/*" * depth + "/scratchpad") for depth in range(3)):
+    if "scratchpad" not in folders and (
+        any(os.path.basename(match) == "scratchpad" for match in glob.glob(real))  # real is a glob naming them
+        or any(glob.glob(real + "/*" * depth + "/scratchpad") for depth in range(3))
+    ):
         return real
     return None
 

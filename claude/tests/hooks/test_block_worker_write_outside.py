@@ -113,7 +113,9 @@ DELETE_BLOCKED = [
     ("a glob through a variable", "S={pad}; rm $S/*"),
     ("out of a subdirectory with ..", "rm {pad}/t/../f"),
     ("truncate creating a file directly in it", "truncate -s 0 {pad}/new"),
-    ("a glob matching every session's scratchpad", "rm -rf {root}/*/*"),
+    ("a glob matching every session's folder", "rm -rf {root}/*/*"),
+    ("a glob matching every session's scratchpad", "rm -rf {root}/*/*/*"),
+    ("a glob matching another session's scratchpad", "rm -rf {other}/../*"),
     ("nested braces", "rm /{{tmp/x,{{etc,var}}/y}}"),
     ("braces naming a file and a directory in it", "rm -rf {pad}/{{t,f}}"),
 ]
@@ -213,11 +215,12 @@ class BlockWorkerWriteOutsideTest(unittest.TestCase):
         self.assertIn("状態: 相談", r.stderr)
 
     def make_scratchpad(self):
-        """A real scratchpad folder under the root, with a subdirectory t."""
+        """A real scratchpad folder <root>/<project>/<session>/scratchpad, with a subdirectory t."""
         os.makedirs(ROOT, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=ROOT)
         self.addCleanup(tmp.cleanup)
-        pad = os.path.join(os.path.realpath(tmp.name), "scratchpad")
+        # At the depth Claude Code puts it, so a glob's verdict doesn't rest on other sessions' folders.
+        pad = os.path.join(os.path.realpath(tmp.name), "session", "scratchpad")
         os.makedirs(os.path.join(pad, "t"))
         return pad
 
