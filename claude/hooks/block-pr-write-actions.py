@@ -13,8 +13,10 @@ issues/<n>/comments), `gh pr ready` and
 so a push after the merge check can't slip into the merge. `gh pr ready` whose
 last --undo is true (back to draft, which can be undone) passes.
 A POST must run alone so that the file it sends exists, unchanged, when the
-user approves it. Its ask shows what it sends: the review's event, the length
-and first 200 characters of the body, and the inline comments' path:line, read
+user approves it. Its ask shows what it sends, in the reason and in the call's
+description (updatedInput; an approval screen on a phone shows only the command
+and the description): the review's event, the length and first 200 characters
+of the body, and the inline comments' path:line, read
 from the --input JSON or the -f/-F fields (-F key=@file from the file; relative
 paths from the hook input's cwd). When that can't be read (no such or not a
 regular file, broken JSON, an expansion in a path or field, stdin, --input with
@@ -233,19 +235,13 @@ def main() -> int:
         return 2
     if level == ASK:
         message = (MERGE_ASK if reason == "merge" else WRITE_ASK).format(reason=command)
+        output = {"hookEventName": "PreToolUse", "permissionDecision": "ask"}
         if reason not in ("", "merge"):
             message += "\n" + reason
-        print(
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "ask",
-                        "permissionDecisionReason": message,
-                    }
-                }
-            )
-        )
+            # updatedInput replaces the whole tool_input.
+            output["updatedInput"] = {**data["tool_input"], "description": reason}
+        output["permissionDecisionReason"] = message
+        print(json.dumps({"hookSpecificOutput": output}))
     return 0
 
 

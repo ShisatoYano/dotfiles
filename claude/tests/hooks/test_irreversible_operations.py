@@ -84,7 +84,7 @@ class IrreversibleOperationsTest(unittest.TestCase):
         scripts = [s for s in sorted(called_scripts(SETTINGS)) if tools_reaching(SETTINGS, s, ["Bash"])]
         for command in PR_POSTS:
             with self.subTest(command):
-                reasons = {}
+                shown = {}
                 for script in scripts:
                     r = run_hook_process(os.path.join(HOOKS_DIR, script), bash(command, self.repo),
                                          home=os.path.dirname(self.repo))
@@ -92,9 +92,11 @@ class IrreversibleOperationsTest(unittest.TestCase):
                     if r.stdout:
                         output = json.loads(r.stdout)["hookSpecificOutput"]
                         self.assertEqual(output["permissionDecision"], "ask", script)
-                        reasons[script] = output["permissionDecisionReason"]
-                self.assertTrue(reasons, "no hook asks")
-                self.assertEqual([s for s, reason in reasons.items() if "送る内容:" not in reason], [])
+                        # The phone shows the description, the terminal the reason.
+                        description = output.get("updatedInput", {}).get("description", "")
+                        shown[script] = (output["permissionDecisionReason"], description)
+                self.assertTrue(shown, "no hook asks")
+                self.assertEqual([s for s, texts in shown.items() if any("送る内容:" not in t for t in texts)], [])
 
     def test_the_verdict_comes_from_the_wired_hook(self):
         with open(SETTINGS, encoding="utf-8") as f:

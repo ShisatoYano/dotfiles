@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from .hook_runner import run_hook_process
 
 CLAUDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
 HOOK = os.path.join(CLAUDE_DIR, "hooks", "block-pr-write-actions.py")
@@ -205,6 +206,22 @@ class BlockPrWriteActionsTest(unittest.TestCase):
                 reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
                 for text in texts:
                     self.assertIn(text, reason)
+
+    def test_the_ask_for_a_post_replaces_only_the_description(self):
+        # updatedInput replaces the whole tool_input, so a field left out would be lost.
+        tool_input = {"command": COMMENT + " -F body=@b.md", "description": "d", "timeout": 1000,
+                      "run_in_background": True}
+        r = run_hook_process(HOOK, {"tool_name": "Bash", "tool_input": tool_input, "cwd": self.dir})
+        updated = json.loads(r.stdout)["hookSpecificOutput"]["updatedInput"]
+        self.assertTrue(updated["description"].startswith("送る内容:"))
+        self.assertEqual(updated, {**tool_input, "description": updated["description"]})
+
+    def test_merge_and_ready_asks_leave_the_input_alone(self):
+        for command in (PIN, "gh pr ready 1"):
+            with self.subTest(command):
+                verdict, out = run_hook(command)
+                self.assertEqual(verdict, "ask")
+                self.assertNotIn("updatedInput", json.loads(out)["hookSpecificOutput"])
 
     def test_an_absolute_path_needs_no_cwd(self):
         path = os.path.join(self.dir, "b.md")
