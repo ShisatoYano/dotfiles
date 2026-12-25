@@ -79,6 +79,8 @@ PRE_TOOL_USE = {
                                             "mcp__newsrv__do_thing"]),
     "block-worker-write-outside.py": ("agents/worker.md", ["Bash", "Write", "Edit"]),
     "require-japanese-question.py": ("settings.json", ["AskUserQuestion"]),
+    "block-artifact-without-background.py": ("settings.json", ["mcp__claude-artifacts__publish_files",
+                                                               "mcp__claude-artifacts__publish_version"]),
 }
 ALSO_WIRED = [("block-worker-write-outside.py", "agents/reviewer.md", ["Bash"])]
 
