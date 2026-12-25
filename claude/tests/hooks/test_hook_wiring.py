@@ -56,7 +56,7 @@ def called_scripts(settings_path: str) -> set[str]:
 
 
 # Modules the hooks import; settings.json never runs them itself.
-SHARED_MODULES = {"shell_commands.py", "git_ops_state.py", "temp_dirs.py"}
+SHARED_MODULES = {"shell_commands.py", "temp_dirs.py"}
 
 
 def hook_scripts() -> set[str]:
@@ -77,7 +77,6 @@ PRE_TOOL_USE = {
     "ask-pr-evidence.py": ("settings.json", ["Bash"]),
     "ask-mcp-writes.py": ("settings.json", ["mcp__claude_ai_Gmail__send_message", "mcp__notion__notion-update-page",
                                             "mcp__newsrv__do_thing"]),
-    "block-worker-git-init-outside.py": ("agents/worker.md", ["Bash"]),
     "block-worker-write-outside.py": ("agents/worker.md", ["Bash", "Write", "Edit"]),
     "require-japanese-question.py": ("settings.json", ["AskUserQuestion"]),
 }

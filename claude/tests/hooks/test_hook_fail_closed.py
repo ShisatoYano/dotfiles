@@ -91,7 +91,7 @@ class FailClosedTest(unittest.TestCase):
     def test_unencodable_reason_still_asks(self):
         # $'\ud800' decodes to a lone surrogate, which a non-ASCII-escaping print can't write.
         for hook, command in [
-            ("block-git-push.py", "git -c a.b=$'\\ud800' push origin feat"),
+            ("block-git-push.py", "cd . && git -c a.b=$'\\ud800' push origin feat"),
         ]:
             with self.subTest(hook=hook):
                 self.assertEqual(run_hook(os.path.join(HOOKS_DIR, hook), bash(command, self.dir), self.dir), "ask")

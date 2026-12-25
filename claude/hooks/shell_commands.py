@@ -1,6 +1,6 @@
 """Split a bash command line into simple commands the way bash does.
 
-Shared by the PreToolUse hooks and git-ops-journal.py, which also share
+Shared by the PreToolUse hooks, which also share
 is_pr_create and how rm, find, truncate and shred read their arguments.
 They are started as `python3 <path>`, so this file's directory
 is on sys.path and `import shell_commands` finds it.

@@ -24,8 +24,7 @@ so state a hook keeps does not carry over.
 
 Limits: every run has an empty HOME and the session_id "compare", so a path
 decided by session records or by what is in HOME is not reached. Such a
-change shows no difference here, for example ask-pr-evidence.py's allow for a
-branch the session made (and its exclusion of -R/--web), and block-git-push.py's
+change shows no difference here, for example block-git-push.py's
 check of the repository against ~/dotfiles. Those paths need the hook's unit
 tests in claude/tests/hooks, and the last line of the output says so.
 

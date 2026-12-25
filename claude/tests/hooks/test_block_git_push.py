@@ -83,13 +83,26 @@ HIDDEN = [
     ("in a heredoc busybox sh reads", "busybox sh <<'EOF'\ngit push --force origin feat\nEOF"),
 ]
 
-# Pushes the user approves one by one. (why, command)
-ASKED = [
+# Pushes to other branches get no verdict. (why, command)
+OTHERS = [
     ("push to a feature branch", "git push origin feat"),
     ("push of the current feature branch with no refspec", "git push"),
     ("push of HEAD on a feature branch", "git push -u origin HEAD"),
+]
+
+# Pushes to a branch that may be the remote's default, which can't be checked. "fork" is a
+# remote without refs/remotes/fork/HEAD. (why, command)
+ASKED = [
+    ("a remote without a HEAD", "git push fork develop"),
+    ("a remote without a HEAD, given by --repo", "git push --repo=fork"),
+    ("a URL as the remote", "git push https://example.com/o/r.git develop"),
+    ("an scp-like URL as the remote", "git push git@example.com:o/r.git feat"),
     # --repo takes "up" as its value, so feat:release is read as the remote and no refspec is left.
     ("--repo takes the next word as its value", "git push --repo up feat:release"),
+    ("a feature branch after cd", "cd . && git push origin feat"),
+    ("a default branch that isn't main, after cd", "cd . && git push origin develop"),
+    ("after pushd", "pushd . && git push -u origin feat"),
+    ("before a push that gets no verdict", "cd . && git push origin develop; git push origin feat"),
 ]
 
 # Text that only mentions git push. (why, command)
@@ -118,6 +131,7 @@ class BlockGitPushTest(unittest.TestCase):
         git(cls.repo, "remote", "add", "up", cls.repo + ".git")
         git(cls.repo, "fetch", "-q", "up")
         git(cls.repo, "symbolic-ref", "refs/remotes/up/HEAD", "refs/remotes/up/release")
+        git(cls.repo, "remote", "add", "fork", cls.repo + ".git")
         git(cls.repo, "checkout", "-q", "feat")
         cls.dotfiles = make_repo(os.path.join(cls.home, "dotfiles"), ("feat",))
 
@@ -138,7 +152,12 @@ class BlockGitPushTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "block")
 
-    def test_other_pushes_ask(self):
+    def test_other_pushes_get_no_verdict(self):
+        for why, command in OTHERS:
+            with self.subTest(why):
+                self.assertEqual(self.verdict(command), "pass")
+
+    def test_pushes_whose_default_branch_is_unknown_ask(self):
         for why, command in ASKED:
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "ask")
@@ -147,6 +166,36 @@ class BlockGitPushTest(unittest.TestCase):
         for why, command in PASSED:
             with self.subTest(why):
                 self.assertEqual(self.verdict(command), "pass")
+
+    def test_without_origin_head_only_main_and_force_are_blocked(self):
+        nohead = make_repo(os.path.join(self.home, "work", "nohead"), ("feat", "develop"))
+        git(nohead, "remote", "set-head", "origin", "-d")  # newer git sets it on fetch
+        git(nohead, "checkout", "-q", "develop")
+        for command, expected in [
+            ("git push", "ask"),
+            ("git push origin develop", "ask"),
+            ("git push origin feat", "ask"),
+            ("git push origin main", "block"),
+            ("git push origin feat:master", "block"),
+            ("git push -f origin develop", "block"),
+            ("git push origin --delete develop", "block"),
+        ]:
+            with self.subTest(command):
+                self.assertEqual(self.verdict(command, nohead), expected)
+
+    def test_push_without_a_remote_is_judged_by_the_remote_git_pushes_to(self):
+        repo = make_repo(os.path.join(self.home, "work", "push-remote"), ("feat",))
+        git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        git(repo, "remote", "add", "fork", repo + ".git")
+        git(repo, "checkout", "-q", "feat")
+        git(repo, "config", "branch.feat.pushRemote", "fork")
+        with self.subTest("fork has no HEAD"):
+            self.assertEqual(self.verdict("git push", repo), "ask")
+        git(repo, "fetch", "-q", "fork")
+        git(repo, "symbolic-ref", "refs/remotes/fork/HEAD", "refs/remotes/fork/feat")
+        for command in ("git push", "git push --repo=fork"):
+            with self.subTest("fork's default is the current branch", command=command):
+                self.assertEqual(self.verdict(command, repo), "block")
 
     def test_push_with_no_refspec_on_main_is_blocked(self):
         main = make_repo(os.path.join(self.home, "work", "on-main"))
@@ -160,7 +209,7 @@ class BlockGitPushTest(unittest.TestCase):
     def test_git_c_points_the_check_at_that_repo(self):
         # From the home directory (not a repo), -C must still find main as the default branch.
         self.assertEqual(self.verdict(f"git -C {self.repo} push origin main", self.home), "block")
-        self.assertEqual(self.verdict(f"git -C {self.repo} push origin feat", self.home), "ask")
+        self.assertEqual(self.verdict(f"git -C {self.repo} push origin feat", self.home), "pass")
 
     def test_detached_head_without_destination_is_blocked(self):
         detached = make_repo(os.path.join(self.home, "work", "detached"))
@@ -178,7 +227,7 @@ class BlockGitPushTest(unittest.TestCase):
             ("default branch after cd, even in dotfiles", f"cd {self.dotfiles} && git push origin main"),
         ]:
             with self.subTest(why):
-                # Run from a feature-branch repo, where the same push without the cd would only ask.
+                # Run from a feature-branch repo, where only the cd makes the destination unknown.
                 self.assertEqual(self.verdict(command, self.repo), "block")
 
     def test_dotfiles_default_branch_push_asks(self):
@@ -190,7 +239,8 @@ class BlockGitPushTest(unittest.TestCase):
         self.assertEqual(self.verdict("git push origin --delete feat", self.dotfiles), "block")
 
     def test_push_into_itself_is_judged_by_where_git_would_write(self):
-        # Expected from git's dry run: blocked when it would write main, else asked. A push git refuses is not judged.
+        # Expected from git's dry run: blocked when it would write main, else asked, as none of these
+        # spellings has a remote HEAD to check. A push git refuses is not judged.
         env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         for place, spelling, target in location_cases(tempfile.mkdtemp(dir=self.home)):
             for refspec in ("", " HEAD"):

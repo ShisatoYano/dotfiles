@@ -1,6 +1,5 @@
-"""Tests for temp_dirs.py and the hooks that use it (session-notes.py,
-git-ops-journal.py, report-git-ops.py): a call from a temporary directory
-leaves records kept outside one alone, and any other call works as before.
+"""Tests for temp_dirs.py and the hook that uses it (session-notes.py): a call
+from a temporary directory leaves records kept outside one alone, and any other call works as before.
 
 The records must really be outside /tmp for this, so HOME is a throwaway
 directory in this checkout; the real ~/.local/state is never touched.
@@ -10,24 +9,20 @@ Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
-import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from unittest import mock
 
-from .hook_runner import HOOKS_DIR, git, hook_path, make_repo, run_hook_process
+from .hook_runner import HOOKS_DIR, hook_path, run_hook_process
 
 sys.path.insert(0, HOOKS_DIR)
 import temp_dirs  # noqa: E402
 
 NOTES_HOOK = hook_path("session-notes.py", "SESSION_NOTES_HOOK_UNDER_TEST")
-JOURNAL = hook_path("git-ops-journal.py", "GIT_OPS_JOURNAL_UNDER_TEST")
-REPORT = hook_path("report-git-ops.py", "REPORT_GIT_OPS_UNDER_TEST")
 CHECKOUT = os.path.normpath(os.path.join(HOOKS_DIR, os.pardir, os.pardir))
 
 
@@ -83,24 +78,6 @@ class HooksFromTempDirTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.trial)
         self.state = os.path.join(self.home, ".local/state/claude-code")
 
-    def journal_hook(self, mode: str, payload: dict) -> None:
-        r = subprocess.run([sys.executable, JOURNAL, mode], input=json.dumps(payload), capture_output=True, text=True,
-                           timeout=30, env=dict(os.environ, HOME=self.home))
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
-
-    def call(self, repo: str, pre_cwd: str, post_cwd: str, branch: str) -> None:
-        """One Bash call that creates a branch in repo, between the journal hooks."""
-        payload = {"session_id": "s1", "tool_use_id": branch, "tool_name": "Bash", "cwd": pre_cwd,
-                   "tool_input": {"command": f"git -C {repo} switch -q -c {branch}"}}
-        self.journal_hook("pre", payload)
-        git(repo, "switch", "-q", "-c", branch)
-        self.journal_hook("post", dict(payload, cwd=post_cwd, tool_response={}))
-
-    def stop(self, cwd: str) -> str:
-        r = run_hook_process(REPORT, {"session_id": "s1", "cwd": cwd}, self.home)
-        self.assertEqual((r.returncode, r.stderr), (0, ""))
-        return json.loads(r.stdout)["systemMessage"] if r.stdout else ""
-
     def test_session_notes_says_writes_and_removes_nothing(self):
         notes, warn = os.path.join(self.state, "session-notes"), os.path.join(self.state, "context-warnings")
         os.makedirs(notes)
@@ -130,40 +107,6 @@ class HooksFromTempDirTest(unittest.TestCase):
                 r = run_hook_process(NOTES_HOOK, payload, self.home)
                 self.assertIn(os.path.join(self.state, "session-notes", "s1.md"), r.stdout)
                 self.assertTrue(os.path.isdir(os.path.join(self.state, "session-notes")))
-
-    def test_git_calls_from_a_temp_dir_are_not_journaled(self):
-        repo = make_repo(os.path.join(self.trial, "r"))
-        self.call(repo, repo, repo, "feat/a")
-        self.assertEqual(os.listdir(self.home), [])
-        self.assertEqual(self.stop(repo), "")
-        self.assertEqual(os.listdir(self.home), [])
-
-    def test_an_old_pending_file_is_left_alone(self):
-        pending = os.path.join(self.state, "git-ops", "pending", "old.json")
-        os.makedirs(os.path.dirname(pending))
-        with open(pending, "w") as f:
-            f.write("{}")
-        os.utime(pending, (0, 0))
-        self.call(make_repo(os.path.join(self.trial, "r")), self.trial, self.trial, "feat/a")
-        self.assertTrue(os.path.exists(pending))
-
-    def test_git_calls_elsewhere_are_journaled_and_reported_as_before(self):
-        repo = make_repo(os.path.join(self.home, "r"))
-        self.call(repo, repo, repo, "feat/a")
-        self.assertIn("ブランチ作成 feat/a", self.stop(repo))
-
-    def test_the_cwd_a_call_started_in_decides(self):
-        # `git switch -c x && cd /tmp/...` reaches the post hook with the new cwd.
-        repo = make_repo(os.path.join(self.home, "r"))
-        self.call(repo, repo, self.trial, "feat/a")
-        journal = os.path.join(self.state, "git-ops", "s1.jsonl")
-        with open(journal) as f:
-            self.assertIn("feat/a", f.read())
-        self.assertEqual(os.listdir(os.path.join(self.state, "git-ops", "pending")), [])
-        before = tree(self.home)
-        self.assertEqual(self.stop(self.trial), "")
-        self.assertEqual(tree(self.home), before)
-        self.assertIn("ブランチ作成 feat/a", self.stop(repo))
 
 
 if __name__ == "__main__":

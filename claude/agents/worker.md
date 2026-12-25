@@ -4,10 +4,6 @@ description: Use to hand an approved plan with its scope and completion conditio
 tools: Read, Bash, Edit, Write, Monitor
 hooks:
   PreToolUse:
-    - matcher: "Bash"
-      hooks:
-        - type: command
-          command: "python3 ~/dotfiles/claude/hooks/block-worker-git-init-outside.py"
     - matcher: "Write|Edit|Bash"
       hooks:
         - type: command

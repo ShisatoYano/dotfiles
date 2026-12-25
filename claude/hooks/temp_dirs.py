@@ -1,10 +1,9 @@
-"""Tells a trial run in a temporary directory, shared by session-notes.py,
-git-ops-journal.py and report-git-ops.py.
+"""Tells a trial run in a temporary directory, for session-notes.py.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
 Root cause this guards against: `claude -p` trials run in a temporary
-directory to check real behavior wrote session notes and git journals into
+directory to check real behavior wrote session notes into
 ~/.local/state, and later trials and `session-pickup` read the leftover notes,
 which tainted their results.
 

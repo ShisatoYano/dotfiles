@@ -4,12 +4,10 @@ from every place and spelling hook_runner.location_cases makes.
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 
 A hook is a file in claude/hooks with an `if __name__ == "__main__":` block. It
-counts when it has the string --show-toplevel or calls a git_ops_state helper
-that asks git where a repository is (LOCATORS), as an attribute of any name or
-imported by name under any alias. Hooks that run other rev-parse options
-themselves, such as --git-common-dir (backup-uncommitted, block-discard-changes),
-are left out by decision. A hook's tests are the files test_*.py in
-claude/tests/hooks that name it, and one of them must call location_cases or
+counts when it has the string --show-toplevel. Hooks that run other rev-parse
+options themselves, such as --git-common-dir (backup-uncommitted,
+block-discard-changes), are left out by decision. A hook's tests are the files
+test_*.py in claude/tests/hooks that name it, and one of them must call location_cases or
 location_places.
 
 Run from the repository root:
@@ -24,7 +22,6 @@ import unittest
 
 from .test_skill_lint import REPO
 
-LOCATORS = {"repo_root", "common_dir", "pushes_into_itself"}
 USES_MATRIX = re.compile(r"\blocation_(?:cases|places)\(")
 
 
@@ -39,18 +36,8 @@ def is_script(tree: ast.Module) -> bool:
 
 
 def locates(tree: ast.Module) -> bool:
-    helpers = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "git_ops_state"
-               for a in n.names if a.name in LOCATORS}
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Constant) and isinstance(n.value, str) and "--show-toplevel" in n.value:
-            return True
-        if isinstance(n, ast.Call):
-            f = n.func
-            if isinstance(f, ast.Name) and f.id in helpers:
-                return True
-            if isinstance(f, ast.Attribute) and f.attr in LOCATORS:
-                return True
-    return False
+    return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "--show-toplevel" in n.value
+               for n in ast.walk(tree))
 
 
 def untested_hooks(hooks: str, tests: str) -> list[str]:
@@ -71,10 +58,7 @@ class LocationMatrixLintTest(unittest.TestCase):
     def test_a_hook_tested_without_the_matrix_is_found(self):
         main = 'if __name__ == "__main__":\n    pass\n'
         for hook in ['git("rev-parse", "--show-toplevel")\n' + main,
-                     "import git_ops_state as state\nstate.repo_root(cwd)\n" + main,
-                     "import git_ops_state as gs\ngs.repo_root(cwd)\n" + main,
-                     "from git_ops_state import repo_root\nrepo_root(cwd)\n" + main,
-                     "state.repo_root(cwd)\nif __name__ == '__main__':\n    pass\n"]:
+                     "git('--show-toplevel')\nif __name__ == '__main__':\n    pass\n"]:
             with self.subTest(hook=hook), tempfile.TemporaryDirectory() as d:
                 for name, text in [("h.py", hook), ("test_h.py", "HOOK = 'h.py'\n")]:
                     with open(os.path.join(d, name), "w") as f:
