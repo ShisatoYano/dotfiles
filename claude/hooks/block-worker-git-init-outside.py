@@ -89,7 +89,7 @@ class Unknown(Exception):
 
 
 class RelativeAfterCd(Unknown):
-    """A relative path after a cd, which for -C matters only outside BUILTINS."""
+    """A relative path after a cd."""
 
 
 def scratch_root() -> str:
@@ -160,13 +160,12 @@ def git_locations(words: list, cwd: str | None) -> list[str] | None:
                         raise Unknown(f"-C {value}")
                     base = paths[0]
                 except RelativeAfterCd as e:
-                    lost, base = e, None
+                    lost = e
             elif opt in ("--git-dir", "--work-tree"):
                 places.append((word, value))
             elif opt == "-c":
                 configs.append(value)
         i += 1
-    # Where git runs is unknown: only git's own commands other than init and clone may go on.
     if lost and (i >= len(words) or words[i].value not in BUILTINS):
         raise lost
     if i >= len(words):
