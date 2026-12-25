@@ -88,7 +88,6 @@ OTHERS = [
     ("push to a feature branch", "git push origin feat"),
     ("push of the current feature branch with no refspec", "git push"),
     ("push of HEAD on a feature branch", "git push -u origin HEAD"),
-    # --repo takes "up" as its value, so feat:release is read as the remote and no refspec is left.
 ]
 
 # Pushes to a branch that may be the remote's default, which can't be checked. "fork" is a
