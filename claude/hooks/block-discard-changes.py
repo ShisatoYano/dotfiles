@@ -17,9 +17,11 @@ throw changes away and are blocked, as is `git worktree remove -f/--force`,
 which removes a worktree with uncommitted or untracked changes in it.
 
 `git checkout <commit>` passes when it names a commit in the hook's cwd, or in
-the directory the last `cd <dir>` before it leads to. Abbreviated and bundled
+the directory the last `cd <dir>` before it leads to. Short options are read
+inside a bundle for `clean` (-xdf) and checkout's -b/-B (-qb), but not for a
+bundled -f of `switch` (-qf) or `worktree remove` (-ff). Abbreviated long
 options and what git itself runs (submodule foreach, rebase -x, an alias) are
-not read.
+not read either.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). An unexpected error blocks when the command

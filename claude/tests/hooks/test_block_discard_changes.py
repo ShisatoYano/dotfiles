@@ -139,36 +139,21 @@ CD_BLOCKED = [
 
 
 class CheckoutAfterCdTest(unittest.TestCase):
-    """here/ is the hook's cwd, with tracked mine, removed (deleted) and lib/.
-    other/ has branches feat, mine, removed, lib and theirs, and tracked theirs
-    and only-theirs. deep is a tracked file in here/inner and a branch in
-    other/inner, which also has the branch topic."""
+    """here/ is the hook's cwd. other/ has the branch feat and the tracked file
+    only-theirs, and other/inner has the branch topic."""
 
     @classmethod
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
         base = cls.base = cls._tmp.name
-
-        def repo(name, branches=(), files=()):
-            path = make_repo(os.path.join(base, name), branches)
-            for file in files:
-                os.makedirs(os.path.dirname(os.path.join(path, file)), exist_ok=True)
-                with open(os.path.join(path, file), "w") as f:
-                    f.write("x\n")
-            if files:
-                git(path, "add", *files)
-                git(path, "commit", "-q", "-m", "files")
-            return path
-
-        cls.here = repo("here", files=("mine", "removed", "lib/a"))
-        os.remove(os.path.join(cls.here, "removed"))
-        other = repo("other", ("feat", "mine", "removed", "lib", "theirs"), ("theirs", "only-theirs"))
+        cls.here = make_repo(os.path.join(base, "here"))
+        other = make_repo(os.path.join(base, "other"), ("feat",))
+        with open(os.path.join(other, "only-theirs"), "w") as f:
+            f.write("x\n")
+        git(other, "add", "only-theirs")
+        git(other, "commit", "-q", "-m", "only-theirs")
         cls.commit = git(other, "rev-parse", "HEAD")
-        repo("here/inner", files=("deep",))
-        repo("other/inner", ("deep", "topic"))
-        broken = repo("broken", ("feat",))
-        with open(os.path.join(broken, ".git", "index"), "w") as f:
-            f.write("broken")
+        make_repo(os.path.join(other, "inner"), ("topic",))
 
     @classmethod
     def tearDownClass(cls):

@@ -46,10 +46,11 @@ inside a working tree, asked for or not. For deletions also: what find -exec
 or xargs fills in, unlink and other commands that delete, another worker's
 temporary directory in the session's scratchpad, and, when the input has no
 scratchpad_dir (claude -p), another session's scratchpad below its direct
-level. Known false blocks: a ">" comparison in [[ ]] reads as a redirection, so
-it stops outside a working tree; and, as directories are seen before the
-command runs, cp or mv to a directory directly in a scratchpad that the command
-makes (mkdir first, or cp -r to a new name) stops.
+level. Known false blocks: a ">" comparison in [[ ]] or (( )), as in
+for ((i=9;i>n;i--)), reads as a redirection, so it stops when the cwd is outside
+a working tree or directly in a scratchpad; and, as directories are seen before
+the command runs, cp or mv to a directory directly in a scratchpad that the
+command makes (mkdir first, or cp -r to a new name) stops.
 
 Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
 PreToolUse hook contract). An unexpected

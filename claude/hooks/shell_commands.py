@@ -337,8 +337,6 @@ def runnable_commands(src: str) -> list[list[str]]:
     return [[plain_name(argv[0])] + [w.value for w in argv[1:]] for argv in parse(src)[0]]
 
 
-# --- git and gh ---------------------------------------------------------------
-
 # git global options that consume the following token as their argument
 GIT_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
              "--super-prefix", "--config-env"}
