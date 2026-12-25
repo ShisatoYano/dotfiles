@@ -38,15 +38,16 @@ session's own scratchpad (when known), a folder merely named scratchpad is not
 taken for one.
 
 Known limits, which pass: a path bash expands (any other variable, a
-substitution; a glob or braces in a written path are taken as text when
-deleting), a relative path in a command that changes directory, mv's source
-(only where mv writes is judged), writes by other commands (sed -i, dd,
-python -c, a script), a heredoc no shell reads, and any write or deletion
-inside a working tree, asked for or not. For deletions also: what find -exec
-or xargs fills in, unlink and other commands that delete, another worker's
-temporary directory in the session's scratchpad, and, when the input has no
-scratchpad_dir (claude -p), another session's scratchpad below its direct
-level. Known false blocks: a ">" comparison in [[ ]] or (( )), as in
+substitution; braces in a written path are taken as text when deleting, and a
+glob is matched only to find scratchpad folders, so one naming what lies in
+them (<session>/*/*) passes), a relative path in a command that changes
+directory, mv's source (only where mv writes is judged), writes by other
+commands (sed -i, dd, python -c, a script), a heredoc no shell reads, and any
+write or deletion inside a working tree, asked for or not. For deletions also:
+what find -exec or xargs fills in, unlink and other commands that delete,
+another worker's temporary directory in the session's scratchpad, and, when the
+input has no scratchpad_dir (claude -p), another session's scratchpad below its
+direct level. Known false blocks: a ">" comparison in [[ ]] or (( )), as in
 for ((i=9;i>n;i--)), reads as a redirection, so it stops when the cwd is outside
 a working tree or directly in a scratchpad; and, as directories are seen before
 the command runs, cp or mv to a directory directly in a scratchpad that the
@@ -148,7 +149,8 @@ def resolved(path: str, writes: bool) -> str:
 
 
 def refused(real: str, pad: str | None, writes: bool) -> str | None:
-    """real if it may not be deleted, taking a glob in it as text."""
+    """real if it may not be deleted; a glob in it is matched only to find
+    scratchpad folders."""
     root = scratch_root()
     if real != root and not real.startswith(root + "/"):
         return None if in_working_tree(real) else real
