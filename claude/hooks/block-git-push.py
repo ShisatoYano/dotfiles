@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that gates `git push`: pushes that can
 damage shared history are hard-blocked. Any other push gets no verdict, except
-the two below that ask.
+those below that ask.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
@@ -11,8 +11,12 @@ deletion (--delete/:dst/--prune), --all/--branches/--mirror, and pushes whose
 destination can't be determined (no refspec while HEAD is detached, or after
 a `cd` in the same command, where the hook's cwd is no longer the repo).
 In repos listed in DEFAULT_BRANCH_ASK_REPOS, a default-branch push asks
-instead (force push etc. stay blocked). A push after a `cd` to a branch other
-than main/master asks, as it may be that repo's default branch.
+instead (force push etc. stay blocked). A push to a branch other than
+main/master asks when the remote's default branch can't be checked, as it may
+be that branch: after a `cd`, or when there is no refs/remotes/<remote>/HEAD
+(a URL or path given as the remote has none). Without a remote on the command
+line, <remote> is --repo's value, else the one git would push the current
+branch to, else origin.
 
 Root cause this guards against: `git push` is outward-facing (visible to
 others, triggers CI), and a push to the default branch or a force push can't
@@ -46,7 +50,8 @@ BLOCK_GUIDANCE = (
 
 ASK_GUIDANCE = (
     "git push にはユーザーの承認が必要です。 (matched: {reason})\n"
-    "cd を含むコマンドで聞かれた場合は、cd とつながず `git -C <path> push ...` で実行し直すと、宛先を確かめて判定します。"
+    "cd を含むコマンドで聞かれた場合は、cd とつながず `git -C <path> push ...` で実行し直すと、宛先を確かめて判定します。\n"
+    "リモートの既定ブランチが分からない場合は、宛先が既定ブランチでないことを確かめてから承認してください。"
 )
 
 UNPARSED_GUIDANCE = (
@@ -106,12 +111,10 @@ def git_out(cwd: str, *args: str) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
-def protected_branches(cwd: str, remote: str) -> set[str]:
-    branches = set(PROTECTED_BRANCHES)
+def default_branch(cwd: str, remote: str) -> str:
+    """What <remote>/HEAD points to, or "" when it can't be checked."""
     head = git_out(cwd, "symbolic-ref", "--short", "-q", f"refs/remotes/{remote}/HEAD")
-    if head.startswith(f"{remote}/"):
-        branches.add(head[len(remote) + 1 :])
-    return branches
+    return head[len(remote) + 1 :] if head.startswith(f"{remote}/") else ""
 
 
 def strip_heads(ref: str) -> str:
@@ -121,6 +124,7 @@ def strip_heads(ref: str) -> str:
 def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
     """Return ("block" | "ask" | "pass", reason) for the given `git push` args."""
     positional = []
+    repo_option = ""
     i = 0
     while i < len(args):
         a = args[i]
@@ -133,6 +137,8 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
                 return "block", f"force push ({a})"
             if name in BLOCKING_LONG_FLAGS:
                 return "block", a
+            if name == "--repo":
+                repo_option = a.partition("=")[2] if "=" in a else "".join(args[i + 1 : i + 2])
             i += 2 if "=" not in a and a in PUSH_OPTS_WITH_ARG else 1
             continue
         if a.startswith("-") and len(a) > 1:
@@ -145,7 +151,6 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
         positional.append(a)
         i += 1
 
-    remote = positional[0] if positional else "origin"
     refspecs = positional[1:]
 
     if any(r.startswith("+") for r in refspecs):
@@ -153,16 +158,20 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
     if any(r.startswith(":") for r in refspecs):
         return "block", "delete (:refspec)"
 
-    if cwd is None:
-        if not refspecs:
-            return "block", "destination unknown (cwd changed by cd in the same command)"
-        protected = set(PROTECTED_BRANCHES)
-    else:
-        protected = protected_branches(cwd, remote)
+    if cwd is None and not refspecs:
+        return "block", "destination unknown (cwd changed by cd in the same command)"
 
     current = git_out(cwd, "symbolic-ref", "--short", "-q", "HEAD") if cwd else ""
+    remote = positional[0] if positional else repo_option
+    if not remote and current:
+        remote = git_out(cwd, "for-each-ref", "--format=%(push:remotename)", f"refs/heads/{current}")
+    remote = remote or "origin"
+    default = default_branch(cwd, remote) if cwd else ""
+    protected = PROTECTED_BRANCHES | {default}
+    if cwd and not positional:
+        protected |= {default_branch(cwd, "origin")}
     if not refspecs:
-        if cwd is None or not current:
+        if not current:
             return "block", "destination unknown (detached HEAD)"
         upstream = git_out(
             cwd, "for-each-ref", "--format=%(upstream:lstrip=3)", f"refs/heads/{current}"
@@ -188,6 +197,8 @@ def push_verdict(args: list[str], cwd: str | None) -> tuple[str, str]:
         return "block", label
     if cwd is None:
         return "ask", f"push to {', '.join(sorted(dests))} after cd"
+    if not default:
+        return "ask", f"push to {', '.join(sorted(dests))}, default branch of {remote} unknown"
     return "pass", ""
 
 
