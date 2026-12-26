@@ -1,6 +1,6 @@
 """Tests for session-notes.py: what it tells Claude after compaction and on a
 fresh start, the note format and entry points it names on every start, and
-when it asks for a whole-settings audit.
+when it has Claude report that a whole-settings audit is due.
 
 Principles: 原則外, except the audit reminder: 原則3「追加の前に削除ができないかを検討する」
 
@@ -97,7 +97,7 @@ class SessionNotesTest(unittest.TestCase):
 
 
 class AuditReminderTest(unittest.TestCase):
-    ASK = "全体点検(全体が目的・原則・設計思想から外れていないか)をするかユーザーに聞いて"
+    NOTICE = "ユーザーに聞かず、最初の報告で全体点検(全体が目的・原則・設計思想から外れていないか)の時期だと1行知らせて"
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -142,8 +142,8 @@ class AuditReminderTest(unittest.TestCase):
         with open(self.record, "w") as f:
             f.write(text)
 
-    def test_asks_when_there_is_no_record(self):
-        # Without a record the growth cannot be measured, so the first audit is offered.
+    def test_tells_when_there_is_no_record(self):
+        # Without a record the growth cannot be measured, so the first audit is due.
         self.make_dotfiles(1)
         for text in (None, "", "\n"):
             with self.subTest(record=text):
@@ -151,29 +151,29 @@ class AuditReminderTest(unittest.TestCase):
                     self.write_record(text)
                 out = self.start()
                 self.assertIn("全体点検の記録が無いので", out)
-                self.assertIn(self.ASK, out)
+                self.assertIn(self.NOTICE, out)
                 self.assertIn(self.record, out)
 
     def test_counts_only_lines_added_under_claude(self):
         # 500 is the provisional threshold; lines outside claude/ are not settings, nor are deleted lines.
-        for added, deleted, asks in ((500, 0, False), (501, 0, True), (500, 500, False)):
+        for added, deleted, told in ((500, 0, False), (501, 0, True), (500, 500, False)):
             with self.subTest(added=added, deleted=deleted):
                 shutil.rmtree(os.path.join(self.home, "dotfiles"), ignore_errors=True)
                 self.write_record(self.make_dotfiles(added, deleted) + "\n")
                 out = self.start()
-                self.assertEqual(self.ASK in out, asks, out)
-                if asks:
+                self.assertEqual(self.NOTICE in out, told, out)
+                if told:
                     self.assertIn("`claude/`にテスト以外で501行足されたので", out)
 
     def test_does_not_count_lines_added_under_claude_tests(self):
         # Tests are not settings to audit: they must neither trigger the audit nor inflate the reported count.
-        for added, asks in ((0, False), (501, True)):
+        for added, told in ((0, False), (501, True)):
             with self.subTest(added=added):
                 shutil.rmtree(os.path.join(self.home, "dotfiles"), ignore_errors=True)
                 self.write_record(self.make_dotfiles(added, tests=1001))
                 out = self.start()
-                self.assertEqual(self.ASK in out, asks, out)
-                if asks:
+                self.assertEqual(self.NOTICE in out, told, out)
+                if told:
                     self.assertIn("`claude/`にテスト以外で501行足されたので", out)
 
     def test_silent_when_git_cannot_tell(self):
@@ -209,9 +209,9 @@ class AuditReminderTest(unittest.TestCase):
                 self.assertNotIn("全体点検", out)
                 self.assertIn("タスクを始めるときは`task-workflow`", out)
 
-    def test_only_new_starts_ask(self):
-        # After compaction the task is already under way; asking before it starts is too late.
+    def test_only_new_starts_tell(self):
+        # After compaction the task is already under way; there is no first report left to tell it in.
         self.make_dotfiles(1)
         for source in ("startup", "clear", "resume", "fork", "compact"):
             with self.subTest(source):
-                self.assertEqual(self.ASK in self.start(source), source != "compact")
+                self.assertEqual(self.NOTICE in self.start(source), source != "compact")

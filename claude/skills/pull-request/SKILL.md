@@ -1,11 +1,11 @@
 ---
 name: pull-request
-description: Use when your own change goes out as a PR ("PR出して", "PRにして"), to settle its split and evidence before the plan is agreed, create the draft, watch CI and ask before marking it ready, or when that PR gets review comments ("指摘に対応して"). Reviewing someone else's PR is `task-workflow`.
+description: Use when your own change goes out as a PR ("PR出して", "PRにして"), to settle its split and evidence before the plan is agreed, create the draft, watch CI and mark it ready, or when that PR gets review comments ("指摘に対応して"). Reviewing someone else's PR is `task-workflow`.
 ---
 
 # Pull Request
 
-自分の変更を PR で出す。分け方と載せる証拠を開始前の合意で決め、ドラフトで作り、CI を確かめ、オープンしてよいかをユーザーに確かめる。届いた指摘には、確かめて合意してから対応する。
+自分の変更を PR で出す。分け方と載せる証拠を開始前の合意で決め、ドラフトで作り、CI を確かめてオープンする。届いた指摘には、確かめて合意してから対応する。
 
 ## 合意の前に決めること
 
@@ -32,7 +32,7 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 
 1. `gh pr checks <番号> --watch`をバックグラウンドで実行して CI の結果を待つ。CI が無ければその旨を報告に書く
 2. CI が失敗したらログで原因を確かめ、この変更によるものなら`task-workflow`の「修正」に戻る
-3. CI が Green になり、やるべきことが一通り終わったら、`gh pr ready <番号>`を実行する(オープンした時点でレビュー依頼が届きうるため)
+3. CI が Green になり、やるべきことが一通り終わったら、原則4「人間をボトルネックにさせない」の自分の PR のオープンとマージの決まりに従って`gh pr ready <番号>`を実行する(オープンした時点でレビュー依頼が届きうるため)
 4. 出どころが`notion`なら、すべての PR の CI が Green になってから`notion-task-workflow`の「タスク完了」で完了にする
 
 ## 指摘への対応
@@ -52,5 +52,5 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 - PR の URL・タイトル・本文と、貼った画像のパスと見出し
 - 分けたなら PR の一覧(マージする順)と依存関係
 - CI の結果(無ければその旨)
-- オープンの確認の結果
+- オープンの承認の結果
 - 指摘に対応したなら、指摘ごとの分類・理由と返信
