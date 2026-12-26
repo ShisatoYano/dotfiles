@@ -1,4 +1,5 @@
-"""Tells a trial run in a temporary directory, for session-notes.py.
+"""Tells a trial run in a temporary directory, for session-notes.py and
+restore-context.py.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 

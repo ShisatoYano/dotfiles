@@ -95,6 +95,23 @@
         ]
       },
       {
+        "matcher": "compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/dotfiles/claude/hooks/restore-context.py note"
+          },
+          {
+            "type": "command",
+            "command": "python3 ~/dotfiles/claude/hooks/restore-context.py procedure-1"
+          },
+          {
+            "type": "command",
+            "command": "python3 ~/dotfiles/claude/hooks/restore-context.py procedure-2"
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",
@@ -271,5 +288,6 @@
   "feedbackDrafts": "off",
   "autoMemoryEnabled": false,
   "theme": "auto",
+  "autoCompactWindow": 200000,
   "remoteControlAtStartup": true
 }
