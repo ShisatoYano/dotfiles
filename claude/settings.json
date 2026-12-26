@@ -288,5 +288,6 @@
   "feedbackDrafts": "off",
   "autoMemoryEnabled": false,
   "theme": "auto",
+  "autoCompactWindow": 200000,
   "remoteControlAtStartup": true
 }
