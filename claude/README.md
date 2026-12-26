@@ -54,7 +54,8 @@ flowchart LR
 - Notion には区切りごとの進捗を書かない。書き込みのたびに承認が要り、作業が止まるため
 - 作業役に push・PR・gh をさせない決まりは、hook があっても `worker.md` に残す。hook はドラフト PR の作成と作業ブランチへの push を止めないため
 - エージェントの `tools` に Grep と Glob を書かない。今使っている Claude Code のビルドに無いため
-- gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため。意図した例外(証拠つきのドラフト PR の作成、Artifact の公開など)は、`ask-pr-evidence.py`・`block-pr-write-actions.py`・`ask-mcp-writes.py` の docstring にある
+- gh と MCP の操作は、読み取りの一覧に無ければ確認する。書き込みを並べる方式(`settings.json` の `permissions.ask` を含む)では、載せ忘れた操作と後から増えた操作が確認なしで通ったため。意図した例外(証拠つきのドラフト PR の作成、Artifact の公開など)は、`ask-pr-evidence.py`・`block-pr-write-actions.py`・`ask-mcp-writes.py` の docstring にある。ラベルと担当の付け外しだけの `gh pr edit`・`gh issue edit` と、ボードへの追加と欄の変更(`gh project item-add`・`item-edit`)も確認しない。外せば(戻せば)元になり、確認が何度も出て作業が止まったため。条件は `ask-irreversible-commands.py` の docstring にある
+- 図や比べたものの宣言が無い PR の作成と、ドラフトでない作成は、確認ではなく `ask-pr-evidence.py` が止めて差し戻す。本文かコマンドを直せば作業役だけで通せるので、ユーザーを待たせないため
 - ブランチの切り替えと worktree の作成には、確認の hook を付けない。git の操作で戻せるため
 - hook は珍しい形(変数で組んだコマンド名、展開で増える引数、省略形、知らないラッパー、パイプで渡すスクリプトなど)を読まない。読む方式では、止めや確認の多くが読み取りや本文中の言及から出て作業が止まったため
 - 作業フォルダが一時ディレクトリの呼び出しでは、作業メモを読み書きしない(`temp_dirs.py`)。試行が本物の記録置き場に書くと、後の試行と `session-pickup` がそのメモを読んで結果が汚れたため

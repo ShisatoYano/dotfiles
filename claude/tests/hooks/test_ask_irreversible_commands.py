@@ -113,6 +113,79 @@ BLOCKED = [
     ("rm -r of a target outside and a glob", f"rm -rf /home/user/x {SCRATCH}/s/*"),
 ]
 
+# Writes that pass because they can be undone: labels, assignees and project board fields. (why, command)
+UNDOABLE = [
+    ("add a label", "gh pr edit 1 --add-label bug"),
+    ("every label and assignee option", "gh issue edit 1 --add-label a --remove-label b --add-assignee u --remove-assignee v"),
+    ("= forms", "gh pr edit 1 --add-label=bug --add-assignee=octocat"),
+    ("--repo", "gh pr edit 1 --repo o/r --add-label bug"),
+    ("--repo=", "gh issue edit 1 --repo=o/r --add-label bug"),
+    ("-R before the group", "gh -R o/r issue edit 1 --add-assignee @me"),
+    ("-R attached", "gh pr edit 1 -Ro/r --remove-label bug"),
+    ("a quoted label with spaces", 'gh pr edit 1 --add-label "good first issue"'),
+    ("several issues, then a read", "gh issue edit 1 2 --add-label bug && gh issue view 1 --json labels"),
+    ("removing Copilot", "gh pr edit 1 --remove-assignee @copilot"),
+    ("a label named after Copilot", "gh pr edit 1 --add-label copilot"),
+    ("removing a coding agent", "gh issue edit 1 --remove-assignee claude"),
+    ("a person whose login starts like an agent", "gh issue edit 1 --add-assignee claudette"),
+    ("add to a board", "gh project item-add 1 --owner o --url https://github.com/o/r/issues/1 --format json --jq .id"),
+    ("set a board field", "gh project item-edit --id I --project-id P --field-id F --single-select-option-id O"),
+    ("set a board field by name", "gh project item-edit 1 --owner o --url u --field Status --value Title"),
+    ("set a board field with ids from variables",
+     'gh project item-edit --id "$id" --project-id $P --field-id $1 --single-select-option-id=$step >/dev/null'),
+    ("clear a board field", "gh project item-edit --id I --project-id P --field-id F --clear"),
+]
+
+# Edits that keep asking. (why, command)
+EDITS_ASKED = [
+    ("a reviewer", "gh pr edit 1 --add-reviewer octocat"),
+    ("removing a reviewer", "gh pr edit 1 --remove-reviewer octocat"),
+    ("a label and a body", "gh pr edit 1 --add-label bug --body x"),
+    ("-b attached", "gh pr edit 1 --add-label bug -bx"),
+    ("--body=", "gh issue edit 1 --add-label bug --body=x"),
+    ("--body-file", "gh pr edit 1 --add-label bug --body-file b.md"),
+    ("-F", "gh pr edit 1 --add-label bug -F b.md"),
+    ("a title", "gh issue edit 1 --add-label bug --title x"),
+    ("-t", "gh pr edit 1 --add-label bug -t x"),
+    ("a base", "gh pr edit 1 --add-label bug --base main"),
+    ("a milestone", "gh pr edit 1 --add-label bug --milestone v1"),
+    ("projects", "gh issue edit 1 --add-label bug --add-project p"),
+    ("an attachment", "gh pr edit 1 --add-label bug --attach a.png"),
+    ("an unknown option", "gh pr edit 1 --add-label bug --new-thing"),
+    ("options after --", "gh pr edit 1 --add-label bug -- --body"),
+    ("no option", "gh pr edit 1"),
+    ("only --repo", "gh issue edit 1 --repo o/r"),
+    ("assigning Copilot", "gh pr edit 1 --add-assignee @copilot"),
+    ("Copilot among others", "gh issue edit 1 --add-assignee octocat,@Copilot"),
+    ("Copilot with =", "gh issue edit 1 --add-assignee=@copilot"),
+    ("Copilot by its login", "gh issue edit 1 --add-assignee copilot-swe-agent"),
+    ("assigning Claude", "gh issue edit 1 --add-assignee claude"),
+    ("assigning Claude with @ and capitals", "gh pr edit 1 --add-assignee=@Claude"),
+    ("Claude's agent among others", 'gh issue edit 1 --add-assignee "octocat, anthropic-code-agent"'),
+    ("assigning the OpenAI agent", "gh issue edit 1 --add-assignee openai-code-agent"),
+    ("assigning Codex", "gh issue edit 1 --add-assignee codex"),
+    ("an agent as a bot login", "gh issue edit 1 --add-assignee app/anthropic-code-agent"),
+    ("an assignee from a substitution", "gh pr edit 1 --add-assignee $(cat who)"),
+    ("a label from a variable", 'gh pr edit 1 --add-label "$L"'),
+    ("a target from a variable", "gh pr edit $N --add-label bug"),
+    ("options from a variable", 'gh pr edit 1 --add-label bug "${extra[@]}"'),
+    ("options from braces", "gh pr edit 1 --add-label bug --{body,x}"),
+    ("another write in the command", "gh pr edit 1 --add-label bug && gh issue comment 1 --body x"),
+    ("another edit that changes the body", "gh pr edit 1 --add-label bug; gh pr edit 2 --body x"),
+    ("a draft item's body", "gh project item-edit --id I --body x"),
+    ("a draft item's title with =", "gh project item-edit --id I --title=x"),
+    ("the title as a field", "gh project item-edit 1 --owner o --url u --field Title --value x"),
+    ("the title as a field, any case, with =", "gh project item-edit 1 --url u --field=TITLE --value x"),
+    ("the body as a field", 'gh project item-edit 1 --url u --field "body" --value x'),
+    ("a field name from a variable", 'gh project item-edit 1 --url u --field "$F" --value x'),
+    ("a field name from a variable with =", 'gh project item-edit 1 --url u --field="$F" --value x'),
+    ("item-edit options from a variable", "gh project item-edit --id I $extra"),
+    ("item-edit options from a variable after a flag without a value", "gh project item-edit --id I --clear $extra"),
+    ("another project write", "gh project item-delete 1 --id I"),
+    ("a project item created", "gh project item-create 1 --title x"),
+    ("a label itself edited", "gh label edit bug --name b"),
+]
+
 # Reads, and the writes left to the other hooks. (why, command)
 PASSED = [
     ("pr view", "gh pr view 1"),
@@ -264,6 +337,16 @@ class AskIrreversibleCommandsTest(unittest.TestCase):
         for why, command in PASSED:
             with self.subTest(why, command=command):
                 self.assertEqual(self.verdict(command), "pass")
+
+    def test_undoable_writes_pass(self):
+        for why, command in UNDOABLE:
+            with self.subTest(why, command=command):
+                self.assertEqual(self.verdict(command), "pass")
+
+    def test_other_edits_and_project_writes_ask(self):
+        for why, command in EDITS_ASKED:
+            with self.subTest(why, command=command):
+                self.assertEqual(self.verdict(command), "ask")
 
     def test_relative_rm_is_read_from_the_cwd(self):
         self.assertEqual(self.verdict("rm -r x", f"{SCRATCH}/s/w"), "pass")

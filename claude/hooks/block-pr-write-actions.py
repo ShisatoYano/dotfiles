@@ -25,8 +25,9 @@ Every other write through gh api to a pull request or issue (API merge,
 dismiss, edit, close, ...) and every GraphQL mutation (resolve thread, ...)
 is blocked and stays with the user; this hook makes that boundary a hard
 system-level guarantee instead of relying solely on Skill prose. The other gh
-writes are not judged here: ask-irreversible-commands.py asks before every gh
-command that is not a read, and ask-pr-evidence.py judges gh pr create.
+writes are not judged here: ask-irreversible-commands.py asks before the gh
+commands that are not reads, except the writes it lists as undoable, and
+ask-pr-evidence.py judges gh pr create.
 ask-irreversible-commands.py leaves the allowed POSTs (shell_commands.is_pr_post)
 to this hook, so the only prompt for one is the ask that shows what it sends.
 
