@@ -20,6 +20,19 @@ of GH_READ_ACTIONS, repo clone and gist clone; search, status, version, help
 and completion; gh alone or a group without an action (help). gh api passes
 for a GET and for a graphql query written out (shell_commands.gh_api).
 
+Writes that pass, because removing what they added (or putting back what they
+removed or changed) takes them back:
+- gh pr edit and gh issue edit whose options are --add-label, --remove-label,
+  --add-assignee, --remove-assignee (at least one of them) and -R/--repo. Any
+  other option (reviewers, body, title, base, milestone, projects, attach, an
+  unknown one), a word bash builds from an expansion, glob or braces (it could
+  be another option), and adding an assignee whose name contains "copilot"
+  (Copilot starts working) still ask.
+- gh project item-add.
+- gh project item-edit without --title or --body (a draft item's text). A
+  word built from an expansion asks unless it is the value of an option such
+  as --id; splitting of an unquoted value is not followed.
+
 Left to the other hooks, so their verdicts stand: gh pr create/new
 (ask-pr-evidence.py) and gh pr ready/merge/review/comment
 (block-pr-write-actions.py), and the gh api POSTs that submit a review, reply to
@@ -91,9 +104,51 @@ GH_READ_ACTIONS = {
 # clone reads only where it copies to this machine; gh label clone writes labels.
 GH_GROUP_READ_ACTIONS = {"repo": {"clone"}, "gist": {"clone"}}
 GH_READ_TOP = {"search", "status", "version", "help", "completion"}
+# gh pr edit / gh issue edit pass with only these (and -R/--repo).
+EDIT_UNDOABLE = {"--add-label", "--remove-label", "--add-assignee", "--remove-assignee"}
+# gh project item-edit's options whose value may come from an expansion.
+ITEM_EDIT_VALUE = {
+    "--id", "--project-id", "--field-id", "--field", "--value", "--single-select-option-id",
+    "--iteration-id", "--number", "--date", "--text", "--owner", "--url", "--format",
+    "--jq", "-q", "--template", "-t",
+}
 # Judged by ask-pr-evidence.py (create/new) and block-pr-write-actions.py (the rest).
 PR_LEFT_TO_OTHERS = {"create", "new", "ready", "merge", "review", "comment"}
 PASS, ASK, BLOCK = 0, 1, 2
+
+
+def only_labels_or_assignees(words: list) -> bool:
+    """Whether gh pr/issue edit's words, without the group and action, only change labels or assignees."""
+    changes, rest = False, iter(words)
+    for word in rest:
+        if word.unsafe:
+            return False
+        flag, eq, value = word.value.partition("=")
+        if flag in EDIT_UNDOABLE or flag in ("-R", "--repo"):
+            if not eq:
+                word = next(rest, None)
+                if word is None or word.unsafe:
+                    return False
+                value = word.value
+            if flag == "--add-assignee" and "copilot" in value.lower():
+                return False
+            changes = changes or flag in EDIT_UNDOABLE
+        elif flag.startswith("-") and not flag.startswith("-R"):  # -Ro/r is --repo
+            return False
+    return changes
+
+
+def only_board_fields(words: list) -> bool:
+    """Whether gh project item-edit's words leave a draft item's title and body alone."""
+    before = ""
+    for word in words:
+        flag, eq, _ = word.value.partition("=")
+        if flag in ("--title", "--body"):
+            return False
+        if word.unsafe and not (before in ITEM_EDIT_VALUE or eq and flag in ITEM_EDIT_VALUE):
+            return False
+        before = word.value
+    return True
 
 
 def judge_gh(argv: list) -> tuple[int, str]:
@@ -119,6 +174,11 @@ def judge_gh(argv: list) -> tuple[int, str]:
     if group == "pr" and action in PR_LEFT_TO_OTHERS:
         return PASS, ""
     if action in GH_READ_ACTIONS or action in GH_GROUP_READ_ACTIONS.get(group, ()):
+        return PASS, ""
+    words = [word for i, word in enumerate(args) if i not in at[:2]]
+    if group in ("pr", "issue") and action == "edit" and only_labels_or_assignees(words):
+        return PASS, ""
+    if group == "project" and (action == "item-add" or action == "item-edit" and only_board_fields(words)):
         return PASS, ""
     return ASK, f"gh {group} {action}"
 
