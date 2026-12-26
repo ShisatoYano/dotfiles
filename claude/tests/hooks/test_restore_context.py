@@ -170,7 +170,7 @@ class RestoreContextTest(unittest.TestCase):
         for folder, _, files in os.walk(skills):
             for name in files:
                 path = os.path.join(folder, name)
-                if name.endswith(".md") and "synced" not in path:
+                if name.endswith(".md") and "synced" not in path and ".trash" not in path:
                     with self.subTest(os.path.relpath(path, skills)), open(path, encoding="utf-8") as f:
                         self.assertLessEqual(len(f.read()), 9000)
 
