@@ -32,7 +32,7 @@ description: Use when your own change goes out as a PR ("PR出して", "PRにし
 
 1. `gh pr checks <番号> --watch`をバックグラウンドで実行して CI の結果を待つ。CI が無ければその旨を報告に書く
 2. CI が失敗したらログで原因を確かめ、この変更によるものなら`task-workflow`の「修正」に戻る
-3. CI が Green になり、やるべきことが一通り終わったら、PR の URL・CI・レビューの判定を1回示し、返事を待たずに`gh pr ready <番号>`を実行する。会話では聞かず、hook が出す確認画面をユーザーの承認にする(オープンした時点でレビュー依頼が届きうるため、承認は要る)。`gh pr merge`を実行するときも同じ
+3. CI が Green になり、やるべきことが一通り終わったら、原則4「人間をボトルネックにさせない」の自分の PR のオープンとマージの決まりに従って`gh pr ready <番号>`を実行する(オープンした時点でレビュー依頼が届きうるため)
 4. 出どころが`notion`なら、すべての PR の CI が Green になってから`notion-task-workflow`の「タスク完了」で完了にする
 
 ## 指摘への対応
