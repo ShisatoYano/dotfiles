@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook (matcher: Bash) that asks the user before Bash commands
-that can't be taken back: every gh command that is not a read, a recursive
+that can't be taken back: every gh command that is not a read (except the
+label, assignee and project board writes listed below), a recursive
 rm, find -delete, truncate or shred outside the scratchpad, `git branch -D`
 and `git tag -d`. `gh repo delete` and a recursive rm whose targets can't be
 read are blocked.
@@ -12,8 +13,8 @@ one (gh pr merge/review/comment, git push, ...), so every write nobody had
 listed went through without a prompt: gh issue close, gh repo delete,
 gh api -X DELETE, gh secret set, rm -rf, git branch -D. CLAUDE.md's
 「人間をボトルネックにさせない」 asks the user before such operations, so for gh
-the list is turned around: only reads pass, and anything else asks, a gh
-subcommand added later included.
+the list is turned around: reads and the few writes listed below pass, and
+anything else asks, a gh subcommand added later included.
 
 gh passes when it reads: a known group (pr, issue, run, repo, ...) with one
 of GH_READ_ACTIONS, repo clone and gist clone; search, status, version, help
@@ -26,12 +27,15 @@ removed or changed) takes them back:
   --add-assignee, --remove-assignee (at least one of them) and -R/--repo. Any
   other option (reviewers, body, title, base, milestone, projects, attach, an
   unknown one), a word bash builds from an expansion, glob or braces (it could
-  be another option), and adding an assignee whose name contains "copilot"
-  (Copilot starts working) still ask.
+  be another option), and adding a coding agent as an assignee (a name
+  containing "copilot", claude, codex, anthropic-code-agent,
+  openai-code-agent: it starts working) still ask.
 - gh project item-add.
-- gh project item-edit without --title or --body (a draft item's text). A
-  word built from an expansion asks unless it is the value of an option such
-  as --id; splitting of an unquoted value is not followed.
+- gh project item-edit without --title or --body (a draft item's text) and
+  without --field naming the title or body, in any case. A word built from an
+  expansion asks unless it is the value of an option such as --id (not
+  --field, which it could point at the title); splitting of an unquoted value
+  is not followed.
 
 Left to the other hooks, so their verdicts stand: gh pr create/new
 (ask-pr-evidence.py) and gh pr ready/merge/review/comment
@@ -104,17 +108,23 @@ GH_READ_ACTIONS = {
 # clone reads only where it copies to this machine; gh label clone writes labels.
 GH_GROUP_READ_ACTIONS = {"repo": {"clone"}, "gist": {"clone"}}
 GH_READ_TOP = {"search", "status", "version", "help", "completion"}
-# gh pr edit / gh issue edit pass with only these (and -R/--repo).
 EDIT_UNDOABLE = {"--add-label", "--remove-label", "--add-assignee", "--remove-assignee"}
+# Coding agents' logins; "copilot" is matched as a part of the name instead.
+CODING_AGENTS = {"claude", "codex", "anthropic-code-agent", "openai-code-agent"}
 # gh project item-edit's options whose value may come from an expansion.
 ITEM_EDIT_VALUE = {
-    "--id", "--project-id", "--field-id", "--field", "--value", "--single-select-option-id",
+    "--id", "--project-id", "--field-id", "--value", "--single-select-option-id",
     "--iteration-id", "--number", "--date", "--text", "--owner", "--url", "--format",
     "--jq", "-q", "--template", "-t",
 }
 # Judged by ask-pr-evidence.py (create/new) and block-pr-write-actions.py (the rest).
 PR_LEFT_TO_OTHERS = {"create", "new", "ready", "merge", "review", "comment"}
 PASS, ASK, BLOCK = 0, 1, 2
+
+
+def is_coding_agent(login: str) -> bool:
+    name = login.strip().lower().removeprefix("app/").removeprefix("@").removesuffix("[bot]")
+    return "copilot" in name or name in CODING_AGENTS
 
 
 def only_labels_or_assignees(words: list) -> bool:
@@ -130,7 +140,7 @@ def only_labels_or_assignees(words: list) -> bool:
                 if word is None or word.unsafe:
                     return False
                 value = word.value
-            if flag == "--add-assignee" and "copilot" in value.lower():
+            if flag == "--add-assignee" and any(map(is_coding_agent, value.split(","))):
                 return False
             changes = changes or flag in EDIT_UNDOABLE
         elif flag.startswith("-") and not flag.startswith("-R"):  # -Ro/r is --repo
@@ -142,8 +152,11 @@ def only_board_fields(words: list) -> bool:
     """Whether gh project item-edit's words leave a draft item's title and body alone."""
     before = ""
     for word in words:
-        flag, eq, _ = word.value.partition("=")
+        flag, eq, value = word.value.partition("=")
         if flag in ("--title", "--body"):
+            return False
+        field = value if flag == "--field" else word.value if before == "--field" else ""
+        if field.strip().lower() in ("title", "body"):
             return False
         if word.unsafe and not (before in ITEM_EDIT_VALUE or eq and flag in ITEM_EDIT_VALUE):
             return False
