@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart hook (every source) that tells Claude where this session's
-work note lives, and points back to it after compaction.
+work note lives. After compaction and resume, restore-context.py prints the
+note itself.
 
 Principles: 原則外, except the audit reminder: 原則3「追加の前に削除ができないかを検討する」
 
@@ -27,8 +28,9 @@ context.
   since the commit in AUDIT_RECORD, or when that record is missing; silent if
   git cannot tell.
 
-Does nothing for a trial in a temporary directory (temp_dirs.py): no output,
-and no note or reminder file is pruned or removed.
+Does nothing for a trial in a temporary directory (temp_dirs.py), nor inside a
+subagent (its input has agent_id, and the session_id is the parent's): no
+output, and no note or reminder file is pruned or removed.
 
 Any unexpected error fails open (exit 0).
 """
@@ -123,7 +125,7 @@ def main() -> int:
     try:
         data = json.load(sys.stdin)
         session_id = data.get("session_id")
-        if not session_id or temp_dirs.is_temp_trial(data.get("cwd"), NOTES_DIR):
+        if not session_id or "agent_id" in data or temp_dirs.is_temp_trial(data.get("cwd"), NOTES_DIR):
             return 0
         source = data.get("source", "")
         cwd = os.path.abspath(data.get("cwd") or os.getcwd())
@@ -141,12 +143,6 @@ def main() -> int:
                     os.remove(os.path.join(WARN_DIR, name))
                 except OSError:
                     pass
-            if os.path.isfile(note):
-                updated = time.strftime("%H:%M", time.localtime(os.path.getmtime(note)))
-                lines.append(
-                    f"圧縮前に更新した作業メモがあります(最終更新 {updated})。"
-                    "Readして、記録されている状態から作業を続けてください。"
-                )
 
         if source != "compact":
             recent = recent_notes_for(cwd, note, now)

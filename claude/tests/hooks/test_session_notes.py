@@ -45,8 +45,19 @@ class SessionNotesTest(unittest.TestCase):
         r = run_hook_process(HOOK, {"session_id": "s1", "source": "compact", "cwd": "/work/a"}, self.home)
 
         self.assertIn(note, r.stdout)
-        self.assertIn("Read", r.stdout)
         self.assertEqual(os.listdir(self.warn), [])
+
+    def test_a_subagent_compaction_says_nothing_and_keeps_the_reminder(self):
+        # A subagent's hook gets the parent's session_id: a reviewer must not be pointed at the parent's note,
+        # nor may its compaction re-arm the parent's reminder.
+        self.write_note("s1", "/work/a")
+        open(os.path.join(self.warn, "s1.notified"), "w").close()
+        payload = {"session_id": "s1", "source": "compact", "cwd": "/work/a", "agent_id": "a1", "agent_type": "reviewer"}
+
+        r = run_hook_process(HOOK, payload, self.home)
+
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(os.listdir(self.warn), ["s1.notified"])
 
     def test_startup_lists_only_notes_for_the_same_cwd(self):
         # A note from another directory belongs to another task; offering it invites a wrong pickup.

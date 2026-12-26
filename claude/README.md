@@ -26,6 +26,7 @@ Claude Code の設定一式。どこに何を置くかを「置き場所」の�
 ```mermaid
 flowchart LR
   pickup["session-pickup"] -->|"途中の工程から"| tw["task-workflow"]
+  tw -->|"作業メモの手順の行の書式"| pickup
   tw -->|"確認の範囲、実機テストフロー"| test["verification"]
   tw -->|"出どころ、進捗の記録・完了"| notion["notion-task-workflow"]
   tw -->|"方針を立てる前"| design["design"]

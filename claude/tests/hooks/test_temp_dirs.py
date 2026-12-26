@@ -1,4 +1,5 @@
-"""Tests for temp_dirs.py and the hook that uses it (session-notes.py): a call
+"""Tests for temp_dirs.py and the hooks that use it (session-notes.py,
+restore-context.py): a call
 from a temporary directory leaves records kept outside one alone, and any other call works as before.
 
 The records must really be outside /tmp for this, so HOME is a throwaway
@@ -9,8 +10,10 @@ Principles: 原則5「失敗はルールではなく仕組みで防ぐ」
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
+import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -23,6 +26,7 @@ sys.path.insert(0, HOOKS_DIR)
 import temp_dirs  # noqa: E402
 
 NOTES_HOOK = hook_path("session-notes.py", "SESSION_NOTES_HOOK_UNDER_TEST")
+RESTORE_HOOK = hook_path("restore-context.py", "RESTORE_CONTEXT_HOOK_UNDER_TEST")
 CHECKOUT = os.path.normpath(os.path.join(HOOKS_DIR, os.pardir, os.pardir))
 
 
@@ -98,6 +102,18 @@ class HooksFromTempDirTest(unittest.TestCase):
     def test_session_notes_does_not_even_make_its_directory(self):
         run_hook_process(NOTES_HOOK, {"session_id": "s1", "source": "startup", "cwd": self.trial}, self.home)
         self.assertEqual(os.listdir(self.home), [])
+
+    def test_restore_context_says_nothing_of_a_real_note(self):
+        notes = os.path.join(self.state, "session-notes")
+        os.makedirs(notes)
+        with open(os.path.join(notes, "s1.md"), "w") as f:
+            f.write("secret\n")
+        for source in ("resume", "compact"):
+            with self.subTest(source):
+                payload = {"session_id": "s1", "source": source, "cwd": self.trial}
+                r = subprocess.run([sys.executable, RESTORE_HOOK, "note"], input=json.dumps(payload), capture_output=True,
+                                   text=True, timeout=30, env=dict(os.environ, HOME=self.home))
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
     def test_session_notes_works_as_before_elsewhere(self):
         # A missing cwd is judged as before too, though the hook's own directory is then used.

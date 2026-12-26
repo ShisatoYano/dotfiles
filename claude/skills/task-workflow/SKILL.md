@@ -5,7 +5,7 @@ description: Use when starting any task (a Notion task, a GitHub issue or an ad-
 
 # Task Workflow
 
-タスクの入口。カテゴリを決めて`tasks/<カテゴリ>.md`へ振り分け、開始前の合意・作業・後片付け・レビュー・修正・ユーザーの判断の順に進める。作業は`worker`エージェント、判定は`reviewer`エージェントが行い、メインのセッションは合意と仕分けとユーザーとのやりとりを受け持つ。
+タスクの入口。カテゴリを決めて`tasks/<カテゴリ>.md`へ振り分け、開始前の合意・作業・後片付け・レビュー・修正・ユーザーの判断の順に進める。作業は`worker`エージェント、判定は`reviewer`エージェントが行い、メインのセッションは合意と仕分けとユーザーとのやりとりを受け持つ。段に入るたびに、作業メモの`手順:`の行を、その段で使うファイル(この SKILL.md とカテゴリのファイル、または段で使う他のスキルのファイル)の2つまでに書き換える(書式は`session-pickup`の`references/progress-record-format.md`)。
 
 ## 開始前の合意
 
