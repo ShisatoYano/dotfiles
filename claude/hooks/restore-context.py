@@ -5,17 +5,23 @@ the note names for the current step.
 
 Principles: 原則5「失敗はルールではなく仕組みで防ぐ」, 原則4「人間をボトルネックにさせない」
 
-Asking Claude to Read them left the note unread after many compactions, and
-files read with Read (tasks/, references/) are not re-attached at all, so the
-text itself is printed. Claude Code cuts one hook's output at 10,000
-characters, so settings.json runs this once per part, chosen by the argument:
+The text itself is printed: a request to Read it is often skipped, and files
+read with Read (tasks/, references/) are not re-attached. Claude Code cuts one
+hook's output at 10,000 characters, so settings.json runs this once per part,
+chosen by the argument:
 
 - note: the work note, whole up to NOTE_LIMIT characters. A longer one is shown
-  as its first lines and last lines, with a request to condense it.
+  as its first lines and last lines, with a request to condense it. A line that
+  alone is too long for its end is cut to fill that end.
 - procedure-1, procedure-2: the first and second file named by a
   `手順: <absolute or ~/ path>` line of the note. Only Markdown under the skill
   directories is printed, since the note is free text. A SKILL.md is left out
-  after compaction, where Claude Code re-attaches invoked skills itself.
+  after compaction, where Claude Code re-attaches invoked skills itself, unless
+  the session was ever resumed: the new process does not re-attach a skill
+  invoked before it.
+
+A resume leaves <session_id>.resumed beside the note (same id after --resume);
+session-notes.py prunes it like any old file there.
 
 Says nothing inside a subagent (its input has agent_id): the session_id is the
 parent's, and a reviewer must not get the parent's note. Nor in a temporary
@@ -51,17 +57,24 @@ def lines_within(lines: list[str], limit: int) -> list[str]:
     return taken
 
 
+def fill(lines: list[str], limit: int, from_end: bool) -> tuple[list[str], bool]:
+    """(lines shown, whether one was cut) for one end of a note, lines ordered from that end inwards.
+    The next line is cut to fill the room left only when it alone is over limit."""
+    taken = lines_within(lines, limit)
+    room = limit - sum(map(len, taken))
+    following = lines[len(taken)] if len(taken) < len(lines) else ""
+    if len(following) <= limit or not room:
+        return taken, False
+    return taken + [following[-room:] if from_end else following[:room]], True
+
+
 def shorten(text: str) -> tuple[str, str, int, bool]:
-    """(first lines, last lines, number of lines left out, whether a line was cut) of a text over NOTE_LIMIT.
-    A line is cut only when it alone is too long for its end."""
+    """(first lines, last lines, number of lines left out, whether a line was cut) of a text over NOTE_LIMIT."""
     lines = text.splitlines(keepends=True)
-    head = lines_within(lines, NOTE_HEAD)
-    tail = lines_within(lines[::-1], NOTE_TAIL)[::-1]
-    cut = not head or not tail
-    head = head or [lines[0][:NOTE_HEAD]]
-    tail = tail or [lines[-1][-NOTE_TAIL:]]
+    head, head_cut = fill(lines, NOTE_HEAD, False)
+    tail, tail_cut = fill(lines[::-1], NOTE_TAIL, True)
     omitted = max(0, len(lines) - len(head) - len(tail))
-    return "".join(head), "".join(tail), omitted, cut
+    return "".join(head), "".join(tail[::-1]), omitted, head_cut or tail_cut
 
 
 def note_message(path: str, text: str, updated: float) -> str:
@@ -71,7 +84,7 @@ def note_message(path: str, text: str, updated: float) -> str:
         lines += ["----- 作業メモ ここから -----", text.rstrip("\n")]
     else:
         head, tail, omitted, cut = shorten(text)
-        left_out = f"{omitted}行と長い行の一部" if cut else f"{omitted}行"
+        left_out = "と".join([f"{omitted}行"] * bool(omitted) + ["長い行の一部"] * cut)
         lines += [
             f"{len(text):,}字あり{NOTE_LIMIT:,}字を超えるので、先頭と末尾だけを出します。全文: {path}",
             "全文を Read して、今の状態だけに短くまとめ直してください。",
@@ -84,7 +97,7 @@ def note_message(path: str, text: str, updated: float) -> str:
     return "\n".join(lines)
 
 
-def procedure_files(note: str, source: str) -> list[str]:
+def procedure_files(note: str, skip_skill: bool) -> list[str]:
     """The files the note's 手順 lines name that may be printed, in the order written."""
     roots = [os.path.realpath(d) for d in SKILL_DIRS]
     found = []
@@ -99,7 +112,7 @@ def procedure_files(note: str, source: str) -> list[str]:
             path.endswith(".md")
             and any(os.path.commonpath([path, root]) == root for root in roots)
             and os.path.isfile(path)
-            and not (source == "compact" and os.path.basename(path) == "SKILL.md")
+            and not (skip_skill and os.path.basename(path) == "SKILL.md")
             and path not in found
         ):
             found.append(path)
@@ -131,6 +144,11 @@ def main() -> int:
             or temp_dirs.is_temp_trial(data.get("cwd"), NOTES_DIR)
         ):
             return 0
+        resumed = os.path.join(NOTES_DIR, f"{session_id}.resumed")
+        if source == "resume":
+            os.makedirs(NOTES_DIR, exist_ok=True)
+            with open(resumed, "w"):
+                pass
         path = os.path.join(NOTES_DIR, f"{session_id}.md")
         if not os.path.isfile(path):
             return 0
@@ -140,7 +158,7 @@ def main() -> int:
             print(note_message(path, note, os.path.getmtime(path)))
         else:
             index = {"procedure-1": 0, "procedure-2": 1}[part]
-            files = procedure_files(note, source)
+            files = procedure_files(note, source == "compact" and not os.path.exists(resumed))
             if index < len(files):
                 print(procedure_message(files[index]))
     except Exception:

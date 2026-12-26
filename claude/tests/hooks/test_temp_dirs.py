@@ -1,6 +1,6 @@
 """Tests for temp_dirs.py and the hooks that use it (session-notes.py,
-restore-context.py): a call
-from a temporary directory leaves records kept outside one alone, and any other call works as before.
+restore-context.py): a call from a temporary directory leaves records kept outside one alone,
+and any other call works as before.
 
 The records must really be outside /tmp for this, so HOME is a throwaway
 directory in this checkout; the real ~/.local/state is never touched.
@@ -114,6 +114,7 @@ class HooksFromTempDirTest(unittest.TestCase):
                 r = subprocess.run([sys.executable, RESTORE_HOOK, "note"], input=json.dumps(payload), capture_output=True,
                                    text=True, timeout=30, env=dict(os.environ, HOME=self.home))
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+                self.assertEqual(os.listdir(notes), ["s1.md"])
 
     def test_session_notes_works_as_before_elsewhere(self):
         # A missing cwd is judged as before too, though the hook's own directory is then used.

@@ -72,7 +72,6 @@ class RestoreContextTest(unittest.TestCase):
                 self.assertNotIn("まとめ直して", out)
 
     def test_a_long_note_keeps_its_first_and_last_lines(self):
-        # 16,126 characters is the longest real note measured.
         lines = [f"{i:04d} " + "あ" * 94 for i in range(161)]
         text = "".join(line + "\n" for line in lines) + "x" * 25 + "\n"
         self.assertEqual(len(text), 16126)
@@ -94,13 +93,25 @@ class RestoreContextTest(unittest.TestCase):
             ("one line", "a" * 3000 + "b" * 6000, "a" * 1000, "b" * 4000),
             ("long first", "a" * 2000 + "\n" + "b\n" * 3000, "a" * 1000, "b\n" * 1999 + "b"),
             ("long last", "a\n" * 1000 + "b" * 9000, "a\n" * 499 + "a", "b" * 4000),
-            ("long middle", "top\n" + "m" * 9000 + "\nend\n", "top", "end"),
+            ("long middle", "top\n" + "m" * 9000 + "\nend\n", "top\n" + "m" * 996, "m" * 3995 + "\nend"),
+            ("long before short end", "a\n" * 100 + "m" * 9000 + "\n" + "z\n" * 100,
+             "a\n" * 100 + "m" * 800, "m" * 3799 + "\n" + "z\n" * 99 + "z"),
         ):
             with self.subTest(name):
                 self.write_note(text)
                 got_head, rest = self.shown_note().split("\n……(ここで", 1)
                 self.assertEqual(got_head, head)
                 self.assertEqual(rest.split("を省略)……\n", 1)[1], tail)
+
+    def test_the_omission_counts_only_what_was_left_out(self):
+        for name, text, left_out in (
+            ("two lines", "a" * 3000 + "\n" + "b" * 6000, "長い行の一部"),
+            ("lines and a part", "a\n" * 1000 + "b" * 9000, "500行と長い行の一部"),
+            ("lines only", "a\n" * 3000, "500行"),
+        ):
+            with self.subTest(name):
+                self.write_note(text)
+                self.assertIn(f"……(ここで{left_out}を省略)……", self.run_part("note"))
 
     def test_resume_prints_the_skill_and_category_files(self):
         self.write_note("cwd: /work/a\ntask: t\n手順: ~/.claude/skills/task-workflow/SKILL.md\n"
@@ -116,6 +127,19 @@ class RestoreContextTest(unittest.TestCase):
         self.assertIn("REFERENCE BODY", second)
         self.assertNotIn("SKILL BODY", first + second)
 
+    def test_compact_prints_skill_md_once_the_session_was_resumed(self):
+        # The process started by a resume does not re-attach a skill invoked before it.
+        self.write_note(f"手順: {self.skill}\n")
+        self.run_part("note", "resume", session_id="other")
+        self.assertEqual(self.run_part("procedure-1"), "")
+        self.run_part("note", "resume")
+        self.assertIn("SKILL BODY", self.run_part("procedure-1"))
+
+    def test_a_resume_before_the_first_note_counts_too(self):
+        self.run_part("note", "resume")
+        self.write_note(f"手順: {self.skill}\n")
+        self.assertIn("SKILL BODY", self.run_part("procedure-1"))
+
     def test_at_most_two_files_each_once(self):
         self.write_note(f"手順: {self.category}\n手順: {self.category}\n手順: {self.reference}\n手順: {self.skill}\n")
         out = "".join(self.run_part(part, "resume") for part in PARTS[1:])
@@ -124,7 +148,6 @@ class RestoreContextTest(unittest.TestCase):
         self.assertNotIn("SKILL BODY", out)
 
     def test_only_markdown_under_the_skill_directories_is_printed(self):
-        # The note is free text: a line must not make the hook print any file of the machine.
         outside = self.write("secret.md", "SECRET")
         not_markdown = self.write("dotfiles/claude/skills/x/key.txt", "SECRET")
         sibling = self.write("dotfiles/claude/skills-x/a.md", "SECRET")
