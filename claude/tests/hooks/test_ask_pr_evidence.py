@@ -8,7 +8,6 @@ skill's SKILL.md, not from its code.
 Run from the repository root:
     python3 -m unittest discover -s claude/tests -v
 """
-import json
 import os
 import re
 import tempfile
@@ -21,7 +20,7 @@ HOOK = hook_path("ask-pr-evidence.py", "ASK_PR_EVIDENCE_HOOK")
 HEREDOC = "gh pr create --draft --title t --body-file - <<'EOF'\n## Verification\n{body}\nEOF"
 
 # PR creations whose body shows no figure and no reason. (why, command)
-ASKED = [
+BLOCKED = [
     ("prose-only body", "gh pr create --title t --body 'tests pass'"),
     ("prose-only heredoc body", HEREDOC.format(body="tests pass")),
     ("prose-only body file", "gh pr create --title t --body-file body.md"),
@@ -50,7 +49,7 @@ READY = [
 ]
 
 # Draft PRs with evidence whose body claims unchanged behavior without the compared marker. (why, command)
-COMPARED_ASKED = [
+COMPARED_BLOCKED = [
     ("as before", "gh pr create -d --title t --body '![p](https://example.com/a.png) rm still asks as before'"),
     ("same as main in a heredoc", HEREDOC.format(body="![p](https://example.com/a.png)\nThe verdicts are the same as main.")),
     ("main と同じ in a body file", "gh pr create -d --title t -F same.md"),
@@ -100,21 +99,20 @@ class AskPrEvidenceTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_pr_without_evidence_asks(self):
-        for why, command in ASKED:
+    def test_pr_without_evidence_is_blocked(self):
+        for why, command in BLOCKED:
             with self.subTest(why):
-                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
+                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "block")
 
-
-    def test_ready_pr_asks_even_with_evidence(self):
+    def test_ready_pr_is_blocked_even_with_evidence(self):
         for why, command in READY:
             with self.subTest(why):
-                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
+                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "block")
 
-    def test_comparison_claim_without_compared_marker_asks(self):
-        for why, command in COMPARED_ASKED:
+    def test_comparison_claim_without_compared_marker_is_blocked(self):
+        for why, command in COMPARED_BLOCKED:
             with self.subTest(why):
-                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "ask")
+                self.assertEqual(run_hook(HOOK, bash(command, self.home), self.home), "block")
 
     def test_draft_pr_with_evidence_or_no_pr_passes(self):
         for why, command in PASSED:
@@ -124,9 +122,8 @@ class AskPrEvidenceTest(unittest.TestCase):
     def test_message_points_at_a_section_that_exists(self):
         # The message sends Claude to the pull-request skill's section; a renamed section would strand it.
         for command, words in [("gh pr create --draft --title t --body x", ["no-figure", "github-image-upload.md"]),
-                               (COMPARED_ASKED[0][1], ["compared:", "compare_hooks.py"])]:
-            r = run_hook_process(HOOK, bash(command, self.home), self.home)
-            reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                               (COMPARED_BLOCKED[0][1], ["compared:", "compare_hooks.py"])]:
+            reason = run_hook_process(HOOK, bash(command, self.home), self.home).stderr
             m = re.search(r"`([a-z-]+)` スキルの「([^」]+)」", reason)
             self.assertIsNotNone(m, reason)
             skill, section = m.group(1), m.group(2)

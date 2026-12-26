@@ -30,6 +30,7 @@ HOOKS = [
     ("block-git-push.py", "block", GIT_COMMANDS),
     ("block-discard-changes.py", "block", GIT_COMMANDS),
     ("ask-irreversible-commands.py", "ask", IRREVERSIBLE_COMMANDS),
+    ("ask-pr-evidence.py", "ask", ["gh pr create --draft --body x", "gh pr new --title t"]),
     ("block-worker-write-outside.py", "block", ["cp a b", "git log > out", "rm a", "find . -delete"]),
     ("block-pr-write-actions.py", "block", ["gh pr view 1", "gh pr merge 1", "gh api -X DELETE repos/o/r"]),
 ]

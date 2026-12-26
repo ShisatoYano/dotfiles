@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (matcher: Bash) that asks the user before `gh pr create`
-runs with a body that shows neither a figure nor a stated reason for having
-none, creates a PR that is not a draft, or claims a behavior is unchanged
-without stating what was compared.
+"""PreToolUse hook (matcher: Bash) that blocks `gh pr create` when the body
+shows neither a figure nor a stated reason for having none, the PR is not a
+draft, or the body claims a behavior is unchanged without stating what was
+compared. Claude fixes the command and runs it again, without the user. The
+file keeps its "ask-" name, which settings.json wires; it still asks when it
+can't judge a command.
 
 Principles: 原則1「完了と判断できる十分な証拠を出す」, 原則5「失敗はルールではなく仕組みで防ぐ」
 
@@ -17,24 +19,27 @@ A body passes when it has an image (`![...](...)` or `<img`) or the marker
 --body-file - (a heredoc) the whole command text stands in for the body.
 `gh pr new` is `gh pr create`. A PR created any other way (gh api, the web
 UI) is not seen. --web and --fill add no evidence, so without a body that
-passes they ask, as does a body built from $(...).
-A creation that is not a draft (--draft or -d, --draft=false) asks even with
-evidence, since a ready PR can request reviews (CODEOWNERS) at once. A
+passes they are blocked, as is a body built from $(...) or a body file that
+does not exist yet when the command starts.
+A creation that is not a draft (--draft or -d, --draft=false) is blocked even
+with evidence, since a ready PR can request reviews (CODEOWNERS) at once; gh
+pr ready asks the user later. A
 heredoc is read as commands only when a shell gets it, so one given to python
 or cat is data.
 
 A body that claims a behavior is unchanged (as before, same as main,
-unchanged, 従来どおり, main と同じ, ... as COMPARISON lists them) asks unless it
+unchanged, 従来どおり, main と同じ, ... as COMPARISON lists them) is blocked unless it
 also has the marker `<!-- compared: <what was compared> -->`, which states
 that the claim rests on a table of verdicts run on both sides, such as the
 output of ~/dotfiles/claude/scripts/compare_hooks.py. Bodies are read as
-above; this check comes after the two above, so it asks only for a draft
+above; this check comes after the two above, so it blocks only a draft
 with evidence.
 
-Emits permissionDecision "ask" on stdout (Claude Code PreToolUse hook
-contract), so the prompt appears even in auto mode. An unexpected error asks
-when the command mentions `pr create` or `pr new`, and passes otherwise, so a bug in this
-script can't break every Bash call.
+Exit 2 blocks the tool call and feeds stderr back to the model (Claude Code
+PreToolUse hook contract). An unexpected error prints permissionDecision "ask"
+on stdout, which prompts even in auto mode, when the command mentions
+`pr create` or `pr new`, and passes otherwise, so a bug in this script can't
+break every Bash call.
 """
 import json
 import os
@@ -51,21 +56,24 @@ COMPARISON = re.compile(
 COMPARED = re.compile(r"<!--\s*compared:\s*(?!-->)\S", re.IGNORECASE)
 
 GUIDANCE = (
-    "PR本文に、変更の効果を示す図(画像)も、図を載せない理由の宣言も見つかりません。 (matched: {reason})\n"
-    "合意した「載せる証拠」の画像を本文に入れてください(手順は `pull-request` スキルの「作成」)。"
+    "PR本文に、変更の効果を示す図(画像)も、図を載せない理由の宣言も見つからないため、このPR作成を止めました。 (matched: {reason})\n"
+    "合意した「載せる証拠」の画像を本文に入れて(手順は `pull-request` スキルの「作成」)、実行し直してください。"
     "図が要らない変更なら、本文に `<!-- no-figure: <理由> -->` を書いてください。"
+    "本文は --body に直接書くか、先に Write で作ったファイルを変数を使わないパスで --body-file に渡してください"
+    "($(...)・--fill・--web の本文や、同じコマンドで作るファイルは読めません)。"
 )
 
 UNPARSED_GUIDANCE = "Hookがこのコマンドを解析できなかったため、PR作成として承認を求めます。 (error: {error})"
 
 READY_GUIDANCE = (
-    "ドラフトでないPRの作成は、作った時点でレビュー依頼(CODEOWNERSなど)が届きうるため、ユーザーの承認が必要です。 (matched: {reason})\n"
-    "`--draft` を付けて作成してください。レビューを頼む時点で `gh pr ready` の承認を求めます。"
+    "ドラフトでないPRは、作った時点でレビュー依頼(CODEOWNERSなど)が届きうるため、作成を止めました。 (matched: {reason})\n"
+    "`--draft` を付けて実行し直してください。レビューを頼む時点で `gh pr ready` を実行すると、そこでユーザーの承認を求めます。"
 )
 
 COMPARISON_GUIDANCE = (
-    "PR本文に既存の挙動との比較の主張がありますが、比べたものの宣言が見つかりません。 (matched: {reason})\n"
-    "本文に `<!-- compared: <比べたもの> -->` を書いてください(手順は `pull-request` スキルの「作成」)。"
+    "PR本文に既存の挙動との比較の主張がありますが、比べたものの宣言が無いため、このPR作成を止めました。 (matched: {reason})\n"
+    "変更前と後を比べた結果から本文を書いて `<!-- compared: <比べたもの> -->` を足すか(手順は `pull-request` スキルの「作成」)、"
+    "比べていないなら主張を消して、実行し直してください。"
 )
 
 # strconv.ParseBool, which pflag uses for a boolean's value.
@@ -186,11 +194,15 @@ def main() -> int:
         ready = None if reason else creates_ready(command)
         claim = None if reason or ready else compares_without_table(command, cwd)
         if reason:
-            ask(GUIDANCE.format(reason=reason))
+            message = GUIDANCE.format(reason=reason)
         elif ready:
-            ask(READY_GUIDANCE.format(reason=ready))
+            message = READY_GUIDANCE.format(reason=ready)
         elif claim:
-            ask(COMPARISON_GUIDANCE.format(reason=claim))
+            message = COMPARISON_GUIDANCE.format(reason=claim)
+        else:
+            return 0
+        print(message, file=sys.stderr)
+        return 2
     except Exception as e:
         if re.search(r"\bpr\b.*\b(?:create|new)\b", command, re.S):
             ask(UNPARSED_GUIDANCE.format(error=type(e).__name__))
