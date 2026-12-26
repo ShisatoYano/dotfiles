@@ -23,10 +23,10 @@ context.
   up (`session-pickup`). resume/fork are included because they may start under
   a new session_id. Notes from other directories are never listed, to avoid
   resuming the wrong task. Also, in every cwd since the settings apply to all
-  projects, asks for a whole-settings audit before a settings task when
-  claude/, not counting claude/tests, has grown past AUDIT_THRESHOLD lines
-  since the commit in AUDIT_RECORD, or when that record is missing; silent if
-  git cannot tell.
+  projects, when claude/, not counting claude/tests, has grown past
+  AUDIT_THRESHOLD lines since the commit in AUDIT_RECORD, or when that record
+  is missing, has Claude tell the user in its first report, without asking,
+  that a whole-settings audit is due; silent if git cannot tell.
 
 Does nothing for a trial in a temporary directory (temp_dirs.py), nor inside a
 subagent (its input has agent_id, and the session_id is the parent's): no
@@ -97,7 +97,7 @@ def recent_notes_for(cwd: str, exclude: str, now: float) -> list[tuple[float, st
 
 
 def audit_reminder() -> str | None:
-    """Ask for a whole-settings audit if claude/, not counting claude/tests, grew too much since the last one."""
+    """A notice that a whole-settings audit is due if claude/, not counting claude/tests, grew too much since the last one."""
     if not os.path.isdir(DOTFILES):
         return None
     try:
@@ -117,7 +117,7 @@ def audit_reminder() -> str | None:
         if added <= AUDIT_THRESHOLD:
             return None
         reason = f"前回の全体点検から`claude/`にテスト以外で{added:,}行足されたので"
-    return (f"{reason}、設定を変えるタスクを始める前に、全体点検(全体が目的・原則・設計思想から外れていないか)をするかユーザーに聞いてください。"
+    return (f"{reason}、ユーザーに聞かず、最初の報告で全体点検(全体が目的・原則・設計思想から外れていないか)の時期だと1行知らせてください。"
             f"点検を終えたら、点検したコミットを{AUDIT_RECORD}に書いてください。")
 
 
